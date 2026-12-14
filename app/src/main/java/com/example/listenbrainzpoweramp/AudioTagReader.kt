@@ -22,6 +22,9 @@ data class AudioTags(
     val recordingMbid: String = "",
     val releaseTrackMbid: String = "",
     val releaseGroupMbid: String = "",
+    val genres: List<String> = emptyList(),
+    val artistsList: List<String> = emptyList(),
+    val composer: String = "",
 ) {
     val hasAnyMbids: Boolean
         get() = recordingMbid.isNotEmpty() || releaseMbid.isNotEmpty() || artistMbids.isNotEmpty()
@@ -228,8 +231,17 @@ object AudioTagReader {
 
             when (frameId) {
                 "TPE1", "TP1" -> {
-                    val v = decodeId3TextParts(frameData).filter { it.isNotBlank() }.joinToString(", ")
-                    if (v.isNotEmpty()) builder.artists.add(v)
+                    decodeId3TextParts(frameData).filter { it.isNotBlank() }.forEach { builder.artists.add(it.trim()) }
+                }
+                "TCON", "TCO" -> {
+                    decodeId3TextParts(frameData).filter { it.isNotBlank() }.forEach { raw ->
+                        val cleaned = raw.replace(Regex("^\\(\\d+\\)"), "").trim()
+                        if (cleaned.isNotEmpty()) builder.genres.add(cleaned)
+                    }
+                }
+                "TCOM", "TCM" -> {
+                    val v = decodeId3TextParts(frameData).firstOrNull().orEmpty().trim()
+                    if (v.isNotEmpty()) builder.composer = v
                 }
                 "TIT2", "TT2" -> {
                     val v = decodeId3TextParts(frameData).filter { it.isNotBlank() }.joinToString(" / ")
@@ -639,6 +651,8 @@ object AudioTagReader {
         var recordingMbid: String = ""
         var releaseTrackMbid: String = ""
         var releaseGroupMbid: String = ""
+        val genres = mutableListOf<String>()
+        var composer: String = ""
 
         fun applyCustomTag(desc: String, value: String) {
             when (desc.lowercase(Locale.US).replace('_', ' ').trim()) {
@@ -671,6 +685,8 @@ object AudioTagReader {
                 "ALBUM" -> if (value.isNotBlank()) albums.add(value.trim())
                 "ALBUMARTIST", "ALBUM ARTIST" -> if (albumArtist.isEmpty()) albumArtist = value.trim()
                 "TRACKNUMBER" -> if (trackNumber.isEmpty()) trackNumber = value.trim()
+                "GENRE" -> if (value.isNotBlank()) genres.add(value.trim())
+                "COMPOSER" -> if (composer.isEmpty() && value.isNotBlank()) composer = value.trim()
                 "MUSICBRAINZ_ALBUMID" -> {
                     val u = extractFirstUuid(value)
                     if (u.isNotEmpty()) releaseMbid = u
@@ -691,17 +707,23 @@ object AudioTagReader {
             }
         }
 
-        fun build(): AudioTags = AudioTags(
-            artist = artists.distinct().joinToString(", "),
-            title = titles.distinct().joinToString(" / "),
-            album = albums.distinct().joinToString(" / "),
-            albumArtist = albumArtist.trim(),
-            trackNumber = trackNumber.trim(),
-            releaseMbid = releaseMbid,
-            artistMbids = artistMbids.distinct(),
-            recordingMbid = recordingMbid,
-            releaseTrackMbid = releaseTrackMbid,
-            releaseGroupMbid = releaseGroupMbid,
-        )
+        fun build(): AudioTags {
+            val distinctArtists = artists.distinct()
+            return AudioTags(
+                artist = distinctArtists.joinToString(", "),
+                title = titles.distinct().joinToString(" / "),
+                album = albums.distinct().joinToString(" / "),
+                albumArtist = albumArtist.trim(),
+                trackNumber = trackNumber.trim(),
+                releaseMbid = releaseMbid,
+                artistMbids = artistMbids.distinct(),
+                recordingMbid = recordingMbid,
+                releaseTrackMbid = releaseTrackMbid,
+                releaseGroupMbid = releaseGroupMbid,
+                genres = genres.distinct(),
+                artistsList = distinctArtists,
+                composer = composer,
+            )
+        }
     }
 }

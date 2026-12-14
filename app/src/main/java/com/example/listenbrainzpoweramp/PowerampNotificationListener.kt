@@ -32,6 +32,8 @@ class PowerampNotificationListener : NotificationListenerService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val watchedControllers = mutableMapOf<String, Pair<MediaController, MediaController.Callback>>()
     private val latestNotifExtras = mutableMapOf<String, android.os.Bundle>()
+    private val pendingDebounce = mutableMapOf<ScrobbleSource, Runnable>()
+    private val lastDispatchedKey = mutableMapOf<ScrobbleSource, String>()
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -65,6 +67,8 @@ class PowerampNotificationListener : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        pendingDebounce.values.forEach { mainHandler.removeCallbacks(it) }
+        pendingDebounce.clear()
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
         clearWatchedControllers()
     }
@@ -194,16 +198,39 @@ class PowerampNotificationListener : NotificationListenerService() {
             stateCode == AndroidPlaybackState.STATE_BUFFERING
 
         if (!isPlaying) {
+            pendingDebounce.remove(source)?.let { mainHandler.removeCallbacks(it) }
+            lastDispatchedKey.remove(source)
             if (ForegroundService.isRunningNow) {
                 sendExternalPaused(source)
             }
             return
         }
 
+        // Ignore remote Spotify Connect playback (PC / TV / speakers) when enabled
+        if (source == ScrobbleSource.SPOTIFY && prefs.getBoolean("ignore_spotify_connect", true)) {
+            val pbType = watchedControllers[pkg]?.first?.playbackInfo?.playbackType
+            if (pbType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
+                return
+            }
+        }
+
         val extras = latestNotifExtras[pkg]
         val parsed = MediaMetadataParser.fromAndroidMedia(source, metadata, extras) ?: return
         val posSec = ((pbState?.position ?: 0L).coerceAtLeast(0L) / 1000L).toInt()
-        sendExternalEvent(parsed, isPlaying = true, posSec = posSec)
+        val dedupKey = "${parsed.artist}|${parsed.title}|${parsed.durationMs}"
+        if (lastDispatchedKey[source] == dedupKey && ForegroundService.isRunningNow) {
+            return
+        }
+
+        // 2.5s debounce for streaming players to let 0->duration & ads/bumpers settle
+        pendingDebounce.remove(source)?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            pendingDebounce.remove(source)
+            lastDispatchedKey[source] = dedupKey
+            sendExternalEvent(parsed, isPlaying = true, posSec = posSec)
+        }
+        pendingDebounce[source] = runnable
+        mainHandler.postDelayed(runnable, 2_500L)
     }
 
     private fun sendExternalEvent(parsed: ParsedExternalMedia, isPlaying: Boolean, posSec: Int) {
@@ -253,6 +280,8 @@ class PowerampNotificationListener : NotificationListenerService() {
         ScrobbleSource.POWERAMP -> prefs.getBoolean("scrobble_poweramp", true)
         ScrobbleSource.YOUTUBE_MUSIC -> prefs.getBoolean("scrobble_yt_music", true)
         ScrobbleSource.TUNEIN_RADIO -> prefs.getBoolean("scrobble_tunein", true)
+        ScrobbleSource.SPOTIFY -> prefs.getBoolean("scrobble_spotify", false)
+        ScrobbleSource.APPLE_MUSIC -> prefs.getBoolean("scrobble_apple_music", false)
     }
 
     companion object {

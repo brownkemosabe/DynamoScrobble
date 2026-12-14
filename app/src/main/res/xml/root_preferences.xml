@@ -1,22 +1,39 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <PreferenceCategory app:title="Account &amp; Sync">
+    <PreferenceCategory app:title="Destinations &amp; Accounts">
+        <SwitchPreferenceCompat
+            app:key="enable_listenbrainz"
+            app:title="Scrobble to ListenBrainz"
+            app:summary="Primary open-source scrobble &amp; MBID target"
+            app:defaultValue="true" />
+
         <Preference
             app:key="connect_token_row"
             app:title="@string/signature_title"
             app:summary="Tap to connect or update your ListenBrainz token" />
 
+        <SwitchPreferenceCompat
+            app:key="enable_lastfm"
+            app:title="Scrobble to Last.fm"
+            app:summary="Also sends live plays (last 14 days) to Last.fm"
+            app:defaultValue="false" />
+
+        <Preference
+            app:key="connect_lastfm_row"
+            app:title="Last.fm account"
+            app:summary="Tap to connect Last.fm API key &amp; sign in" />
+
         <Preference
             app:key="verify_flush"
-            app:title="Sync queue &amp; check connection"
-            app:summary="Verify your token with ListenBrainz and upload waiting listens" />
+            app:title="Sync queue &amp; check connections"
+            app:summary="Verify accounts and flush any queued offline listens" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Players">
         <SwitchPreferenceCompat
             app:key="scrobble_poweramp"
             app:title="Poweramp"
-            app:summary="Reads local audio tags and MusicBrainz IDs directly"
+            app:summary="Reads local audio tags, genres and MusicBrainz IDs directly"
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat
@@ -30,6 +47,36 @@
             app:title="TuneIn Radio"
             app:summary="Scrobbles recognized songs after 30s on live radio"
             app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_spotify"
+            app:title="Spotify"
+            app:summary="Do not select if Spotify is directly connected to Last.fm or ListenBrainz"
+            app:defaultValue="false" />
+
+        <SwitchPreferenceCompat
+            app:key="ignore_spotify_connect"
+            app:title="Ignore remote Spotify Connect"
+            app:summary="Skip Spotify playback playing on PC, TV, or speakers"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_apple_music"
+            app:title="Apple Music"
+            app:summary="Scrobbles via Apple Music playback notification"
+            app:defaultValue="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="History &amp; Imports">
+        <Preference
+            app:key="sync_lb_history"
+            app:title="Pull ListenBrainz history"
+            app:summary="Syncs your ListenBrainz scrobbles locally for instant Trends" />
+
+        <Preference
+            app:key="import_spotify_zip"
+            app:title="Import Spotify history (ZIP / JSON)"
+            app:summary="Load Streaming_History_Audio JSON or export ZIP into Trends &amp; Discover" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Permissions &amp; Battery">

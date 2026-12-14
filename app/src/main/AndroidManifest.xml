@@ -22,10 +22,14 @@
         <package android:name="app.revanced.android.apps.youtube.music" />
         <package android:name="radiotime.player" />
         <package android:name="tunein.player" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.spotify.lite" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.apple.android.music.classical" />
     </queries>
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -64,7 +68,7 @@
         <service
             android:name=".PowerampNotificationListener"
             android:exported="true"
-            android:label="Poweramp Auto-Wake Trigger"
+            android:label="DynamoScrobble Listener"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

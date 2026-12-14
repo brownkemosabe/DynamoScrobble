@@ -89,4 +89,46 @@ class ScrobbleStateMachineTest {
         assertTrue(!payload.has("listened_at"))
         assertNull(payload.opt("listened_at"))
     }
+
+    @Test
+    fun repeatOneBackToBackReplayScrobblesBothPlays() {
+        var nowMs = 1_000L
+        val sm = ScrobbleStateMachine(clockMs = { nowMs }, epochSec = { 1_700_000_000L })
+        val track = sampleTrack(200_000L)
+
+        sm.onTrackChanged(track, initialPosSec = 0, isPlayingNow = true, MetadataRequirements())
+        nowMs += 100_000L
+        val first = sm.onScrobbleCheckTick()
+        assertTrue(first.any { it is EngineAction.SubmitScrobble })
+        assertTrue(sm.snapshot().scrobbled)
+
+        // Same track restarted at 0s -> must reset and scrobble a second time
+        val replayActions = sm.onTrackChanged(track, initialPosSec = 0, isPlayingNow = true, MetadataRequirements())
+        assertTrue(replayActions.any { it is EngineAction.SendPlayingNow })
+        val sched = replayActions.filterIsInstance<EngineAction.ScheduleScrobble>().single()
+        assertEquals(100_000L, sched.delayMs)
+
+        nowMs += 100_000L
+        val second = sm.onScrobbleCheckTick(sched.trackGeneration)
+        assertTrue(second.any { it is EngineAction.SubmitScrobble })
+    }
+
+    @Test
+    fun midTrackAttachStillScrobblesAfterThreshold() {
+        var nowMs = 1_000L
+        val sm = ScrobbleStateMachine(clockMs = { nowMs }, epochSec = { 1_700_000_000L })
+        val track = sampleTrack(200_000L) // threshold 100s
+        val actions = sm.onTrackChanged(track, initialPosSec = 150, isPlayingNow = true, MetadataRequirements())
+        assertTrue(!sm.snapshot().scrobbled)
+        val sched = actions.filterIsInstance<EngineAction.ScheduleScrobble>().single()
+        assertEquals(100_000L, sched.delayMs)
+    }
+
+    @Test
+    fun trackNormalizerStripsRemastersAndKeepsLive() {
+        assertEquals("everlong", TrackNormalizer.normalizeTitle("Everlong - 2011 Remaster"))
+        assertEquals("everlong", TrackNormalizer.normalizeTitle("Everlong (Remastered)"))
+        assertEquals("everlong live", TrackNormalizer.normalizeTitle("Everlong (Live)"))
+        assertEquals("foo fighters", TrackNormalizer.normalizeArtist("The Foo Fighters feat. Dave"))
+    }
 }

@@ -1,0 +1,562 @@
+package com.example.listenbrainzpoweramp
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class QueuedScrobbleRow(
+    val id: Long,
+    val destination: String, // "LB" or "LASTFM"
+    val payloadJson: String,
+    val listenedAt: Long,
+    val retryCount: Int,
+)
+
+data class HistoryListenRow(
+    val id: Long,
+    val source: String,
+    val artist: String,
+    val title: String,
+    val album: String,
+    val normArtist: String,
+    val normTitle: String,
+    val durationMs: Long,
+    val listenedAt: Long,
+    val recordingMbid: String,
+    val releaseMbid: String,
+    val spotifyUri: String,
+    val genres: List<String>,
+    val pillar: String,
+    val theme: String,
+    val loved: Boolean,
+)
+
+data class ArtistTagsEntry(
+    val normArtist: String,
+    val displayArtist: String,
+    val tags: List<String>,
+    val genres: List<String>,
+    val enaoX: Double?,
+    val enaoY: Double?,
+    val enaoCluster: String,
+    val updatedAt: Long,
+)
+
+data class ListeningListItem(
+    val id: Long,
+    val artist: String,
+    val title: String,
+    val album: String,
+    val sourceHint: String,
+    val recordingMbid: String,
+    val spotifyUri: String,
+    val addedAt: Long,
+    val notes: String,
+)
+
+data class UserPillar(
+    val id: Long,
+    val name: String,
+    val keywords: List<String>,
+    val sortOrder: Int,
+)
+
+class DynamoDbHelper private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.enableWriteAheadLogging()
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE pending_scrobbles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                destination TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                listened_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                retry_count INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX idx_pending_dest_time ON pending_scrobbles(destination, listened_at ASC)")
+
+        db.execSQL(
+            """
+            CREATE TABLE scrobble_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                title TEXT NOT NULL,
+                album TEXT NOT NULL DEFAULT '',
+                norm_artist TEXT NOT NULL,
+                norm_title TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                listened_at INTEGER NOT NULL,
+                recording_mbid TEXT NOT NULL DEFAULT '',
+                release_mbid TEXT NOT NULL DEFAULT '',
+                artist_mbids_json TEXT NOT NULL DEFAULT '[]',
+                spotify_uri TEXT NOT NULL DEFAULT '',
+                genres_json TEXT NOT NULL DEFAULT '[]',
+                pillar TEXT NOT NULL DEFAULT '',
+                theme TEXT NOT NULL DEFAULT '',
+                loved INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX idx_hist_time ON scrobble_history(listened_at DESC)")
+        db.execSQL("CREATE INDEX idx_hist_norm ON scrobble_history(norm_artist, norm_title, listened_at)")
+
+        db.execSQL(
+            """
+            CREATE TABLE artist_tags_cache (
+                norm_artist TEXT PRIMARY KEY,
+                display_artist TEXT NOT NULL,
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                genres_json TEXT NOT NULL DEFAULT '[]',
+                enao_x REAL,
+                enao_y REAL,
+                enao_cluster TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE listening_list (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                artist TEXT NOT NULL,
+                title TEXT NOT NULL,
+                album TEXT NOT NULL DEFAULT '',
+                norm_artist TEXT NOT NULL,
+                norm_title TEXT NOT NULL,
+                source_hint TEXT NOT NULL DEFAULT '',
+                recording_mbid TEXT NOT NULL DEFAULT '',
+                spotify_uri TEXT NOT NULL DEFAULT '',
+                added_at INTEGER NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                UNIQUE(norm_artist, norm_title) ON CONFLICT REPLACE
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE user_pillars (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                keywords_csv TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        seedDefaultPillars(db)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Initial v3 schema
+    }
+
+    private fun seedDefaultPillars(db: SQLiteDatabase) {
+        val defaults = listOf(
+            Triple("Rock & Alt", "rock,alt,alternative,grunge,post-grunge,punk,metal,indie rock,classic rock,hard rock,progressive", 1),
+            Triple("Acoustic & Singer-Songwriter", "acoustic,folk,singer-songwriter,americana,country,unplugged,indie folk", 2),
+            Triple("Electronic & Ambient", "electronic,ambient,synth,idm,house,techno,downtempo,chillwave,lo-fi,trip-hop,post-rock", 3),
+            Triple("Jazz, Soul & Blues", "jazz,soul,blues,funk,r&b,neo-soul,fusion,bebop,swing", 4),
+            Triple("Indian & World", "indian,bollywood,hindustani,carnatic,sufi,ghazal,qawwali,world,fusion,classical indian,indie india", 5),
+            Triple("Pop & Hip-Hop", "pop,hip-hop,hip hop,rap,trap,synthpop,dance,rnb", 6),
+        )
+        for ((name, kw, order) in defaults) {
+            val cv = ContentValues().apply {
+                put("name", name)
+                put("keywords_csv", kw)
+                put("sort_order", order)
+            }
+            db.insertWithOnConflict("user_pillars", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+    }
+
+    // --- Pending Queue ---
+    fun enqueuePending(destination: String, payloadJson: String, listenedAt: Long): Long {
+        val cv = ContentValues().apply {
+            put("destination", destination)
+            put("payload_json", payloadJson)
+            put("listened_at", listenedAt)
+            put("created_at", System.currentTimeMillis() / 1000L)
+            put("retry_count", 0)
+        }
+        return writableDatabase.insert("pending_scrobbles", null, cv)
+    }
+
+    fun getPendingBatch(destination: String, limit: Int): List<QueuedScrobbleRow> {
+        val rows = mutableListOf<QueuedScrobbleRow>()
+        readableDatabase.rawQuery(
+            "SELECT id, destination, payload_json, listened_at, retry_count FROM pending_scrobbles WHERE destination = ? ORDER BY listened_at ASC LIMIT ?",
+            arrayOf(destination, limit.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                rows.add(
+                    QueuedScrobbleRow(
+                        id = c.getLong(0),
+                        destination = c.getString(1),
+                        payloadJson = c.getString(2),
+                        listenedAt = c.getLong(3),
+                        retryCount = c.getInt(4),
+                    )
+                )
+            }
+        }
+        return rows
+    }
+
+    fun deletePendingIds(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        val placeholders = ids.joinToString(",") { "?" }
+        writableDatabase.delete(
+            "pending_scrobbles",
+            "id IN ($placeholders)",
+            ids.map { it.toString() }.toTypedArray(),
+        )
+    }
+
+    fun incrementPendingRetry(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        val placeholders = ids.joinToString(",") { "?" }
+        writableDatabase.execSQL(
+            "UPDATE pending_scrobbles SET retry_count = retry_count + 1 WHERE id IN ($placeholders)",
+            ids.map { it.toString() }.toTypedArray(),
+        )
+    }
+
+    fun pendingCount(destination: String? = null): Int {
+        val sql = if (destination == null) {
+            "SELECT COUNT(*) FROM pending_scrobbles"
+        } else {
+            "SELECT COUNT(*) FROM pending_scrobbles WHERE destination = ?"
+        }
+        val args = if (destination == null) emptyArray() else arrayOf(destination)
+        readableDatabase.rawQuery(sql, args).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    // --- History ---
+    fun insertHistoryBatch(items: List<HistoryListenRow>, dedupWindowSec: Long = 120L): Int {
+        if (items.isEmpty()) return 0
+        val db = writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            for (item in items) {
+                val minTs = item.listenedAt - dedupWindowSec
+                val maxTs = item.listenedAt + dedupWindowSec
+                var exists = false
+                db.rawQuery(
+                    "SELECT id, recording_mbid, spotify_uri FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at BETWEEN ? AND ? LIMIT 1",
+                    arrayOf(item.normArtist, item.normTitle, minTs.toString(), maxTs.toString()),
+                ).use { c ->
+                    if (c.moveToFirst()) {
+                        exists = true
+                        val existingId = c.getLong(0)
+                        val existingMbid = c.getString(1)
+                        val existingUri = c.getString(2)
+                        if ((existingMbid.isEmpty() && item.recordingMbid.isNotEmpty()) ||
+                            (existingUri.isEmpty() && item.spotifyUri.isNotEmpty())
+                        ) {
+                            val upd = ContentValues().apply {
+                                if (existingMbid.isEmpty() && item.recordingMbid.isNotEmpty()) {
+                                    put("recording_mbid", item.recordingMbid)
+                                }
+                                if (existingUri.isEmpty() && item.spotifyUri.isNotEmpty()) {
+                                    put("spotify_uri", item.spotifyUri)
+                                }
+                            }
+                            db.update("scrobble_history", upd, "id = ?", arrayOf(existingId.toString()))
+                        }
+                    }
+                }
+                if (!exists) {
+                    val cv = ContentValues().apply {
+                        put("source", item.source)
+                        put("artist", item.artist)
+                        put("title", item.title)
+                        put("album", item.album)
+                        put("norm_artist", item.normArtist)
+                        put("norm_title", item.normTitle)
+                        put("duration_ms", item.durationMs)
+                        put("listened_at", item.listenedAt)
+                        put("recording_mbid", item.recordingMbid)
+                        put("release_mbid", item.releaseMbid)
+                        put("artist_mbids_json", "[]")
+                        put("spotify_uri", item.spotifyUri)
+                        put("genres_json", JSONArray(item.genres).toString())
+                        put("pillar", item.pillar)
+                        put("theme", item.theme)
+                        put("loved", if (item.loved) 1 else 0)
+                    }
+                    db.insert("scrobble_history", null, cv)
+                    inserted += 1
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return inserted
+    }
+
+    fun historyCount(): Int {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM scrobble_history", null).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    fun latestHistoryTs(sourcePrefix: String? = null): Long {
+        val sql = if (sourcePrefix == null) {
+            "SELECT COALESCE(MAX(listened_at), 0) FROM scrobble_history"
+        } else {
+            "SELECT COALESCE(MAX(listened_at), 0) FROM scrobble_history WHERE source LIKE ?"
+        }
+        val args = if (sourcePrefix == null) emptyArray() else arrayOf("$sourcePrefix%")
+        readableDatabase.rawQuery(sql, args).use { c ->
+            return if (c.moveToFirst()) c.getLong(0) else 0L
+        }
+    }
+
+    fun oldestHistoryTs(): Long {
+        readableDatabase.rawQuery("SELECT COALESCE(MIN(listened_at), 0) FROM scrobble_history", null).use { c ->
+            return if (c.moveToFirst()) c.getLong(0) else 0L
+        }
+    }
+
+    fun queryHistorySince(sinceTs: Long, limit: Int = 50_000): List<HistoryListenRow> {
+        val rows = mutableListOf<HistoryListenRow>()
+        readableDatabase.rawQuery(
+            """
+            SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
+                   listened_at, recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved
+            FROM scrobble_history
+            WHERE listened_at >= ?
+            ORDER BY listened_at DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(sinceTs.toString(), limit.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val genres = runCatching {
+                    val arr = JSONArray(c.getString(12))
+                    List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+                }.getOrDefault(emptyList())
+                rows.add(
+                    HistoryListenRow(
+                        id = c.getLong(0),
+                        source = c.getString(1),
+                        artist = c.getString(2),
+                        title = c.getString(3),
+                        album = c.getString(4),
+                        normArtist = c.getString(5),
+                        normTitle = c.getString(6),
+                        durationMs = c.getLong(7),
+                        listenedAt = c.getLong(8),
+                        recordingMbid = c.getString(9),
+                        releaseMbid = c.getString(10),
+                        spotifyUri = c.getString(11),
+                        genres = genres,
+                        pillar = c.getString(13),
+                        theme = c.getString(14),
+                        loved = c.getInt(15) == 1,
+                    )
+                )
+            }
+        }
+        return rows
+    }
+
+    fun hasPlayedRecently(normArtist: String, normTitle: String, sinceTs: Long): Boolean {
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at >= ? LIMIT 1",
+            arrayOf(normArtist, normTitle, sinceTs.toString()),
+        ).use { c -> return c.moveToFirst() }
+    }
+
+    // --- Artist Tags Cache ---
+    fun getArtistTags(normArtist: String): ArtistTagsEntry? {
+        readableDatabase.rawQuery(
+            "SELECT norm_artist, display_artist, tags_json, genres_json, enao_x, enao_y, enao_cluster, updated_at FROM artist_tags_cache WHERE norm_artist = ?",
+            arrayOf(normArtist),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            val tags = parseStringArray(c.getString(2))
+            val genres = parseStringArray(c.getString(3))
+            val x = if (c.isNull(4)) null else c.getDouble(4)
+            val y = if (c.isNull(5)) null else c.getDouble(5)
+            return ArtistTagsEntry(
+                normArtist = c.getString(0),
+                displayArtist = c.getString(1),
+                tags = tags,
+                genres = genres,
+                enaoX = x,
+                enaoY = y,
+                enaoCluster = c.getString(6),
+                updatedAt = c.getLong(7),
+            )
+        }
+    }
+
+    fun upsertArtistTags(entry: ArtistTagsEntry) {
+        val cv = ContentValues().apply {
+            put("norm_artist", entry.normArtist)
+            put("display_artist", entry.displayArtist)
+            put("tags_json", JSONArray(entry.tags).toString())
+            put("genres_json", JSONArray(entry.genres).toString())
+            if (entry.enaoX != null) put("enao_x", entry.enaoX) else putNull("enao_x")
+            if (entry.enaoY != null) put("enao_y", entry.enaoY) else putNull("enao_y")
+            put("enao_cluster", entry.enaoCluster)
+            put("updated_at", entry.updatedAt)
+        }
+        writableDatabase.insertWithOnConflict("artist_tags_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getAllArtistTagsMap(): Map<String, ArtistTagsEntry> {
+        val out = mutableMapOf<String, ArtistTagsEntry>()
+        readableDatabase.rawQuery(
+            "SELECT norm_artist, display_artist, tags_json, genres_json, enao_x, enao_y, enao_cluster, updated_at FROM artist_tags_cache",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val x = if (c.isNull(4)) null else c.getDouble(4)
+                val y = if (c.isNull(5)) null else c.getDouble(5)
+                val norm = c.getString(0)
+                out[norm] = ArtistTagsEntry(
+                    normArtist = norm,
+                    displayArtist = c.getString(1),
+                    tags = parseStringArray(c.getString(2)),
+                    genres = parseStringArray(c.getString(3)),
+                    enaoX = x,
+                    enaoY = y,
+                    enaoCluster = c.getString(6),
+                    updatedAt = c.getLong(7),
+                )
+            }
+        }
+        return out
+    }
+
+    // --- Listening List ---
+    fun addToListeningList(
+        artist: String,
+        title: String,
+        album: String = "",
+        sourceHint: String = "",
+        recordingMbid: String = "",
+        spotifyUri: String = "",
+        notes: String = "",
+    ) {
+        val cv = ContentValues().apply {
+            put("artist", artist.trim())
+            put("title", title.trim())
+            put("album", album.trim())
+            put("norm_artist", TrackNormalizer.normalizeArtist(artist))
+            put("norm_title", TrackNormalizer.normalizeTitle(title))
+            put("source_hint", sourceHint)
+            put("recording_mbid", recordingMbid)
+            put("spotify_uri", spotifyUri)
+            put("added_at", System.currentTimeMillis() / 1000L)
+            put("notes", notes)
+        }
+        writableDatabase.insertWithOnConflict("listening_list", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun removeFromListeningList(id: Long) {
+        writableDatabase.delete("listening_list", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun isInListeningList(artist: String, title: String): Boolean {
+        val na = TrackNormalizer.normalizeArtist(artist)
+        val nt = TrackNormalizer.normalizeTitle(title)
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM listening_list WHERE norm_artist = ? AND norm_title = ? LIMIT 1",
+            arrayOf(na, nt),
+        ).use { c -> return c.moveToFirst() }
+    }
+
+    fun getListeningList(): List<ListeningListItem> {
+        val out = mutableListOf<ListeningListItem>()
+        readableDatabase.rawQuery(
+            "SELECT id, artist, title, album, source_hint, recording_mbid, spotify_uri, added_at, notes FROM listening_list ORDER BY added_at DESC",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    ListeningListItem(
+                        id = c.getLong(0),
+                        artist = c.getString(1),
+                        title = c.getString(2),
+                        album = c.getString(3),
+                        sourceHint = c.getString(4),
+                        recordingMbid = c.getString(5),
+                        spotifyUri = c.getString(6),
+                        addedAt = c.getLong(7),
+                        notes = c.getString(8),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    // --- User Pillars ---
+    fun getUserPillars(): List<UserPillar> {
+        val out = mutableListOf<UserPillar>()
+        readableDatabase.rawQuery(
+            "SELECT id, name, keywords_csv, sort_order FROM user_pillars ORDER BY sort_order ASC, id ASC",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    UserPillar(
+                        id = c.getLong(0),
+                        name = c.getString(1),
+                        keywords = c.getString(2).split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() },
+                        sortOrder = c.getInt(3),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun upsertUserPillar(name: String, keywordsCsv: String) {
+        val cv = ContentValues().apply {
+            put("name", name.trim())
+            put("keywords_csv", keywordsCsv.trim())
+            put("sort_order", 10)
+        }
+        writableDatabase.insertWithOnConflict("user_pillars", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun parseStringArray(json: String): List<String> = runCatching {
+        val arr = JSONArray(json)
+        List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+    }.getOrDefault(emptyList())
+
+    companion object {
+        private const val DB_NAME = "dynamoscrobble.db"
+        private const val DB_VERSION = 1
+
+        @Volatile
+        private var instance: DynamoDbHelper? = null
+
+        fun get(context: Context): DynamoDbHelper =
+            instance ?: synchronized(this) {
+                instance ?: DynamoDbHelper(context).also { instance = it }
+            }
+    }
+}

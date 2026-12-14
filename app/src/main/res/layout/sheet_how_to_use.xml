@@ -14,7 +14,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
-            android:text="How to Use"
+            android:text="How to Use DynamoScrobble"
             android:textColor="@color/app_text_primary"
             android:textSize="20sp" />
 
@@ -23,7 +23,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:fontFamily="sans-serif-medium"
-            android:text="1. Connect your ListenBrainz account"
+            android:text="1. Connect ListenBrainz &amp; Last.fm"
             android:textColor="@color/app_text_primary"
             android:textSize="14sp" />
 
@@ -32,7 +32,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:lineSpacingExtra="2dp"
-            android:text="Log in at listenbrainz.org/settings, copy your User Token, and paste it inside Connect ListenBrainz."
+            android:text="Paste your ListenBrainz User Token from listenbrainz.org/settings. Optionally connect Last.fm under Destinations &amp; Accounts (live plays sync to both; Last.fm accepts plays within 14 days)."
             android:textColor="@color/app_text_secondary"
             android:textSize="13sp" />
 
@@ -41,7 +41,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:fontFamily="sans-serif-medium"
-            android:text="2. Enable Auto-wake &amp; Background access"
+            android:text="2. Enable Auto-wake &amp; Choose Players"
             android:textColor="@color/app_text_primary"
             android:textSize="14sp" />
 
@@ -50,7 +50,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:lineSpacingExtra="2dp"
-            android:text="Notification Access lets this app detect YouTube Music and TuneIn Radio, and puts the service completely to sleep 15 seconds after playback pauses. Battery Unrestricted prevents Android from killing long tracks."
+            android:text="Poweramp, YouTube Music, and TuneIn Radio are ON by default. Leave Spotify OFF if your Spotify account is already linked directly to ListenBrainz or Last.fm. Apple Music is also available under Players."
             android:textColor="@color/app_text_secondary"
             android:textSize="13sp" />
 
@@ -59,7 +59,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:fontFamily="sans-serif-medium"
-            android:text="3. Press Play in a supported player"
+            android:text="3. Trends, Spotify ZIP &amp; Discover"
             android:textColor="@color/app_text_primary"
             android:textSize="14sp" />
 
@@ -68,7 +68,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:lineSpacingExtra="2dp"
-            android:text="• Poweramp: Reads local file tags and MusicBrainz IDs directly.\n• YouTube Music: Scrobbles songs only (regular YouTube stays ignored).\n• TuneIn Radio: Scrobbles recognized songs after 30s on live radio.\n\nTracks scrobble after 50% playback or 4 minutes. If you are offline, listens queue on your phone and upload automatically later."
+            android:text="• Trends: Pulls your ListenBrainz scrobbles (and optional Spotify ZIP/JSON export) into a local database for instant Pillars, Themes, Genres, and Top Lists.\n• Discover: Shows Weekly Exploration, Lateral neighbors, Rediscover gems, and TuneIn catches. Open any pick in Spotify, YT Music, or local Poweramp - or tap + List to save it."
             android:textColor="@color/app_text_secondary"
             android:textSize="13sp" />
 

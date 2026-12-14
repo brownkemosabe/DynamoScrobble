@@ -1,0 +1,205 @@
+package com.example.listenbrainzpoweramp
+
+import android.content.Context
+import android.net.Uri
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import java.util.zip.ZipInputStream
+
+data class SpotifyImportStats(
+    val filesScanned: Int,
+    val parsedRows: Int,
+    val insertedRows: Int,
+    val skippedShortOrPodcast: Int,
+)
+
+object SpotifyImportParser {
+
+    private val ISO_FORMATS = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        "yyyy-MM-dd HH:mm",
+    )
+
+    fun importFromUri(
+        context: Context,
+        uri: Uri,
+        db: DynamoDbHelper,
+        onProgress: (String) -> Unit = {},
+    ): SpotifyImportStats {
+        val name = uri.lastPathSegment.orEmpty().lowercase(Locale.US)
+        val isZip = name.endsWith(".zip") ||
+            context.contentResolver.getType(uri)?.contains("zip", ignoreCase = true) == true
+
+        var filesScanned = 0
+        var parsedTotal = 0
+        var insertedTotal = 0
+        var skippedTotal = 0
+
+        context.contentResolver.openInputStream(uri)?.use { raw ->
+            if (isZip) {
+                ZipInputStream(raw.buffered()).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val ename = entry.name.lowercase(Locale.US)
+                        if (!entry.isDirectory && ename.endsWith(".json") &&
+                            (ename.contains("streaming_history_audio") ||
+                                ename.contains("endsong") ||
+                                ename.contains("streaminghistory_music"))
+                        ) {
+                            filesScanned += 1
+                            onProgress("Reading ${entry.name.substringAfterLast('/')}...")
+                            val (p, ins, skip) = parseJsonStream(zis, db)
+                            parsedTotal += p
+                            insertedTotal += ins
+                            skippedTotal += skip
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            } else {
+                filesScanned = 1
+                onProgress("Reading JSON history...")
+                val (p, ins, skip) = parseJsonStream(raw.buffered(), db)
+                parsedTotal += p
+                insertedTotal += ins
+                skippedTotal += skip
+            }
+        }
+
+        return SpotifyImportStats(filesScanned, parsedTotal, insertedTotal, skippedTotal)
+    }
+
+    /**
+     * Streams a Spotify JSON array using JsonReader (<5 MB RAM even on 50 MB files).
+     */
+    fun parseJsonStream(input: InputStream, db: DynamoDbHelper): Triple<Int, Int, Int> {
+        val reader = JsonReader(InputStreamReader(input, Charsets.UTF_8))
+        var parsed = 0
+        var inserted = 0
+        var skipped = 0
+        val batch = ArrayList<HistoryListenRow>(500)
+
+        reader.beginArray()
+        while (reader.hasNext()) {
+            val row = readSingleObject(reader)
+            if (row == null) {
+                skipped += 1
+            } else {
+                parsed += 1
+                batch.add(row)
+                if (batch.size >= 500) {
+                    inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L)
+                    batch.clear()
+                }
+            }
+        }
+        reader.endArray()
+        if (batch.isNotEmpty()) {
+            inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L)
+        }
+        return Triple(parsed, inserted, skipped)
+    }
+
+    private fun readSingleObject(reader: JsonReader): HistoryListenRow? {
+        var tsStr = ""
+        var endTimeStr = ""
+        var msPlayed = 0L
+        var offlineTs = 0L
+        var trackName = ""
+        var artistName = ""
+        var albumName = ""
+        var spotifyUri = ""
+        var episodeName = ""
+        var audiobookTitle = ""
+        var incognito = false
+        var skippedFlag = false
+
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val key = reader.nextName()
+            if (reader.peek() == JsonToken.NULL) {
+                reader.nextNull()
+                continue
+            }
+            when (key) {
+                "ts" -> tsStr = reader.nextString()
+                "endTime" -> endTimeStr = reader.nextString()
+                "ms_played", "msPlayed" -> msPlayed = reader.nextLong()
+                "offline_timestamp" -> offlineTs = reader.nextLong()
+                "master_metadata_track_name", "trackName" -> trackName = reader.nextString()
+                "master_metadata_album_artist_name", "artistName" -> artistName = reader.nextString()
+                "master_metadata_album_album_name" -> albumName = reader.nextString()
+                "spotify_track_uri" -> spotifyUri = reader.nextString()
+                "episode_name" -> episodeName = reader.nextString()
+                "audiobook_title" -> audiobookTitle = reader.nextString()
+                "incognito_mode" -> incognito = reader.nextBoolean()
+                "skipped" -> skippedFlag = reader.nextBoolean()
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+
+        if (incognito || episodeName.isNotBlank() || audiobookTitle.isNotBlank()) return null
+        if (artistName.isBlank() || trackName.isBlank()) return null
+        if (msPlayed < 30_000L) return null
+        if (skippedFlag && msPlayed < 45_000L) return null
+
+        val startTs = computeStartTimestamp(tsStr, endTimeStr, offlineTs, msPlayed)
+        if (startTs <= 0L) return null
+
+        return HistoryListenRow(
+            id = 0L,
+            source = "Spotify",
+            artist = artistName.trim(),
+            title = trackName.trim(),
+            album = albumName.trim(),
+            normArtist = TrackNormalizer.normalizeArtist(artistName),
+            normTitle = TrackNormalizer.normalizeTitle(trackName),
+            durationMs = msPlayed,
+            listenedAt = startTs,
+            recordingMbid = "",
+            releaseMbid = "",
+            spotifyUri = spotifyUri.trim(),
+            genres = emptyList(),
+            pillar = "",
+            theme = "",
+            loved = false,
+        )
+    }
+
+    internal fun computeStartTimestamp(
+        tsStr: String,
+        endTimeStr: String,
+        offlineTs: Long,
+        msPlayed: Long,
+    ): Long {
+        if (offlineTs > 0L) {
+            return if (offlineTs > 10_000_000_000L) offlineTs / 1000L else offlineTs
+        }
+        val raw = tsStr.ifBlank { endTimeStr }
+        if (raw.isBlank()) return 0L
+        val endSec = parseUtcEpochSec(raw)
+        if (endSec <= 0L) return 0L
+        return (endSec - (msPlayed / 1000L)).coerceAtLeast(1L)
+    }
+
+    private fun parseUtcEpochSec(raw: String): Long {
+        for (pattern in ISO_FORMATS) {
+            runCatching {
+                val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val d = sdf.parse(raw)
+                if (d != null) return d.time / 1000L
+            }
+        }
+        return 0L
+    }
+}

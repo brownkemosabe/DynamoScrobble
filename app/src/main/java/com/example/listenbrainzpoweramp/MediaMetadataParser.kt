@@ -8,6 +8,8 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
     POWERAMP("Poweramp", false),
     YOUTUBE_MUSIC("YouTube Music", false),
     TUNEIN_RADIO("TuneIn Radio", true),
+    SPOTIFY("Spotify", false),
+    APPLE_MUSIC("Apple Music", false),
     ;
 
     companion object {
@@ -20,12 +22,22 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
             "radiotime.player",
             "tunein.player",
         )
+        val SPOTIFY_PACKAGES = setOf(
+            "com.spotify.music",
+            "com.spotify.lite",
+        )
+        val APPLE_MUSIC_PACKAGES = setOf(
+            "com.apple.android.music",
+            "com.apple.android.music.classical",
+        )
         const val POWERAMP_PACKAGE = "com.maxmpz.audioplayer"
 
         fun fromPackage(pkg: String?): ScrobbleSource? = when (pkg) {
             POWERAMP_PACKAGE -> POWERAMP
             in YOUTUBE_MUSIC_PACKAGES -> YOUTUBE_MUSIC
             in TUNEIN_PACKAGES -> TUNEIN_RADIO
+            in SPOTIFY_PACKAGES -> SPOTIFY
+            in APPLE_MUSIC_PACKAGES -> APPLE_MUSIC
             else -> null
         }
     }
@@ -44,9 +56,11 @@ object MediaMetadataParser {
     private val TOPIC_SUFFIX = Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE)
     private val DASH_SPLIT = Regex("\\s+[-–—]\\s+")
     private val NOISE_TITLE_PATTERNS = listOf(
-        Regex("^(buffering|connecting|loading|live|advertisement|commercial|ad break)\\b.*", RegexOption.IGNORE_CASE),
+        Regex("^(buffering|connecting|loading|live|advertisement|commercial|ad break|sponsor)\\b.*", RegexOption.IGNORE_CASE),
+        Regex(".*\\b(adwizz|triton|kbps|aac\\+|mp3 stream)\\b.*", RegexOption.IGNORE_CASE),
         Regex("^https?://.*", RegexOption.IGNORE_CASE),
         Regex("^tunein(\\s+radio)?$", RegexOption.IGNORE_CASE),
+        Regex("^[A-Z0-9]{3,5}\\s+(\\d{2,3}(\\.\\d)?\\s*(fm|am))\\b.*", RegexOption.IGNORE_CASE),
     )
     private val STATION_HINT = Regex("\\b(fm|am|radio|hits|network|broadcast|podcast|live)\\b", RegexOption.IGNORE_CASE)
 
@@ -90,8 +104,53 @@ object MediaMetadataParser {
         return when (source) {
             ScrobbleSource.YOUTUBE_MUSIC -> parseYoutubeMusic(rawArtist, rawTitle, rawAlbum, durationMs)
             ScrobbleSource.TUNEIN_RADIO -> parseTuneIn(rawArtist, rawTitle, rawAlbum, durationMs, stationHint)
+            ScrobbleSource.SPOTIFY -> parseSpotify(rawArtist, rawTitle, rawAlbum, durationMs)
+            ScrobbleSource.APPLE_MUSIC -> parseAppleMusic(rawArtist, rawTitle, rawAlbum, durationMs)
             ScrobbleSource.POWERAMP -> null
         }
+    }
+
+    private fun parseSpotify(
+        rawArtist: String,
+        rawTitle: String,
+        rawAlbum: String,
+        durationMs: Long,
+    ): ParsedExternalMedia? {
+        val artist = rawArtist.trim()
+        val title = rawTitle.trim()
+        val album = rawAlbum.trim()
+        if (artist.isBlank() || title.isBlank()) return null
+        // Skip podcasts/audiobooks (> 25 min or episode markers)
+        if (durationMs > 25L * 60L * 1000L) return null
+        if (album.equals(artist, ignoreCase = true) && durationMs > 15L * 60L * 1000L) return null
+        return ParsedExternalMedia(
+            source = ScrobbleSource.SPOTIFY,
+            artist = artist,
+            title = title,
+            album = if (album.equals(title, ignoreCase = true)) "" else album,
+            durationMs = durationMs,
+            isLiveStream = false,
+        )
+    }
+
+    private fun parseAppleMusic(
+        rawArtist: String,
+        rawTitle: String,
+        rawAlbum: String,
+        durationMs: Long,
+    ): ParsedExternalMedia? {
+        val artist = rawArtist.trim()
+        val title = rawTitle.trim()
+        if (artist.isBlank() || title.isBlank()) return null
+        val album = TrackNormalizer.cleanAppleMusicAlbum(rawAlbum)
+        return ParsedExternalMedia(
+            source = ScrobbleSource.APPLE_MUSIC,
+            artist = artist,
+            title = title,
+            album = if (album.equals(title, ignoreCase = true)) "" else album,
+            durationMs = durationMs,
+            isLiveStream = false,
+        )
     }
 
     private fun parseYoutubeMusic(

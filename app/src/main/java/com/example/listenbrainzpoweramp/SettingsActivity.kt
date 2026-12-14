@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -27,23 +28,42 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
+    private lateinit var spotifyZipPicker: ActivityResultLauncher<Array<String>>
 
+    private lateinit var db: DynamoDbHelper
+    private lateinit var tagEngine: TagEnrichmentEngine
+    private lateinit var syncManager: HistorySyncManager
+    private lateinit var discoveryEngine: DiscoveryEngine
+    private val lastFmClient = LastFmClient()
+
+    private lateinit var tabNow: NestedScrollView
+    private lateinit var tabTrends: NestedScrollView
+    private lateinit var tabDiscover: NestedScrollView
+    private lateinit var bottomNav: BottomNavigationView
+
+    // Now Tab Views
     private lateinit var pillServiceState: TextView
     private lateinit var pillAccount: LinearLayout
     private lateinit var ivAccountIcon: ImageView
@@ -66,14 +86,34 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvSetupPermissionsDesc: TextView
     private lateinit var btnSetupPermissions: MaterialButton
 
+    // Trends Tab Views
+    private lateinit var tvTrendsSyncStatus: TextView
+    private lateinit var tvTrendsKpis: TextView
+    private lateinit var tvTrendsPillars: TextView
+    private lateinit var tvTrendsTopLists: TextView
+    private var selectedTrendsRangeDays: Int = 7 // 7, 30, 365, -1 (All)
+
+    // Discover Tab Views
+    private lateinit var tvDiscoverStatus: TextView
+    private lateinit var discoverCardsContainer: LinearLayout
+    private var cachedDiscoveryPicks: List<DiscoveryPick> = emptyList()
+    private var selectedDiscoverFilter: String = "All"
+
+    // Sheets state
     private var activeLogSheetTextView: TextView? = null
     private var activeTokenSheetFeedback: TextView? = null
     private var activeTokenSheetDialog: BottomSheetDialog? = null
     private var awaitingTokenVerify: Boolean = false
+    private var pendingLastFmAuthToken: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.settings_activity)
+
+        db = DynamoDbHelper.get(this)
+        tagEngine = TagEnrichmentEngine(this, db, lastFmClient)
+        syncManager = HistorySyncManager(db)
+        discoveryEngine = DiscoveryEngine(this, db, lastFmClient)
 
         val root = findViewById<View>(R.id.root_container)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -97,6 +137,13 @@ class SettingsActivity : AppCompatActivity() {
                 startScrobblerServiceIfNeeded()
             }
 
+        spotifyZipPicker =
+            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    runSpotifyImport(uri)
+                }
+            }
+
         requestNeededPermissions()
         startScrobblerServiceIfNeeded()
 
@@ -110,6 +157,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        tabNow = findViewById(R.id.tab_now)
+        tabTrends = findViewById(R.id.tab_trends)
+        tabDiscover = findViewById(R.id.tab_discover)
+        bottomNav = findViewById(R.id.bottom_nav)
+
         pillServiceState = findViewById(R.id.pill_service_state)
         pillAccount = findViewById(R.id.pill_account)
         ivAccountIcon = findViewById(R.id.iv_account_icon)
@@ -132,12 +184,16 @@ class SettingsActivity : AppCompatActivity() {
         tvSetupPermissionsDesc = findViewById(R.id.tv_setup_permissions_desc)
         btnSetupPermissions = findViewById(R.id.btn_setup_permissions)
 
-        findViewById<ImageButton>(R.id.btn_how_to_use).setOnClickListener {
-            showHowToUseSheet()
-        }
-        findViewById<ImageButton>(R.id.btn_activity_log).setOnClickListener {
-            showActivityLogSheet()
-        }
+        tvTrendsSyncStatus = findViewById(R.id.tv_trends_sync_status)
+        tvTrendsKpis = findViewById(R.id.tv_trends_summary_kpis)
+        tvTrendsPillars = findViewById(R.id.tv_trends_pillars)
+        tvTrendsTopLists = findViewById(R.id.tv_trends_top_lists)
+
+        tvDiscoverStatus = findViewById(R.id.tv_discover_status)
+        discoverCardsContainer = findViewById(R.id.discover_cards_container)
+
+        findViewById<ImageButton>(R.id.btn_how_to_use).setOnClickListener { showHowToUseSheet() }
+        findViewById<ImageButton>(R.id.btn_activity_log).setOnClickListener { showActivityLogSheet() }
         pillAccount.setOnClickListener { showConnectTokenSheet() }
         tvQueueBadge.setOnClickListener {
             if (ServiceStatusStore.state.value.queuedCount > 0) {
@@ -157,6 +213,49 @@ class SettingsActivity : AppCompatActivity() {
                 requestIgnoreBatteryOptimization()
             }
         }
+
+        // Trends controls
+        findViewById<MaterialButton>(R.id.btn_trends_sync).setOnClickListener { triggerHistorySync() }
+        findViewById<MaterialButton>(R.id.btn_trends_import_spotify).setOnClickListener { launchSpotifyZipPicker() }
+        findViewById<MaterialButton>(R.id.btn_edit_pillars).setOnClickListener { showEditPillarsDialog() }
+        findViewById<ChipGroup>(R.id.chip_group_range).setOnCheckedStateChangeListener { _, checkedIds ->
+            selectedTrendsRangeDays = when (checkedIds.firstOrNull()) {
+                R.id.chip_7d -> 7
+                R.id.chip_30d -> 30
+                R.id.chip_1y -> 365
+                else -> -1
+            }
+            renderTrends()
+        }
+
+        // Discover controls
+        findViewById<MaterialButton>(R.id.btn_discover_refresh).setOnClickListener { refreshDiscoverPicks(forceNetwork = true) }
+        findViewById<ChipGroup>(R.id.chip_group_discover).setOnCheckedStateChangeListener { _, checkedIds ->
+            selectedDiscoverFilter = when (checkedIds.firstOrNull()) {
+                R.id.chip_disc_list -> "Listening List"
+                R.id.chip_disc_foryou -> "For You"
+                R.id.chip_disc_lateral -> "Lateral"
+                R.id.chip_disc_rediscover -> "Rediscover"
+                R.id.chip_disc_radio -> "Radio Catch"
+                else -> "All"
+            }
+            renderDiscoverCards()
+        }
+
+        // Bottom Navigation
+        bottomNav.setOnItemSelectedListener { item ->
+            tabNow.visibility = if (item.itemId == R.id.nav_now) View.VISIBLE else View.GONE
+            tabTrends.visibility = if (item.itemId == R.id.nav_trends) View.VISIBLE else View.GONE
+            tabDiscover.visibility = if (item.itemId == R.id.nav_discover) View.VISIBLE else View.GONE
+            when (item.itemId) {
+                R.id.nav_trends -> renderTrends()
+                R.id.nav_discover -> {
+                    if (cachedDiscoveryPicks.isEmpty()) refreshDiscoverPicks(forceNetwork = false)
+                    else renderDiscoverCards()
+                }
+            }
+            true
+        }
     }
 
     override fun onResume() {
@@ -175,12 +274,271 @@ class SettingsActivity : AppCompatActivity() {
         (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
     }
 
+    fun launchSpotifyZipPicker() {
+        spotifyZipPicker.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*"))
+    }
+
+    private fun runSpotifyImport(uri: Uri) {
+        bottomNav.selectedItemId = R.id.nav_trends
+        tvTrendsSyncStatus.text = "Importing Spotify streaming history..."
+        lifecycleScope.launch {
+            val stats = withContext(Dispatchers.IO) {
+                SpotifyImportParser.importFromUri(this@SettingsActivity, uri, db) { msg ->
+                    runOnUiThread { tvTrendsSyncStatus.text = msg }
+                }
+            }
+            tvTrendsSyncStatus.text =
+                "Spotify import: +${stats.insertedRows} listens added (${stats.parsedRows} music plays, ${stats.skippedShortOrPodcast} skipped)."
+            renderTrends()
+        }
+    }
+
+    fun triggerHistorySync() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
+        val lbToken = getEffectiveLbToken()
+        val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
+        val lfmUser = prefs.getString("lfm_username", "").orEmpty().trim()
+
+        if (lbUser.isBlank() && lfmUser.isBlank()) {
+            Toast.makeText(this, "Connect ListenBrainz or Last.fm first", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        bottomNav.selectedItemId = R.id.nav_trends
+        tvTrendsSyncStatus.text = "Starting history sync..."
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                var totalIns = 0
+                if (lbUser.isNotBlank()) {
+                    val lbRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 5, fullBackfill = false) { msg ->
+                        runOnUiThread { tvTrendsSyncStatus.text = msg }
+                    }
+                    totalIns += lbRes.inserted
+                }
+                if (lfmKey.isNotBlank() && lfmUser.isNotBlank()) {
+                    val lfmRes = syncManager.syncLastFmRecent(lastFmClient, lfmKey, lfmUser, maxPages = 3)
+                    totalIns += lfmRes.inserted
+                }
+                val topArtists = db.queryHistorySince(0L, limit = 3_000)
+                    .groupBy { it.normArtist }
+                    .entries.sortedByDescending { it.value.size }
+                    .take(25)
+                    .map { it.value.first().artist }
+                tagEngine.enrichTopArtists(lfmKey, topArtists, maxToFetch = 15)
+                totalIns
+            }
+            tvTrendsSyncStatus.text = "Synced (+$res new). Local cache: ${db.historyCount()} listens."
+            renderTrends()
+        }
+    }
+
+    private fun renderTrends() {
+        lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                val now = System.currentTimeMillis() / 1000L
+                val since = if (selectedTrendsRangeDays > 0) now - (selectedTrendsRangeDays.toLong() * 86_400L) else 0L
+                val rows = db.queryHistorySince(since, limit = 50_000)
+                val tagsMap = db.getAllArtistTagsMap()
+                val pillars = db.getUserPillars()
+                TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+            }
+
+            if (report.totalListens == 0) {
+                tvTrendsSyncStatus.text = "Local cache: ${db.historyCount()} listens. Tap Sync ListenBrainz or Import Spotify."
+                tvTrendsKpis.text = "No listens in this timeframe yet."
+                tvTrendsPillars.text = "Sync your history or play music to build Pillar & Theme breakdowns."
+                tvTrendsTopLists.text = "Top Artists, Genres & Players appear here once synced."
+                return@launch
+            }
+
+            val hrs = String.format(Locale.US, "%.1f", report.totalHours)
+            val peak = report.peakHour?.let { String.format(Locale.US, "%02d:00", it) } ?: "-"
+            tvTrendsKpis.text = "${report.totalListens} listens  •  $hrs hrs  •  ${report.uniqueArtists} artists  •  Peak $peak"
+
+            tvTrendsPillars.text = buildString {
+                appendLine("Pillars:")
+                report.pillars.forEach { p -> appendLine("  • ${p.name}: ${p.percent}% (${p.count})") }
+                appendLine()
+                appendLine("Themes:")
+                report.themes.forEach { t -> appendLine("  • ${t.name}: ${t.percent}% (${t.count})") }
+            }.trimEnd()
+
+            tvTrendsTopLists.text = buildString {
+                if (report.genres.isNotEmpty()) {
+                    appendLine("Top Genres: ${report.genres.take(6).joinToString(", ") { it.name }}")
+                    appendLine()
+                }
+                appendLine("Players:")
+                report.players.forEach { pl -> appendLine("  • ${pl.name}: ${pl.percent}% (${pl.count})") }
+                appendLine()
+                appendLine("Top Artists:")
+                report.topArtists.take(6).forEachIndexed { i, a -> appendLine("  ${i + 1}. ${a.name} (${a.count})") }
+                appendLine()
+                appendLine("Top Tracks:")
+                report.topTracks.take(6).forEachIndexed { i, t -> appendLine("  ${i + 1}. ${t.artist} - ${t.title} (${t.count})") }
+            }.trimEnd()
+        }
+    }
+
+    private fun refreshDiscoverPicks(forceNetwork: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
+        val lbToken = getEffectiveLbToken()
+        val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
+
+        tvDiscoverStatus.text = if (forceNetwork) "Refreshing recommendations..." else "Loading local & cached picks..."
+        lifecycleScope.launch {
+            val picks = withContext(Dispatchers.IO) {
+                discoveryEngine.generatePicks(
+                    lbUsername = if (forceNetwork || lbUser.isNotBlank()) lbUser else "",
+                    lbToken = if (forceNetwork) lbToken else "",
+                    lastFmApiKey = if (forceNetwork) lfmKey else "",
+                )
+            }
+            cachedDiscoveryPicks = picks
+            tvDiscoverStatus.text = "${picks.size} picks + ${db.getListeningList().size} in Listening List"
+            renderDiscoverCards()
+        }
+    }
+
+    private fun renderDiscoverCards() {
+        discoverCardsContainer.removeAllViews()
+        if (selectedDiscoverFilter == "Listening List") {
+            val saved = db.getListeningList()
+            if (saved.isEmpty()) {
+                addEmptyDiscoverNote("Your Listening List is empty. Tap + List on any recommendation to save it here.")
+                return
+            }
+            for (item in saved) {
+                val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
+                card.findViewById<TextView>(R.id.tv_pick_lane).text = "Listening List"
+                card.findViewById<TextView>(R.id.tv_pick_reason).text = item.sourceHint.ifBlank { "Saved" }
+                card.findViewById<TextView>(R.id.tv_pick_title).text = item.title
+                card.findViewById<TextView>(R.id.tv_pick_artist).text = item.artist
+                card.findViewById<MaterialButton>(R.id.btn_open_spotify).setOnClickListener {
+                    DiscoveryEngine.openInSpotify(this, item.artist, item.title, item.spotifyUri)
+                }
+                card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
+                    DiscoveryEngine.openInYouTubeMusic(this, item.artist, item.title)
+                }
+                val btnToggle = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
+                btnToggle.text = "Remove"
+                btnToggle.setOnClickListener {
+                    db.removeFromListeningList(item.id)
+                    renderDiscoverCards()
+                }
+                discoverCardsContainer.addView(card)
+            }
+            return
+        }
+
+        val filtered = if (selectedDiscoverFilter == "All") {
+            cachedDiscoveryPicks
+        } else {
+            cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter }
+        }
+        if (filtered.isEmpty()) {
+            addEmptyDiscoverNote("No picks in this lane yet. Tap Refresh or sync your history under Trends.")
+            return
+        }
+
+        for (pick in filtered) {
+            val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
+            card.findViewById<TextView>(R.id.tv_pick_lane).text = pick.lane
+            card.findViewById<TextView>(R.id.tv_pick_reason).text = pick.reason
+            card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
+            card.findViewById<TextView>(R.id.tv_pick_artist).text = pick.artist
+
+            card.findViewById<MaterialButton>(R.id.btn_open_spotify).setOnClickListener {
+                DiscoveryEngine.openInSpotify(this, pick.artist, pick.title, pick.spotifyUri)
+            }
+            card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
+                DiscoveryEngine.openInYouTubeMusic(this, pick.artist, pick.title)
+            }
+
+            val btnLocal = card.findViewById<MaterialButton>(R.id.btn_open_local)
+            lifecycleScope.launch {
+                val localUri = withContext(Dispatchers.IO) {
+                    DiscoveryEngine.hasLocalAudioMatch(this@SettingsActivity, pick.artist, pick.title)
+                }
+                if (localUri != null) {
+                    btnLocal.visibility = View.VISIBLE
+                    btnLocal.setOnClickListener {
+                        runCatching {
+                            val playIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(localUri, "audio/*")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(playIntent)
+                        }
+                    }
+                }
+            }
+
+            val btnList = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
+            val saved = db.isInListeningList(pick.artist, pick.title)
+            btnList.text = if (saved) "Saved ✓" else "+ List"
+            btnList.setOnClickListener {
+                db.addToListeningList(
+                    artist = pick.artist,
+                    title = pick.title,
+                    album = pick.album,
+                    sourceHint = pick.reason,
+                    recordingMbid = pick.recordingMbid,
+                    spotifyUri = pick.spotifyUri,
+                )
+                btnList.text = "Saved ✓"
+                Toast.makeText(this, "Added to Listening List", Toast.LENGTH_SHORT).show()
+            }
+            discoverCardsContainer.addView(card)
+        }
+    }
+
+    private fun addEmptyDiscoverNote(msg: String) {
+        val tv = TextView(this).apply {
+            text = msg
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.app_text_secondary))
+            textSize = 14f
+            setPadding(8, 24, 8, 24)
+        }
+        discoverCardsContainer.addView(tv)
+    }
+
+    private fun showEditPillarsDialog() {
+        val current = db.getUserPillars()
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val etName = EditText(this).apply { hint = "Pillar name (e.g., Post-Rock & Chill)" }
+        val etKw = EditText(this).apply { hint = "Comma-separated tags (e.g., post-rock,ambient,shoegaze)" }
+        layout.addView(TextView(this).apply {
+            text = "Current: ${current.joinToString(", ") { it.name }}"
+            textSize = 12f
+        })
+        layout.addView(etName)
+        layout.addView(etKw)
+        AlertDialog.Builder(this)
+            .setTitle("Add / Update Pillar")
+            .setView(layout)
+            .setPositiveButton("Save") { _, _ ->
+                val n = etName.text.toString().trim()
+                val k = etKw.text.toString().trim()
+                if (n.isNotEmpty() && k.isNotEmpty()) {
+                    db.upsertUserPillar(n, k)
+                    renderTrends()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun renderStatus(s: AppStatusSnapshot) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val hasToken = !prefs.getString("token", "").isNullOrBlank()
+        val hasToken = getEffectiveLbToken().isNotBlank()
         val autoWakeEnabled = PowerampNotificationListener.isEnabled(this)
 
-        // 1. Service state pill
         val (serviceLabel, serviceTone) = when {
             !hasToken -> "Setup needed" to Tone.WARN
             s.serviceRunning && s.playbackState.contains("PLAYING", ignoreCase = true) ->
@@ -192,7 +550,6 @@ class SettingsActivity : AppCompatActivity() {
         applyPillStyle(pillServiceState, serviceTone)
         pillServiceState.text = serviceLabel
 
-        // 2. Account pill (gracefully preserve last verified username during transient network hiccups)
         val tokenMsg = s.tokenStatus
         val cachedUser = prefs.getString("verified_username", "").orEmpty().trim()
         if (tokenMsg.startsWith("Connected as ", ignoreCase = true)) {
@@ -220,7 +577,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         applyAccountPillStyle(acctTone, acctLabel)
 
-        // 3. Playback hero
         val rawTrack = s.currentTrackSummary
         val parsedTrack = parseBracketPrefixed(rawTrack)
         val isPlaying = s.playbackState.contains("PLAYING", ignoreCase = true)
@@ -243,21 +599,16 @@ class SettingsActivity : AppCompatActivity() {
                 tvNowPlayingSub.visibility = View.GONE
             }
         } else {
-            tvPlaybackSource.text = if (autoWakeEnabled) {
-                "Auto-sleep ready"
-            } else {
-                "Waiting for playback"
-            }
+            tvPlaybackSource.text = if (autoWakeEnabled) "Auto-sleep ready" else "Waiting for playback"
             tvNowPlaying.text = if (hasToken) "Ready to scrobble" else "Connect ListenBrainz to start"
             tvNowPlayingSub.text = if (hasToken) {
-                "Play a track in Poweramp, YouTube Music, or TuneIn Radio."
+                "Play a song in any enabled player."
             } else {
                 "Tap Connect below to paste your ListenBrainz User Token."
             }
             tvNowPlayingSub.visibility = View.VISIBLE
         }
 
-        // 4. Last scrobble + Queue
         val persistedLast = prefs.getString("last_scrobble_summary", "").orEmpty().trim()
         val effectiveLast = if (s.lastScrobbleSummary != "None yet" && s.lastScrobbleSummary.isNotBlank()) {
             if (s.lastScrobbleSummary != persistedLast) {
@@ -276,9 +627,8 @@ class SettingsActivity : AppCompatActivity() {
             applyPillStyle(tvQueueBadge, Tone.IDLE)
         }
 
-        // 5. Live updates into open bottom sheets (if open)
         activeLogSheetTextView?.text = if (s.recentLogs.isEmpty()) {
-            "No activity yet. Press Play in Poweramp, YouTube Music, or TuneIn Radio."
+            "No activity yet. Press Play in any enabled player."
         } else {
             s.recentLogs.joinToString("\n")
         }
@@ -314,9 +664,13 @@ class SettingsActivity : AppCompatActivity() {
         (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
     }
 
+    private fun getEffectiveLbToken(): String {
+        val enc = SecurePrefs.getSecret(this, "lb_token")
+        return enc.ifBlank { PreferenceManager.getDefaultSharedPreferences(this).getString("token", "").orEmpty().trim() }
+    }
+
     private fun refreshSetupChecklist() {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val hasToken = !prefs.getString("token", "").isNullOrBlank()
+        val hasToken = getEffectiveLbToken().isNotBlank()
         val hasListener = PowerampNotificationListener.isEnabled(this)
         val hasPerms = hasAudioAndNotificationPermissions() && isIgnoringBatteryOptimizations()
 
@@ -327,43 +681,15 @@ class SettingsActivity : AppCompatActivity() {
 
         cardSetup.visibility = View.VISIBLE
         val remaining = listOf(hasToken, hasListener, hasPerms).count { !it }
-        tvSetupSubtitle.text = if (remaining == 1) {
-            "1 step left to finish setup."
-        } else {
-            "$remaining steps left - takes less than a minute."
-        }
+        tvSetupSubtitle.text = if (remaining == 1) "1 step left to finish setup." else "$remaining steps left - takes less than a minute."
 
-        updateSetupStep(
-            done = hasToken,
-            icon = ivSetupToken,
-            desc = tvSetupTokenDesc,
-            btn = btnSetupToken,
-            pendingDesc = "Sign in with your User Token",
-            doneDesc = "Token saved",
-            pendingBtn = "Connect",
-        )
-        updateSetupStep(
-            done = hasListener,
-            icon = ivSetupListener,
-            desc = tvSetupListenerDesc,
-            btn = btnSetupListener,
-            pendingDesc = "Needed for auto-sleep, YT Music & TuneIn",
-            doneDesc = "Auto-sleep & player access enabled",
-            pendingBtn = "Enable",
-        )
+        updateSetupStep(hasToken, ivSetupToken, tvSetupTokenDesc, btnSetupToken, "Sign in with your User Token", "Token saved", "Connect")
+        updateSetupStep(hasListener, ivSetupListener, tvSetupListenerDesc, btnSetupListener, "Needed for auto-sleep & streaming players", "Auto-sleep & player access enabled", "Enable")
         val missingRuntimePerms = !hasAudioAndNotificationPermissions()
         updateSetupStep(
-            done = hasPerms,
-            icon = ivSetupPermissions,
-            desc = tvSetupPermissionsDesc,
-            btn = btnSetupPermissions,
-            pendingDesc = if (missingRuntimePerms) {
-                "Allow notifications & audio tag reading"
-            } else {
-                "Set battery usage to Unrestricted"
-            },
-            doneDesc = "Permissions & battery configured",
-            pendingBtn = "Allow",
+            hasPerms, ivSetupPermissions, tvSetupPermissionsDesc, btnSetupPermissions,
+            if (missingRuntimePerms) "Allow notifications & audio tag reading" else "Set battery usage to Unrestricted",
+            "Permissions & battery configured", "Allow"
         )
     }
 
@@ -403,29 +729,20 @@ class SettingsActivity : AppCompatActivity() {
         val btnPaste = view.findViewById<MaterialButton>(R.id.btn_paste_token)
         val btnSave = view.findViewById<MaterialButton>(R.id.btn_save_token)
 
-        etToken.setText(prefs.getString("token", "").orEmpty())
+        etToken.setText(getEffectiveLbToken())
         activeTokenSheetFeedback = tvFeedback
         activeTokenSheetDialog = dialog
         awaitingTokenVerify = false
 
         btnOpenSite.setOnClickListener {
-            runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.listenbrainz_settings_url))))
-            }.onFailure {
-                Toast.makeText(this, "Open listenbrainz.org/settings in your browser", Toast.LENGTH_LONG).show()
-            }
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.listenbrainz_settings_url)))) }
         }
-
         btnPaste.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clipText = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-            if (clipText.isNotEmpty()) {
-                etToken.setText(clipText)
-            } else {
-                Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
-            }
+            if (clipText.isNotEmpty()) etToken.setText(clipText)
+            else Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
         }
-
         btnSave.setOnClickListener {
             val entered = etToken.text?.toString()?.trim().orEmpty()
             if (entered.isEmpty()) {
@@ -434,23 +751,17 @@ class SettingsActivity : AppCompatActivity() {
                 tvFeedback.text = "Paste your User Token from listenbrainz.org/settings first."
                 return@setOnClickListener
             }
-            val current = prefs.getString("token", "").orEmpty().trim()
+            val current = getEffectiveLbToken()
+            SecurePrefs.putSecret(this, "lb_token", entered)
             val edit = prefs.edit().putString("token", entered)
-            if (current != entered) {
-                edit.remove("verified_username")
-            }
+            if (current != entered) edit.remove("verified_username")
             edit.apply()
             awaitingTokenVerify = true
             tvFeedback.visibility = View.VISIBLE
             tvFeedback.setTextColor(ContextCompat.getColor(this, R.color.app_text_secondary))
             tvFeedback.text = "Verifying token with ListenBrainz..."
-            if (current == entered) {
-                triggerVerifyAndFlush()
-            } else {
-                // Start service if sleeping so validation runs immediately
-                startScrobblerServiceIfNeeded()
-                triggerVerifyAndFlush()
-            }
+            startScrobblerServiceIfNeeded()
+            triggerVerifyAndFlush()
             refreshSetupChecklist()
             (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
         }
@@ -463,12 +774,88 @@ class SettingsActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    fun showConnectLastFmSheet() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.sheet_connect_lastfm, null)
+        dialog.setContentView(view)
+
+        val etKey = view.findViewById<TextInputEditText>(R.id.et_lfm_key)
+        val etSecret = view.findViewById<TextInputEditText>(R.id.et_lfm_secret)
+        val tvStatus = view.findViewById<TextView>(R.id.tv_lfm_status)
+        val btnCreate = view.findViewById<MaterialButton>(R.id.btn_open_lfm_api_create)
+        val btnAuth = view.findViewById<MaterialButton>(R.id.btn_lfm_authorize)
+        val btnFinish = view.findViewById<MaterialButton>(R.id.btn_lfm_finish)
+
+        etKey.setText(SecurePrefs.getSecret(this, "lfm_api_key"))
+        etSecret.setText(SecurePrefs.getSecret(this, "lfm_api_secret"))
+
+        btnCreate.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.lastfm_api_create_url)))) }
+        }
+
+        btnAuth.setOnClickListener {
+            val k = etKey.text?.toString()?.trim().orEmpty()
+            val s = etSecret.text?.toString()?.trim().orEmpty()
+            if (k.isBlank() || s.isBlank()) {
+                tvStatus.visibility = View.VISIBLE
+                tvStatus.text = "Enter API Key and Shared Secret first."
+                return@setOnClickListener
+            }
+            SecurePrefs.putSecret(this, "lfm_api_key", k)
+            SecurePrefs.putSecret(this, "lfm_api_secret", s)
+            tvStatus.visibility = View.VISIBLE
+            tvStatus.text = "Requesting auth token..."
+            lifecycleScope.launch {
+                val (token, msg) = withContext(Dispatchers.IO) { lastFmClient.getAuthToken(k, s) }
+                if (token != null) {
+                    pendingLastFmAuthToken = token
+                    tvStatus.text = "Approve in browser, then return and tap 2. Finish Sign-In."
+                    val authUrl = "https://www.last.fm/api/auth/?api_key=$k&token=$token"
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))) }
+                } else {
+                    tvStatus.text = msg
+                }
+            }
+        }
+
+        btnFinish.setOnClickListener {
+            val k = etKey.text?.toString()?.trim().orEmpty()
+            val s = etSecret.text?.toString()?.trim().orEmpty()
+            if (pendingLastFmAuthToken.isBlank()) {
+                tvStatus.visibility = View.VISIBLE
+                tvStatus.text = "Tap 1. Authorize first."
+                return@setOnClickListener
+            }
+            tvStatus.visibility = View.VISIBLE
+            tvStatus.text = "Completing Last.fm session..."
+            lifecycleScope.launch {
+                val (creds, msg) = withContext(Dispatchers.IO) { lastFmClient.getSession(k, s, pendingLastFmAuthToken) }
+                if (creds != null) {
+                    SecurePrefs.putSecret(this@SettingsActivity, "lfm_session_key", creds.sessionKey)
+                    prefs.edit()
+                        .putString("lfm_username", creds.username)
+                        .putBoolean("enable_lastfm", true)
+                        .apply()
+                    tvStatus.setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.app_ok_fg))
+                    tvStatus.text = msg
+                    (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+                    delay(700)
+                    dialog.dismiss()
+                } else {
+                    tvStatus.setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.app_warn_fg))
+                    tvStatus.text = msg
+                }
+            }
+        }
+
+        dialog.show()
+    }
+
     fun showHowToUseSheet() {
         val dialog = BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.sheet_how_to_use, null)
-        view.findViewById<MaterialButton>(R.id.btn_close_guide).setOnClickListener {
-            dialog.dismiss()
-        }
+        view.findViewById<MaterialButton>(R.id.btn_close_guide).setOnClickListener { dialog.dismiss() }
         dialog.setContentView(view)
         dialog.show()
     }
@@ -481,18 +868,12 @@ class SettingsActivity : AppCompatActivity() {
 
         activeLogSheetTextView = tvLogs
         val logs = ServiceStatusStore.state.value.recentLogs
-        tvLogs.text = if (logs.isEmpty()) {
-            "No activity yet. Press Play in Poweramp, YouTube Music, or TuneIn Radio."
-        } else {
-            logs.joinToString("\n")
-        }
-
+        tvLogs.text = if (logs.isEmpty()) "No activity yet." else logs.joinToString("\n")
         btnCopy.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("ListenBrainz Logs", tvLogs.text))
+            clipboard.setPrimaryClip(ClipData.newPlainText("DynamoScrobble Logs", tvLogs.text))
             Toast.makeText(this, "Activity logs copied", Toast.LENGTH_SHORT).show()
         }
-
         dialog.setOnDismissListener { activeLogSheetTextView = null }
         dialog.setContentView(view)
         dialog.show()
@@ -517,24 +898,23 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun isIgnoringBatteryOptimizations(): Boolean {
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        return pm.isIgnoringBatteryOptimizations(packageName)
-    }
+    private fun isIgnoringBatteryOptimizations(): Boolean =
+        (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
 
     private fun requestIgnoreBatteryOptimization() {
         if (isIgnoringBatteryOptimizations()) {
             AlertDialog.Builder(this)
                 .setTitle("Battery optimization")
-                .setMessage("Background battery usage is already unrestricted for ListenBrainz PowerAmp.")
+                .setMessage("Background battery usage is already unrestricted for DynamoScrobble.")
                 .setPositiveButton("OK", null)
                 .show()
         } else {
             runCatching {
-                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-                startActivity(intent)
+                startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                )
             }
         }
     }
@@ -542,36 +922,24 @@ class SettingsActivity : AppCompatActivity() {
     private fun requestNeededPermissions() {
         val needed = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.POST_NOTIFICATIONS)
             }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.READ_MEDIA_AUDIO)
             }
-        } else {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
+        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-
-        if (needed.isNotEmpty()) {
-            permissionLauncher.launch(needed.toTypedArray())
-        }
+        if (needed.isNotEmpty()) permissionLauncher.launch(needed.toTypedArray())
     }
 
     private fun startScrobblerServiceIfNeeded() {
         val autoWakeEnabled = PowerampNotificationListener.isEnabled(this)
         val am = getSystemService(AUDIO_SERVICE) as AudioManager
         if (!autoWakeEnabled || am.isMusicActive || !ForegroundService.isRunningNow) {
-            val serviceIntent = Intent(applicationContext, ForegroundService::class.java)
             runCatching {
-                ContextCompat.startForegroundService(applicationContext, serviceIntent)
+                ContextCompat.startForegroundService(applicationContext, Intent(applicationContext, ForegroundService::class.java))
             }
         }
     }
@@ -605,11 +973,7 @@ class SettingsActivity : AppCompatActivity() {
         val trimmed = raw.trim()
         if (trimmed.startsWith("[")) {
             val end = trimmed.indexOf(']')
-            if (end > 1) {
-                val prefix = trimmed.substring(1, end).trim()
-                val rest = trimmed.substring(end + 1).trim()
-                return prefix to rest
-            }
+            if (end > 1) return trimmed.substring(1, end).trim() to trimmed.substring(end + 1).trim()
         }
         return null to trimmed
     }
@@ -624,7 +988,9 @@ class SettingsActivity : AppCompatActivity() {
                 if (hasMbid) "Local audio tags & MusicBrainz IDs ready" else "Local audio tags read"
             }
             raw.contains("live stream", ignoreCase = true) -> "Live radio stream (scrobbles after 30s)"
-            sourceName.contains("YouTube", ignoreCase = true) -> "Media playback stream"
+            sourceName.contains("YouTube", ignoreCase = true) ||
+                sourceName.contains("Spotify", ignoreCase = true) ||
+                sourceName.contains("Apple", ignoreCase = true) -> "Media playback stream"
             else -> ""
         }
     }
@@ -672,40 +1038,43 @@ class SettingsActivity : AppCompatActivity() {
                 (activity as? SettingsActivity)?.showConnectTokenSheet()
                 true
             }
-
+            findPreference<Preference>("connect_lastfm_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showConnectLastFmSheet()
+                true
+            }
             findPreference<Preference>("verify_flush")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.triggerVerifyAndFlush()
-                Toast.makeText(requireContext(), "Checking connection & syncing queue...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "Checking connections & syncing queue...", Toast.LENGTH_SHORT).show()
                 true
             }
-
+            findPreference<Preference>("sync_lb_history")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.triggerHistorySync()
+                true
+            }
+            findPreference<Preference>("import_spotify_zip")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchSpotifyZipPicker()
+                true
+            }
             findPreference<Preference>("auto_wake")?.setOnPreferenceClickListener {
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                }
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                 true
             }
-
             findPreference<Preference>("battery_opt")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.requestIgnoreBatteryOptimization()
                 true
             }
-
             findPreference<Preference>("dirperm")?.setOnPreferenceClickListener {
                 runCatching { documentTreeOpener.launch(null) }
                 true
             }
-
             findPreference<Preference>("how_to_use_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showHowToUseSheet()
                 true
             }
-
             findPreference<Preference>("activity_log_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showActivityLogSheet()
                 true
             }
-
             findPreference<Preference>("last_error_row")?.setOnPreferenceClickListener {
                 val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
                 val err = prefs.getString("error", "").orEmpty().trim()
@@ -722,7 +1091,6 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 true
             }
-
             refreshDynamicSummaries()
         }
 
@@ -742,22 +1110,27 @@ class SettingsActivity : AppCompatActivity() {
         fun refreshDynamicSummaries() {
             val ctx = context ?: return
             val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
-            val token = prefs.getString("token", "").orEmpty().trim()
+            val token = (activity as? SettingsActivity)?.getEffectiveLbToken()
+                ?: prefs.getString("token", "").orEmpty().trim()
             val tokenStatus = ServiceStatusStore.state.value.tokenStatus
             val cachedUser = prefs.getString("verified_username", "").orEmpty().trim()
 
             findPreference<Preference>("connect_token_row")?.summary = when {
                 token.isEmpty() -> "Not connected - tap to paste your ListenBrainz User Token"
-                tokenStatus.startsWith("Connected as ", ignoreCase = true) ->
-                    "$tokenStatus (tap to update)"
-                cachedUser.isNotEmpty() ->
-                    "Connected as $cachedUser (tap to update)"
+                tokenStatus.startsWith("Connected as ", ignoreCase = true) -> "$tokenStatus (tap to update)"
+                cachedUser.isNotEmpty() -> "Connected as $cachedUser (tap to update)"
                 else -> "Token saved (${token.take(6)}...) - tap to edit"
             }
 
+            val lfmUser = prefs.getString("lfm_username", "").orEmpty().trim()
+            val lfmSk = SecurePrefs.getSecret(ctx, "lfm_session_key")
+            findPreference<Preference>("connect_lastfm_row")?.summary =
+                if (lfmSk.isNotBlank() && lfmUser.isNotBlank()) "Connected as $lfmUser"
+                else "Not connected - tap to add Last.fm API key & sign in"
+
             val listenerEnabled = PowerampNotificationListener.isEnabled(ctx)
             findPreference<Preference>("auto_wake")?.summary = if (listenerEnabled) {
-                "Enabled - sleeps when idle and wakes for Poweramp, YT Music & TuneIn"
+                "Enabled - sleeps when idle and wakes for enabled players"
             } else {
                 "Not enabled - tap to grant Notification Access"
             }
@@ -771,8 +1144,7 @@ class SettingsActivity : AppCompatActivity() {
                 }
 
             val err = prefs.getString("error", "").orEmpty().trim()
-            findPreference<Preference>("last_error_row")?.summary =
-                if (err.isEmpty()) "None" else err
+            findPreference<Preference>("last_error_row")?.summary = if (err.isEmpty()) "None" else err
         }
     }
 }

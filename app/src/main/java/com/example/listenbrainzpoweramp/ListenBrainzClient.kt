@@ -32,8 +32,8 @@ data class ListenPayload(
     fun toJsonObject(): JSONObject {
         val additionalInfo = JSONObject().apply {
             put("media_player", mediaPlayer)
-            put("submission_client", "ListenBrainz PowerAmp")
-            put("submission_client_version", "2.2.0")
+            put("submission_client", "DynamoScrobble")
+            put("submission_client_version", "3.0.0")
             if (durationMs > 0L) {
                 put("duration_ms", durationMs)
             }

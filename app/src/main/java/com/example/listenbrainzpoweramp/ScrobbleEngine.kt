@@ -96,16 +96,27 @@ class ScrobbleStateMachine(
         val now = clockMs()
 
         val sameTrack = currentTrack?.let {
-            it.path == track.path && it.title == track.title && it.artist == track.artist &&
-                it.durationMs == track.durationMs && it.mediaPlayer == track.mediaPlayer
+            it.path == track.path &&
+                it.title.equals(track.title, ignoreCase = true) &&
+                it.artist.equals(track.artist, ignoreCase = true) &&
+                it.mediaPlayer == track.mediaPlayer &&
+                (it.durationMs == track.durationMs || it.durationMs == 0L || track.durationMs == 0L)
         } == true
 
+        // Intentional back-to-back replay (repeat-1): reset cycle when position restarts near 0s after scrobbling
+        val isIntentionalReplay = sameTrack && scrobbled && initialPosSec in 0..14
+
         // Redundant sticky/notification re-delivery for the same active track: preserve play progress & timer
-        if (sameTrack && (accumulatedPlayMs > 0L || activeSegmentStartMs != null || scrobbled)) {
+        if (sameTrack && !isIntentionalReplay && (accumulatedPlayMs > 0L || activeSegmentStartMs != null || scrobbled)) {
             val actions = mutableListOf<EngineAction>()
-            currentTrack = track
+            currentTrack = if (track.durationMs == 0L && (currentTrack?.durationMs ?: 0L) > 0L) {
+                track.copy(durationMs = currentTrack!!.durationMs)
+            } else {
+                track
+            }
+            thresholdMs = computeThresholdMs(currentTrack!!.durationMs, currentTrack!!.isLiveStream)
             val wasEligible = currentEligible
-            currentEligible = reqs.isSatisfiedBy(track) && computeThresholdMs(track.durationMs, track.isLiveStream) > 0L
+            currentEligible = reqs.isSatisfiedBy(currentTrack!!) && thresholdMs > 0L
             if (!currentEligible) {
                 activeSegmentStartMs = null
                 actions.add(EngineAction.CancelScheduledScrobble)
@@ -117,7 +128,7 @@ class ScrobbleStateMachine(
             if (!wasEligible && currentEligible && playbackState == PlaybackState.PLAYING) {
                 if (!playingNowSent) {
                     playingNowSent = true
-                    actions.add(EngineAction.SendPlayingNow(toPayload(track, null)))
+                    actions.add(EngineAction.SendPlayingNow(toPayload(currentTrack!!, null)))
                 }
                 if (!scrobbled) {
                     if (activeSegmentStartMs == null) activeSegmentStartMs = now
@@ -137,14 +148,8 @@ class ScrobbleStateMachine(
         scrobbled = false
 
         val initialPosMs = initialPosSec.coerceAtLeast(0).toLong() * 1000L
-        accumulatedPlayMs = if (initialPosMs in 1 until thresholdMs) {
-            initialPosMs
-        } else if (thresholdMs > 0L && initialPosMs >= thresholdMs) {
-            scrobbled = true
-            thresholdMs
-        } else {
-            0L
-        }
+        // If attached mid-track past threshold, start counting from 0 rather than silently skipping scrobble
+        accumulatedPlayMs = if (initialPosMs in 1 until thresholdMs) initialPosMs else 0L
         activeSegmentStartMs = null
 
         if (isPlayingNow != null) {

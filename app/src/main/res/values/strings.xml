@@ -1,6 +1,7 @@
 <resources>
-    <string name="app_name">ListenBrainz PowerAmp</string>
-    <string name="title_activity_settings">ListenBrainz Scrobbler</string>
+    <string name="app_name">DynamoScrobble</string>
+    <string name="title_activity_settings">DynamoScrobble</string>
     <string name="signature_title">ListenBrainz account token</string>
     <string name="listenbrainz_settings_url">https://listenbrainz.org/settings/</string>
+    <string name="lastfm_api_create_url">https://www.last.fm/api/account/create</string>
 </resources>
