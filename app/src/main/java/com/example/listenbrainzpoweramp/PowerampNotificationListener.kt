@@ -1,0 +1,273 @@
+package com.example.listenbrainzpoweramp
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState as AndroidPlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.preference.PreferenceManager
+
+/**
+ * Lightweight OS-bound listener that:
+ * 1) Wakes ForegroundService as soon as Poweramp, YouTube Music, or TuneIn Radio starts playing,
+ *    allowing ForegroundService to shut down completely whenever nothing is playing.
+ * 2) Streams MediaSession metadata & state changes for YouTube Music and TuneIn Radio.
+ * Ignores every other app (including regular YouTube, MX Player, TV, etc.).
+ */
+class PowerampNotificationListener : NotificationListenerService() {
+
+    private lateinit var prefs: SharedPreferences
+    private var sessionManager: MediaSessionManager? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val watchedControllers = mutableMapOf<String, Pair<MediaController, MediaController.Callback>>()
+    private val latestNotifExtras = mutableMapOf<String, android.os.Bundle>()
+
+    private val sessionsChangedListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            syncControllers(controllers.orEmpty())
+        }
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        Log.i(TAG, "Auto-Wake listener connected")
+        val sm = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        sessionManager = sm
+        val component = ComponentName(this, PowerampNotificationListener::class.java)
+        runCatching {
+            sm.addOnActiveSessionsChangedListener(sessionsChangedListener, component, mainHandler)
+            syncControllers(sm.getActiveSessions(component))
+        }.onFailure {
+            Log.w(TAG, "Failed to attach active sessions listener: ${it.message}")
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
+        clearWatchedControllers()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
+        clearWatchedControllers()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        val source = ScrobbleSource.fromPackage(sbn.packageName) ?: return
+        if (!isSourceEnabled(source)) return
+
+        sbn.notification.extras?.let { extras ->
+            latestNotifExtras[sbn.packageName] = extras
+        }
+
+        val sm = sessionManager
+        if (sm != null) {
+            val component = ComponentName(this, PowerampNotificationListener::class.java)
+            runCatching { syncControllers(sm.getActiveSessions(component)) }
+        }
+
+        if (source == ScrobbleSource.POWERAMP) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val playing = isControllerPlaying(sbn.packageName) ?: am.isMusicActive
+            if (playing) {
+                wakeScrobblerService()
+            }
+        } else {
+            val ctrl = watchedControllers[sbn.packageName]?.first
+            if (ctrl != null) {
+                dispatchExternalMediaState(source, sbn.packageName, ctrl.metadata, ctrl.playbackState)
+            } else {
+                // Fallback if MediaSession isn't exposed yet
+                val parsed = MediaMetadataParser.fromAndroidMedia(source, null, sbn.notification.extras)
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (parsed != null && am.isMusicActive) {
+                    sendExternalEvent(parsed, isPlaying = true, posSec = 0)
+                }
+            }
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        val source = ScrobbleSource.fromPackage(sbn.packageName) ?: return
+        latestNotifExtras.remove(sbn.packageName)
+        if (source != ScrobbleSource.POWERAMP && isSourceEnabled(source)) {
+            sendExternalPaused(source)
+        }
+    }
+
+    private fun syncControllers(controllers: List<MediaController>) {
+        val allowedActive = controllers.filter { ctrl ->
+            val src = ScrobbleSource.fromPackage(ctrl.packageName)
+            src != null && isSourceEnabled(src)
+        }
+        val activePkgs = allowedActive.map { it.packageName }.toSet()
+
+        // Unregister stale controllers
+        val toRemove = watchedControllers.keys.filter { it !in activePkgs }
+        for (pkg in toRemove) {
+            watchedControllers.remove(pkg)?.let { (ctrl, cb) ->
+                runCatching { ctrl.unregisterCallback(cb) }
+            }
+            val src = ScrobbleSource.fromPackage(pkg)
+            if (src != null && src != ScrobbleSource.POWERAMP) {
+                sendExternalPaused(src)
+            }
+        }
+
+        // Register new controllers
+        for (ctrl in allowedActive) {
+            val pkg = ctrl.packageName
+            val src = ScrobbleSource.fromPackage(pkg) ?: continue
+            val existing = watchedControllers[pkg]
+            if (existing?.first?.sessionToken == ctrl.sessionToken) continue
+
+            existing?.let { (oldCtrl, oldCb) -> runCatching { oldCtrl.unregisterCallback(oldCb) } }
+
+            val cb = object : MediaController.Callback() {
+                override fun onMetadataChanged(metadata: MediaMetadata?) {
+                    if (src == ScrobbleSource.POWERAMP) return
+                    dispatchExternalMediaState(src, pkg, metadata, ctrl.playbackState)
+                }
+
+                override fun onPlaybackStateChanged(state: AndroidPlaybackState?) {
+                    if (src == ScrobbleSource.POWERAMP) {
+                        if (state?.state == AndroidPlaybackState.STATE_PLAYING) {
+                            wakeScrobblerService()
+                        }
+                        return
+                    }
+                    dispatchExternalMediaState(src, pkg, ctrl.metadata, state)
+                }
+            }
+            ctrl.registerCallback(cb, mainHandler)
+            watchedControllers[pkg] = ctrl to cb
+
+            if (src == ScrobbleSource.POWERAMP) {
+                if (ctrl.playbackState?.state == AndroidPlaybackState.STATE_PLAYING) {
+                    wakeScrobblerService()
+                }
+            } else {
+                dispatchExternalMediaState(src, pkg, ctrl.metadata, ctrl.playbackState)
+            }
+        }
+    }
+
+    private fun clearWatchedControllers() {
+        watchedControllers.values.forEach { (ctrl, cb) ->
+            runCatching { ctrl.unregisterCallback(cb) }
+        }
+        watchedControllers.clear()
+    }
+
+    private fun isControllerPlaying(pkg: String): Boolean? {
+        val state = watchedControllers[pkg]?.first?.playbackState?.state ?: return null
+        return state == AndroidPlaybackState.STATE_PLAYING || state == AndroidPlaybackState.STATE_BUFFERING
+    }
+
+    private fun dispatchExternalMediaState(
+        source: ScrobbleSource,
+        pkg: String,
+        metadata: MediaMetadata?,
+        pbState: AndroidPlaybackState?,
+    ) {
+        val stateCode = pbState?.state ?: AndroidPlaybackState.STATE_NONE
+        val isPlaying = stateCode == AndroidPlaybackState.STATE_PLAYING ||
+            stateCode == AndroidPlaybackState.STATE_BUFFERING
+
+        if (!isPlaying) {
+            if (ForegroundService.isRunningNow) {
+                sendExternalPaused(source)
+            }
+            return
+        }
+
+        val extras = latestNotifExtras[pkg]
+        val parsed = MediaMetadataParser.fromAndroidMedia(source, metadata, extras) ?: return
+        val posSec = ((pbState?.position ?: 0L).coerceAtLeast(0L) / 1000L).toInt()
+        sendExternalEvent(parsed, isPlaying = true, posSec = posSec)
+    }
+
+    private fun sendExternalEvent(parsed: ParsedExternalMedia, isPlaying: Boolean, posSec: Int) {
+        runCatching {
+            val intent = Intent(this, ForegroundService::class.java).apply {
+                action = ForegroundService.ACTION_EXTERNAL_MEDIA_EVENT
+                putExtra(ForegroundService.EXTRA_SOURCE_NAME, parsed.source.name)
+                putExtra(ForegroundService.EXTRA_EXT_ARTIST, parsed.artist)
+                putExtra(ForegroundService.EXTRA_EXT_TITLE, parsed.title)
+                putExtra(ForegroundService.EXTRA_EXT_ALBUM, parsed.album)
+                putExtra(ForegroundService.EXTRA_EXT_DUR_MS, parsed.durationMs)
+                putExtra(ForegroundService.EXTRA_EXT_POS_SEC, posSec)
+                putExtra(ForegroundService.EXTRA_EXT_LIVE, parsed.isLiveStream)
+                putExtra(ForegroundService.EXTRA_EXT_PLAYING, isPlaying)
+            }
+            ContextCompat.startForegroundService(this, intent)
+        }.onFailure {
+            Log.w(TAG, "Failed to dispatch ${parsed.source.displayName} event: ${it.message}")
+        }
+    }
+
+    private fun sendExternalPaused(source: ScrobbleSource) {
+        if (!ForegroundService.isRunningNow) return
+        runCatching {
+            val intent = Intent(this, ForegroundService::class.java).apply {
+                action = ForegroundService.ACTION_EXTERNAL_MEDIA_EVENT
+                putExtra(ForegroundService.EXTRA_SOURCE_NAME, source.name)
+                putExtra(ForegroundService.EXTRA_EXT_PLAYING, false)
+            }
+            startService(intent)
+        }
+    }
+
+    private fun wakeScrobblerService() {
+        if (ForegroundService.isRunningNow) return
+        runCatching {
+            val intent = Intent(this, ForegroundService::class.java).apply {
+                action = ForegroundService.ACTION_WAKE_FROM_POWERAMP
+            }
+            ContextCompat.startForegroundService(this, intent)
+        }.onFailure {
+            Log.w(TAG, "Failed to wake ForegroundService: ${it.message}")
+        }
+    }
+
+    private fun isSourceEnabled(source: ScrobbleSource): Boolean = when (source) {
+        ScrobbleSource.POWERAMP -> prefs.getBoolean("scrobble_poweramp", true)
+        ScrobbleSource.YOUTUBE_MUSIC -> prefs.getBoolean("scrobble_yt_music", true)
+        ScrobbleSource.TUNEIN_RADIO -> prefs.getBoolean("scrobble_tunein", true)
+    }
+
+    companion object {
+        private const val TAG = "LBPowerampWake"
+
+        fun isEnabled(context: Context): Boolean {
+            val flat = Settings.Secure.getString(
+                context.contentResolver,
+                "enabled_notification_listeners",
+            ).orEmpty()
+            val expected = ComponentName(context, PowerampNotificationListener::class.java)
+            return flat.split(':').any { token ->
+                val cn = ComponentName.unflattenFromString(token)
+                cn == expected
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package com.example.listenbrainzpoweramp
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,335 +11,725 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
-import android.net.Uri
+import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.os.ParcelFileDescriptor
-import android.provider.DocumentsContract
-import android.provider.Settings
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
-import de.justjanne.bitflags.Flag
-import de.justjanne.bitflags.Flags
-import de.justjanne.bitflags.none
-import de.justjanne.bitflags.toBits
-import de.justjanne.bitflags.toEnumSet
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
-import java.io.FileInputStream
-import java.io.InputStream
-
-enum class MetadataReqFlag(
-    override val value: Byte,
-) : Flag<Byte> {
-    Artist(1),
-    Title(2),
-    Album(4),
-    ReleaseMBID(8),
-    ArtistMBIDS(16),
-    RecordingMBID(32);
-    companion object : Flags<Byte, MetadataReqFlag> {
-        override val all: Set<MetadataReqFlag> = values().toEnumSet()
-    }
-}
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeListener {
-    var mTrackIntent: Intent? = null
-    var mStatusIntent: Intent? = null
-    var errNotifyNum: Int = 1
-    // var mPlayingModeIntent: Intent? = null
-    private var isStarted: Boolean = false
 
-    init {
-        System.loadLibrary("lbp_native")
-        initrs(this)
+    companion object {
+        private const val TAG = "LBPowerampService"
+        private const val CHANNEL_STATUS = "ForegroundServiceChannel"
+        private const val CHANNEL_ERROR = "ErrorChannel"
+        private const val NOTIFICATION_ID = 1
+        private const val AUTH_ERROR_NOTIFICATION_ID = 2
+        private const val SCROBBLE_ALARM_REQ_CODE = 1001
+        private const val IDLE_SHUTDOWN_DELAY_MS = 15_000L
+
+        const val ACTION_FLUSH_AND_VALIDATE = "com.example.listenbrainzpoweramp.ACTION_FLUSH_AND_VALIDATE"
+        const val ACTION_WAKE_FROM_POWERAMP = "com.example.listenbrainzpoweramp.ACTION_WAKE_FROM_POWERAMP"
+        const val ACTION_SCROBBLE_ALARM = "com.example.listenbrainzpoweramp.ACTION_SCROBBLE_ALARM"
+        const val ACTION_EXTERNAL_MEDIA_EVENT = "com.example.listenbrainzpoweramp.ACTION_EXTERNAL_MEDIA_EVENT"
+
+        const val EXTRA_ALARM_GEN = "alarm_gen"
+        const val EXTRA_SOURCE_NAME = "ext_source"
+        const val EXTRA_EXT_ARTIST = "ext_artist"
+        const val EXTRA_EXT_TITLE = "ext_title"
+        const val EXTRA_EXT_ALBUM = "ext_album"
+        const val EXTRA_EXT_DUR_MS = "ext_dur_ms"
+        const val EXTRA_EXT_POS_SEC = "ext_pos_sec"
+        const val EXTRA_EXT_LIVE = "ext_live"
+        const val EXTRA_EXT_PLAYING = "ext_playing"
+
+        const val ACTION_TRACK_CHANGED = "com.maxmpz.audioplayer.TRACK_CHANGED"
+        const val ACTION_STATUS_CHANGED = "com.maxmpz.audioplayer.STATUS_CHANGED"
+
+        @Volatile
+        var isRunningNow: Boolean = false
+            private set
     }
 
-    private external fun mTrackFunction(
-        path: String,
-        ext: String,
-        dur: Int,
-        pos: Int,
-        metadataReqs: Byte
-    )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val serialDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val serviceScope = CoroutineScope(SupervisorJob() + serialDispatcher)
+    private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val engineMutex = Mutex()
+    private val stateMachine = ScrobbleStateMachine(clockMs = { SystemClock.elapsedRealtime() })
 
-    private external fun mStatusFunction(state: Int)
+    private var scheduledScrobbleJob: Job? = null
+    private var scheduledGeneration: Long = -1L
+    private var idleShutdownJob: Job? = null
 
-    private external fun initrs(self: ForegroundService)
+    private lateinit var lbClient: ListenBrainzClient
+    private lateinit var prefs: SharedPreferences
+    private lateinit var alarmManager: AlarmManager
+    private lateinit var powerManager: PowerManager
 
-    private external fun setToken(token: String)
+    private var receiversRegistered = false
+    @Volatile
+    private var authErrorNotified = false
 
-    override fun onDestroy() {
-        super.onDestroy()
-        isStarted = false
-        PreferenceManager.getDefaultSharedPreferences(this)
-            .unregisterOnSharedPreferenceChangeListener(this)
+    private val trackReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!prefs.getBoolean("scrobble_poweramp", true)) return
+            val pendingResult = goAsync()
+            serviceScope.launch {
+                try {
+                    handleTrackChangedIntent(intent)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
+    }
+
+    private val statusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!prefs.getBoolean("scrobble_poweramp", true)) return
+            val pendingResult = goAsync()
+            serviceScope.launch {
+                try {
+                    handleStatusChangedIntent(intent)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunningNow = true
+        prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        prefs.registerOnSharedPreferenceChangeListener(this)
+        lbClient = ListenBrainzClient(File(filesDir, "scrobble_queue"))
+        alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        ServiceStatusStore.attachLogFile(File(filesDir, "status.log"))
+        createNotificationChannels()
+        startAsForeground("Waiting for playback", R.drawable.baseline_close)
+        registerPowerampReceivers()
+
+        val autoWakeEnabled = PowerampNotificationListener.isEnabled(this)
+        ServiceStatusStore.update {
+            it.copy(
+                serviceRunning = true,
+                autoSleepMode = if (autoWakeEnabled) "Auto-sleep ON (stops when players pause)" else "Always-on (enable Notification Access for auto-sleep)",
+                queuedCount = lbClient.queuedCount(),
+            )
+        }
+        ServiceStatusStore.log("Service started (autoSleep=$autoWakeEnabled)")
+
+        networkScope.launch {
+            val token = getToken()
+            if (token.isNotBlank()) {
+                val validation = lbClient.validateToken(token)
+                ServiceStatusStore.update { it.copy(tokenStatus = validation.message) }
+                ServiceStatusStore.log("Token check: ${validation.message}")
+                if (validation.valid) {
+                    val flushed = lbClient.flushQueue(token)
+                    if (flushed > 0) {
+                        ServiceStatusStore.log("Flushed $flushed queued listen(s)")
+                    }
+                    ServiceStatusStore.update { it.copy(queuedCount = lbClient.queuedCount()) }
+                }
+            } else {
+                ServiceStatusStore.update { it.copy(tokenStatus = "No token set") }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!isStarted) {
-            isStarted = true
-            PreferenceManager.getDefaultSharedPreferences(this)
-                .registerOnSharedPreferenceChangeListener(this)
-
-            val chan: NotificationChannel = NotificationChannel(
-                "ForegroundServiceChannel",
-                "Foreground Service Channel", NotificationManager.IMPORTANCE_NONE
-            )
-
-            val error_chan: NotificationChannel = NotificationChannel(
-                "ErrorChannel",
-                "Foreground Service Error Channel", NotificationManager.IMPORTANCE_DEFAULT
-            )
-
-            val service = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            service.createNotificationChannel(chan)
-            service.createNotificationChannel(error_chan)
-            threadStopped()
-
-            val mTrackReceiver: BroadcastReceiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    mTrackIntent = intent
-                    val mCurrentTrack: Bundle? = intent.getBundleExtra("track")
-                    if (mCurrentTrack != null) {
-                        var mPath = mCurrentTrack.getString("path").orEmpty()
-                        mPath = mPath.substring(
-                            0,
-                            mPath.indexOf("/")
-                        ) + ":" + mPath.substring(mPath.indexOf("/") + 1)
-                        Log.v("ForegroundService", mPath)
-                        applicationContext.contentResolver.persistedUriPermissions.forEach {
-                            val path = openContentFd(
-                                DocumentsContract.buildChildDocumentsUriUsingTree(it.uri, mPath)
-                            )
-                            val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-                            val reqs = MetadataReqFlag.none()
-
-                            if (sharedPreferences.getBoolean("artist_req", false)) {
-                                reqs.add(MetadataReqFlag.Artist)
-                            }
-                            if (sharedPreferences.getBoolean("title_req", false)) {
-                                reqs.add(MetadataReqFlag.Title)
-                            }
-                            if (sharedPreferences.getBoolean("album_req", false)) {
-                                reqs.add(MetadataReqFlag.Album)
-                            }
-                            if (sharedPreferences.getBoolean("release_mbid_req", false)) {
-                                reqs.add(MetadataReqFlag.ReleaseMBID)
-                            }
-                            if (sharedPreferences.getBoolean("artist_mbid_req", false)) {
-                                reqs.add(MetadataReqFlag.ArtistMBIDS)
-                            }
-                            if (sharedPreferences.getBoolean("recording_mbid_req", false)) {
-                                reqs.add(MetadataReqFlag.RecordingMBID)
-                            }
-                            if (path != null) {
-                                val ext = mPath.substring(mPath.lastIndexOf(".") + 1)
-                                val dur = mCurrentTrack.getInt("durMs", -1)
-                                val pos = intent.getIntExtra("pos", 0)
-                                Log.v("ForegroundService", "Pos: $pos")
-                                mTrackFunction(path, ext, dur, pos, reqs.toBits())
-                                return
-                            }
-                        }
-                        notScrobbling()
+        when (intent?.action) {
+            ACTION_FLUSH_AND_VALIDATE -> networkScope.launch { validateAndFlushNow() }
+            ACTION_SCROBBLE_ALARM -> {
+                val alarmGen = intent.getLongExtra(EXTRA_ALARM_GEN, -1L)
+                serviceScope.launch {
+                    val followUps = engineMutex.withLock {
+                        stateMachine.onScrobbleCheckTick(alarmGen.takeIf { it > 0L })
                     }
-
-                    // processTrackIntent()
-                    Log.w("ForegroundService", "mTrackReceiver $intent")
+                    executeActions(followUps)
+                    updateForegroundNotification()
                 }
             }
-
-            val mStatusReceiver: BroadcastReceiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    mStatusIntent = intent
-                    mStatusFunction(intent.getIntExtra("state", -1))
-                    Log.w("ForegroundService", "mStatusReceiver $intent")
+            ACTION_WAKE_FROM_POWERAMP -> {
+                ServiceStatusStore.log("Woken by Poweramp playback")
+                idleShutdownJob?.cancel()
+            }
+            ACTION_EXTERNAL_MEDIA_EVENT -> {
+                serviceScope.launch {
+                    handleExternalMediaEvent(intent)
                 }
             }
-
-            /*
-            val mPlayingModeReceiver: BroadcastReceiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    mPlayingModeIntent = intent
-                    Log.w("ForegroundService", "mPlayingModeReceiver $intent")
-                }
-            }
-            */
-
-
-            mTrackIntent =
-                registerReceiver(
-                    mTrackReceiver,
-                    IntentFilter("com.maxmpz.audioplayer.TRACK_CHANGED")
-                )
-            mStatusIntent =
-                registerReceiver(
-                    mStatusReceiver,
-                    IntentFilter("com.maxmpz.audioplayer.STATUS_CHANGED")
-                )
-            /*
-            mPlayingModeIntent = registerReceiver(
-                mPlayingModeReceiver,
-                IntentFilter("com.maxmpz.audioplayer.PLAYING_MODE_CHANGED")
-            )
-            */
         }
-
-        return START_NOT_STICKY
+        return if (PowerampNotificationListener.isEnabled(this)) START_NOT_STICKY else START_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
-    }
-
-    fun threadStopped() {
-        val notificationIntent = Intent(this, SettingsActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            notificationIntent,
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification: Notification = Notification.Builder(this, "ForegroundServiceChannel")
-            .setContentTitle("PowerAmp ListenBrainz")
-            .setContentText("The service is sleeping")
-            .setOngoing(true)
-            .setSmallIcon(R.drawable.baseline_close)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        startForeground(1, notification)
-    }
-
-    fun isScrobbling() {
-        val notificationIntent = Intent(this, SettingsActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            notificationIntent,
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification: Notification = Notification.Builder(this, "ForegroundServiceChannel")
-            .setContentTitle("PowerAmp ListenBrainz")
-            .setContentText("The service is running")
-            .setOngoing(true)
-            .setSmallIcon(R.drawable.baseline_book)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        startForeground(1, notification)
-    }
-
-    fun notScrobbling() {
-        val notificationIntent = Intent(this, SettingsActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            notificationIntent,
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification: Notification = Notification.Builder(this, "ForegroundServiceChannel")
-            .setContentTitle("PowerAmp ListenBrainz")
-            .setContentText("The service is not scrobbling this song")
-            .setOngoing(true)
-            .setSmallIcon(R.drawable.baseline_block)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        startForeground(1, notification)
-    }
-
-    fun crashNotify(error: String) {
-        val notificationIntent = Intent(this, SettingsActivity::class.java)
-        notificationIntent.putExtra("error", error)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            1,
-            notificationIntent,
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification: Notification = Notification.Builder(this, "ErrorChannel")
-            .setContentTitle("Error in Poweramp ListenBrainz")
-            .setContentText(error)
-            .setSmallIcon(R.drawable.baseline_bug)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        errNotifyNum += 1
-        manager.notify(errNotifyNum, notification)
-    }
-
-    fun getToken(): String {
-        val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this)
-        return "Token " + sharedPreferences.getString("token", "")
-    }
-
-    fun getCache(): String {
-        return cacheDir.absolutePath.toString()
-    }
-
-    /*
-    private fun parsePathFromIntent(intent: Intent): String? {
-        val filepath: String?
-        filepath = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data?.let { openContentFd(it) }
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let {
-                val uri = Uri.parse(it.trim())
-                if (uri.isHierarchical && !uri.isRelative) openContentFd(uri) else null
-            }
-            else -> intent.getStringExtra("filepath")
+    override fun onDestroy() {
+        isRunningNow = false
+        super.onDestroy()
+        if (receiversRegistered) {
+            runCatching { unregisterReceiver(trackReceiver) }
+            runCatching { unregisterReceiver(statusReceiver) }
+            receiversRegistered = false
         }
-        return filepath
-    }
-    */
-
-    private fun openContentFd(uri: Uri): String? {
-        val resolver = applicationContext.contentResolver
-        Log.v("ForegroundService", "Resolving content URI: $uri")
-
-        val fd = try {
-            val desc = resolver.openFileDescriptor(uri, "r")
-            desc!!.detachFd()
-        } catch (e: Exception) {
-            Log.e("ForegroundService", "Failed to open content fd: $e")
-            return null
-        }
-        // See if we skip the indirection and read the real file directly
-        val path = findRealPath(fd)
-        if (path != null) {
-            Log.v("ForegroundService", "Found real file path: $path")
-            ParcelFileDescriptor.adoptFd(fd).close() // we don't need that anymore
-            return path
-        }
-        // Else, pass the fd to mpv
-        return "fd://${fd}"
+        runCatching { prefs.unregisterOnSharedPreferenceChangeListener(this) }
+        cancelAlarm()
+        scheduledScrobbleJob?.cancel()
+        idleShutdownJob?.cancel()
+        serviceScope.cancel()
+        networkScope.cancel()
+        ServiceStatusStore.update { it.copy(serviceRunning = false) }
+        ServiceStatusStore.log("Service stopped (idle/off)")
     }
 
-    private fun findRealPath(fd: Int): String? {
-        var ins: InputStream? = null
-        try {
-            val path = File("/proc/self/fd/${fd}").canonicalPath
-            if (!path.startsWith("/proc") && File(path).canRead()) {
-                // Double check that we can read it
-                ins = FileInputStream(path)
-                ins.read()
-                return path
-            }
-        } catch (e: Exception) {
-        } finally {
-            ins?.close()
-        }
-        return null
-    }
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         if (key == "token") {
-            setToken(getToken())
+            authErrorNotified = false
+            networkScope.launch {
+                validateAndFlushNow()
+            }
         }
     }
+
+    private suspend fun validateAndFlushNow() {
+        val token = getToken()
+        val validation = lbClient.validateToken(token)
+        ServiceStatusStore.update { it.copy(tokenStatus = validation.message) }
+        ServiceStatusStore.log("Token check: ${validation.message}")
+        if (validation.valid) {
+            authErrorNotified = false
+            val flushed = lbClient.flushQueue(token)
+            if (flushed > 0) {
+                ServiceStatusStore.log("Flushed $flushed queued listen(s)")
+            }
+        }
+        ServiceStatusStore.update { it.copy(queuedCount = lbClient.queuedCount()) }
+    }
+
+    private fun registerPowerampReceivers() {
+        if (receiversRegistered) return
+        val statusFilter = IntentFilter(ACTION_STATUS_CHANGED)
+        val trackFilter = IntentFilter(ACTION_TRACK_CHANGED)
+        ContextCompat.registerReceiver(
+            this, statusReceiver, statusFilter, ContextCompat.RECEIVER_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            this, trackReceiver, trackFilter, ContextCompat.RECEIVER_EXPORTED
+        )
+        receiversRegistered = true
+    }
+
+    private suspend fun handleExternalMediaEvent(intent: Intent) {
+        val srcName = intent.getStringExtra(EXTRA_SOURCE_NAME) ?: return
+        val source = runCatching { ScrobbleSource.valueOf(srcName) }.getOrNull() ?: return
+        val isPlaying = intent.getBooleanExtra(EXTRA_EXT_PLAYING, false)
+
+        if (!isPlaying) {
+            val (actions, snap) = engineMutex.withLock {
+                val cur = stateMachine.snapshot()
+                // Ignore pause/removal from an inactive player while another player (e.g. Poweramp) is playing
+                if (cur.track != null && cur.track.mediaPlayer != source.displayName && cur.playbackState == PlaybackState.PLAYING) {
+                    return
+                }
+                val acts = stateMachine.onStateChanged(PlaybackState.PAUSED)
+                acts to stateMachine.snapshot()
+            }
+            ServiceStatusStore.log("${source.displayName}: Paused/stopped")
+            ServiceStatusStore.update { it.copy(playbackState = "${source.displayName} PAUSED") }
+            scheduleIdleShutdownIfAutoWakeEnabled()
+            executeActions(actions)
+            updateForegroundNotification(snap)
+            return
+        }
+
+        val artist = intent.getStringExtra(EXTRA_EXT_ARTIST).orEmpty().trim()
+        val title = intent.getStringExtra(EXTRA_EXT_TITLE).orEmpty().trim()
+        val album = intent.getStringExtra(EXTRA_EXT_ALBUM).orEmpty().trim()
+        val durMs = intent.getLongExtra(EXTRA_EXT_DUR_MS, 0L).coerceAtLeast(0L)
+        val posSec = intent.getIntExtra(EXTRA_EXT_POS_SEC, 0).coerceAtLeast(0)
+        val isLive = intent.getBooleanExtra(EXTRA_EXT_LIVE, durMs <= 0L)
+
+        if (artist.isBlank() || title.isBlank()) return
+
+        val trackInfo = TrackInfo(
+            path = "${source.name}://$artist/$title",
+            artist = artist,
+            title = title,
+            album = album,
+            durationMs = durMs,
+            mediaPlayer = source.displayName,
+            isLiveStream = isLive,
+            hasLocalFile = false,
+        )
+
+        val reqs = MetadataRequirements(
+            requireAlbum = prefs.getBoolean("album_req", false),
+        )
+
+        val (actions, snap) = engineMutex.withLock {
+            val acts = stateMachine.onTrackChanged(
+                track = trackInfo,
+                initialPosSec = posSec,
+                isPlayingNow = true,
+                reqs = reqs,
+            )
+            acts to stateMachine.snapshot()
+        }
+
+        idleShutdownJob?.cancel()
+        idleShutdownJob = null
+
+        val tagDesc = "${source.displayName}${if (isLive) " (live stream)" else ""} | dur=${durMs}ms"
+        ServiceStatusStore.log("Track (${source.displayName}): $artist - $title | $tagDesc")
+        ServiceStatusStore.update {
+            it.copy(
+                currentTrackSummary = "[${source.displayName}] $artist - $title",
+                currentMbidSummary = tagDesc,
+                playbackState = "${source.displayName} PLAYING",
+            )
+        }
+
+        executeActions(actions)
+        updateForegroundNotification(snap)
+    }
+
+    private suspend fun handleStatusChangedIntent(intent: Intent) {
+        val stateInt = intent.getIntExtra("state", -1)
+        val hasPaused = intent.hasExtra("paused")
+        val pausedExtra = intent.getBooleanExtra("paused", false)
+
+        val newState = when (stateInt) {
+            1 -> PlaybackState.PLAYING
+            2 -> PlaybackState.PAUSED
+            0 -> PlaybackState.STOPPED
+            else -> if (hasPaused) {
+                if (pausedExtra) PlaybackState.PAUSED else PlaybackState.PLAYING
+            } else {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (am.isMusicActive) PlaybackState.PLAYING else PlaybackState.PAUSED
+            }
+        }
+
+        val (actions, snap) = engineMutex.withLock {
+            val cur = stateMachine.snapshot()
+            // Don't let Poweramp's stale sticky PAUSED/STOPPED override an actively playing external app
+            if (newState != PlaybackState.PLAYING && cur.track != null &&
+                cur.track.mediaPlayer != ScrobbleSource.POWERAMP.displayName &&
+                cur.playbackState == PlaybackState.PLAYING
+            ) {
+                return
+            }
+            val acts = stateMachine.onStateChanged(newState)
+            acts to stateMachine.snapshot()
+        }
+        Log.i(TAG, "STATUS_CHANGED state=$stateInt paused=$pausedExtra -> $newState")
+        ServiceStatusStore.log("Status (Poweramp): $newState (state=$stateInt, paused=$pausedExtra)")
+        ServiceStatusStore.update { it.copy(playbackState = "Poweramp ${newState.name}") }
+
+        if (newState == PlaybackState.PLAYING) {
+            idleShutdownJob?.cancel()
+            idleShutdownJob = null
+        } else {
+            scheduleIdleShutdownIfAutoWakeEnabled()
+        }
+
+        executeActions(actions)
+        updateForegroundNotification(snap)
+    }
+
+    private suspend fun handleTrackChangedIntent(intent: Intent) {
+        val trackBundle: Bundle? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getBundleExtra("track")
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getBundleExtra("track")
+        }
+
+        val rawPath = trackBundle?.getString("path")
+            ?: intent.getStringExtra("path")
+            ?: ""
+
+        val bundleArtist = trackBundle?.getString("artist") ?: intent.getStringExtra("artist").orEmpty()
+        val bundleTitle = trackBundle?.getString("title") ?: intent.getStringExtra("title").orEmpty()
+        val bundleAlbum = trackBundle?.getString("album") ?: intent.getStringExtra("album").orEmpty()
+
+        val durMs = readIntOrLongExtra(trackBundle, intent, "durMs")
+        val durSec = readIntOrLongExtra(trackBundle, intent, "dur")
+        val durationMs = when {
+            durMs > 0L -> durMs
+            durSec > 0L -> durSec * 1000L
+            else -> 0L
+        }
+
+        val posSec = intent.getIntExtra("pos", 0)
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val isPlayingNow: Boolean? = when {
+            intent.hasExtra("paused") -> !intent.getBooleanExtra("paused", false)
+            intent.hasExtra("state") -> intent.getIntExtra("state", -1) == 1
+            am.isMusicActive -> true
+            else -> null
+        }
+
+        // Ignore stale Poweramp sticky TRACK_CHANGED if another source is currently playing
+        val curSnap = engineMutex.withLock { stateMachine.snapshot() }
+        if (isPlayingNow != true && curSnap.track != null &&
+            curSnap.track.mediaPlayer != ScrobbleSource.POWERAMP.displayName &&
+            curSnap.playbackState == PlaybackState.PLAYING
+        ) {
+            return
+        }
+
+        val fileTags = PowerampPathResolver.readTags(applicationContext, rawPath)
+
+        val mergedArtist = fileTags?.artist?.takeIf { it.isNotBlank() } ?: bundleArtist
+        val mergedTitle = fileTags?.title?.takeIf { it.isNotBlank() } ?: bundleTitle
+        val mergedAlbum = fileTags?.album?.takeIf { it.isNotBlank() } ?: bundleAlbum
+
+        val trackInfo = TrackInfo(
+            path = rawPath,
+            artist = mergedArtist,
+            title = mergedTitle,
+            album = mergedAlbum,
+            durationMs = durationMs,
+            releaseMbid = fileTags?.releaseMbid.orEmpty(),
+            artistMbids = fileTags?.artistMbids.orEmpty(),
+            recordingMbid = fileTags?.recordingMbid.orEmpty(),
+            trackNumber = fileTags?.trackNumber.orEmpty(),
+            mediaPlayer = ScrobbleSource.POWERAMP.displayName,
+            isLiveStream = false,
+            hasLocalFile = true,
+        )
+
+        val reqs = MetadataRequirements(
+            requireAlbum = prefs.getBoolean("album_req", false),
+            requireReleaseMbid = prefs.getBoolean("release_mbid_req", false),
+            requireArtistMbids = prefs.getBoolean("artist_mbid_req", false),
+            requireRecordingMbid = prefs.getBoolean("recording_mbid_req", false),
+        )
+
+        val missing = reqs.missingReasons(trackInfo)
+        val mbidSummary = buildString {
+            append(if (fileTags != null) "File tags read" else "Bundle fallback (no file read)")
+            append(" | RecMBID: ")
+            append(if (trackInfo.recordingMbid.isNotEmpty()) trackInfo.recordingMbid.take(8) else "none")
+            append(" | RelMBID: ")
+            append(if (trackInfo.releaseMbid.isNotEmpty()) trackInfo.releaseMbid.take(8) else "none")
+            append(" | ArtMBIDs: ")
+            append(trackInfo.artistMbids.size)
+            if (missing.isNotEmpty()) {
+                append(" | SKIPPED missing: ")
+                append(missing.joinToString(", "))
+            }
+        }
+
+        ServiceStatusStore.log(
+            "Track (Poweramp): ${trackInfo.artist} - ${trackInfo.title} | dur=${durationMs}ms pos=${posSec}s | $mbidSummary"
+        )
+
+        val (actions, snap) = engineMutex.withLock {
+            val acts = stateMachine.onTrackChanged(
+                track = trackInfo,
+                initialPosSec = posSec,
+                isPlayingNow = isPlayingNow,
+                reqs = reqs,
+            )
+            acts to stateMachine.snapshot()
+        }
+
+        if (snap.playbackState == PlaybackState.PLAYING) {
+            idleShutdownJob?.cancel()
+            idleShutdownJob = null
+        } else {
+            scheduleIdleShutdownIfAutoWakeEnabled()
+        }
+
+        ServiceStatusStore.update {
+            it.copy(
+                currentTrackSummary = if (mergedTitle.isNotBlank()) "[Poweramp] $mergedArtist - $mergedTitle" else "Unknown",
+                currentMbidSummary = mbidSummary,
+                playbackState = "Poweramp ${snap.playbackState.name}",
+            )
+        }
+
+        executeActions(actions)
+        updateForegroundNotification(snap)
+    }
+
+    private fun readIntOrLongExtra(bundle: Bundle?, intent: Intent, key: String): Long {
+        if (bundle != null && bundle.containsKey(key)) {
+            @Suppress("DEPRECATION")
+            val v = bundle.get(key)
+            if (v is Number) return v.toLong()
+        }
+        if (intent.hasExtra(key)) {
+            val intVal = intent.getIntExtra(key, -1)
+            if (intVal >= 0) return intVal.toLong()
+            val longVal = intent.getLongExtra(key, -1L)
+            if (longVal >= 0L) return longVal
+        }
+        return -1L
+    }
+
+    private suspend fun executeActions(actions: List<EngineAction>) {
+        for (action in actions) {
+            when (action) {
+                is EngineAction.CancelScheduledScrobble -> {
+                    scheduledGeneration = -1L
+                    scheduledScrobbleJob?.cancel()
+                    scheduledScrobbleJob = null
+                    cancelAlarm()
+                }
+                is EngineAction.ScheduleScrobble -> {
+                    scheduledGeneration = action.trackGeneration
+                    scheduledScrobbleJob?.cancel()
+                    scheduleAlarm(action.trackGeneration, action.delayMs)
+                    scheduledScrobbleJob = serviceScope.launch {
+                        delay(action.delayMs)
+                        val followUps = engineMutex.withLock {
+                            stateMachine.onScrobbleCheckTick(action.trackGeneration)
+                        }
+                        executeActions(followUps)
+                        updateForegroundNotification()
+                    }
+                    ServiceStatusStore.log("Scrobble timer set for ${action.delayMs / 1000}s")
+                }
+                is EngineAction.SendPlayingNow -> {
+                    networkScope.launch {
+                        withShortWakeLock("lbp:playing_now") {
+                            val token = getToken()
+                            when (val res = lbClient.submitPlayingNow(token, action.payload)) {
+                                is SubmitResult.Success ->
+                                    ServiceStatusStore.log("playing_now OK (${action.payload.mediaPlayer}): ${action.payload.artistName} - ${action.payload.trackName}")
+                                is SubmitResult.AuthError -> {
+                                    ServiceStatusStore.log("playing_now AUTH ERROR (${res.code}): ${res.message}")
+                                    notifyErrorOnce("Invalid ListenBrainz token: ${res.message}")
+                                }
+                                is SubmitResult.ClientRejected ->
+                                    ServiceStatusStore.log("playing_now rejected (${res.code}): ${res.message}")
+                                is SubmitResult.RetryableError ->
+                                    ServiceStatusStore.log("playing_now offline/error: ${res.message}")
+                            }
+                        }
+                    }
+                }
+                is EngineAction.SubmitScrobble -> {
+                    cancelAlarm()
+                    networkScope.launch {
+                        withShortWakeLock("lbp:submit_scrobble") {
+                            val token = getToken()
+                            val res = lbClient.submitSingleAndFlushQueue(token, action.payload)
+                            val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+                            val trackLabel = "[${action.payload.mediaPlayer}] ${action.payload.artistName} - ${action.payload.trackName}"
+                            when (res) {
+                                is SubmitResult.Success -> {
+                                    ServiceStatusStore.log("SCROBBLED OK: $trackLabel")
+                                    ServiceStatusStore.update {
+                                        it.copy(
+                                            lastScrobbleSummary = "$trackLabel @ $stamp (OK)",
+                                            queuedCount = lbClient.queuedCount(),
+                                        )
+                                    }
+                                }
+                                is SubmitResult.AuthError -> {
+                                    ServiceStatusStore.log("Scrobble queued (Auth ${res.code}): $trackLabel")
+                                    ServiceStatusStore.update {
+                                        it.copy(
+                                            lastScrobbleSummary = "$trackLabel @ $stamp (Auth error - queued)",
+                                            queuedCount = lbClient.queuedCount(),
+                                        )
+                                    }
+                                    notifyErrorOnce("Invalid ListenBrainz token: ${res.message}")
+                                }
+                                is SubmitResult.ClientRejected -> {
+                                    ServiceStatusStore.log("Scrobble rejected (${res.code}): ${res.message}")
+                                    ServiceStatusStore.update {
+                                        it.copy(lastScrobbleSummary = "$trackLabel @ $stamp (Rejected ${res.code})")
+                                    }
+                                }
+                                is SubmitResult.RetryableError -> {
+                                    ServiceStatusStore.log("Scrobble queued offline (${res.message}): $trackLabel")
+                                    ServiceStatusStore.update {
+                                        it.copy(
+                                            lastScrobbleSummary = "$trackLabel @ $stamp (Queued offline)",
+                                            queuedCount = lbClient.queuedCount(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scheduleIdleShutdownIfAutoWakeEnabled() {
+        if (!PowerampNotificationListener.isEnabled(this)) return
+        idleShutdownJob?.cancel()
+        idleShutdownJob = serviceScope.launch {
+            delay(IDLE_SHUTDOWN_DELAY_MS)
+            val snap = engineMutex.withLock { stateMachine.snapshot() }
+            if (snap.playbackState != PlaybackState.PLAYING) {
+                ServiceStatusStore.log("Players idle 15s -> going silent/off")
+                ServiceCompat.stopForeground(this@ForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+
+    private fun scheduleAlarm(gen: Long, delayMs: Long) {
+        val pi = alarmPendingIntent(gen)
+        val triggerAt = SystemClock.elapsedRealtime() + delayMs + 500L
+        runCatching {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+        }
+    }
+
+    private fun cancelAlarm() {
+        alarmManager.cancel(alarmPendingIntent(-1L))
+    }
+
+    private fun alarmPendingIntent(gen: Long): PendingIntent {
+        val intent = Intent(this, ForegroundService::class.java).apply {
+            action = ACTION_SCROBBLE_ALARM
+            putExtra(EXTRA_ALARM_GEN, gen)
+        }
+        return PendingIntent.getService(
+            this,
+            SCROBBLE_ALARM_REQ_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private inline fun withShortWakeLock(tag: String, block: () -> Unit) {
+        val wl = runCatching {
+            powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag).apply {
+                setReferenceCounted(false)
+                acquire(25_000L)
+            }
+        }.getOrNull()
+        try {
+            block()
+        } finally {
+            runCatching { if (wl != null && wl.isHeld) wl.release() }
+        }
+    }
+
+    private suspend fun updateForegroundNotification() {
+        val snap = engineMutex.withLock { stateMachine.snapshot() }
+        updateForegroundNotification(snap)
+    }
+
+    private fun updateForegroundNotification(snap: EngineSnapshot) {
+        val track = snap.track
+        val state = snap.playbackState
+        val prefix = track?.mediaPlayer?.let { "[$it] " } ?: ""
+        val (text, icon) = when {
+            track == null || state == PlaybackState.STOPPED ->
+                "Waiting for playback" to R.drawable.baseline_close
+            !snap.eligible ->
+                "Skipped (filter): $prefix${track.artist} - ${track.title}" to R.drawable.baseline_block
+            snap.scrobbled ->
+                "Scrobbled: $prefix${track.artist} - ${track.title}" to R.drawable.baseline_book
+            state == PlaybackState.PAUSED ->
+                "Paused (sleeping soon): $prefix${track.artist} - ${track.title}" to R.drawable.baseline_close
+            else ->
+                "Scrobbling: $prefix${track.artist} - ${track.title}" to R.drawable.baseline_book
+        }
+        startAsForeground(text, icon)
+    }
+
+    private fun startAsForeground(text: String, iconRes: Int) {
+        val notificationIntent = Intent(this, SettingsActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            notificationIntent,
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_STATUS)
+            .setContentTitle("ListenBrainz Scrobbler")
+            .setContentText(text)
+            .setOngoing(true)
+            .setSilent(true)
+            .setSmallIcon(iconRes)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+    }
+
+    private fun notifyErrorOnce(message: String) {
+        if (authErrorNotified) return
+        authErrorNotified = true
+        prefs.edit().putString("error", message).apply()
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!manager.areNotificationsEnabled()) return
+        val notificationIntent = Intent(this, SettingsActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this, 1, notificationIntent, PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ERROR)
+            .setContentTitle("ListenBrainz Scrobbler Error")
+            .setContentText(message)
+            .setSmallIcon(R.drawable.baseline_bug)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(AUTH_ERROR_NOTIFICATION_ID, notification)
+    }
+
+    private fun createNotificationChannels() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val statusChannel = NotificationChannel(
+            CHANNEL_STATUS,
+            "Scrobbler Status",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            setShowBadge(false)
+            description = "Silent foreground status shown only while Poweramp, YouTube Music, or TuneIn Radio is playing"
+        }
+        val errorChannel = NotificationChannel(
+            CHANNEL_ERROR,
+            "Scrobbler Errors",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        )
+        manager.createNotificationChannel(statusChannel)
+        manager.createNotificationChannel(errorChannel)
+    }
+
+    private fun getToken(): String =
+        prefs.getString("token", "").orEmpty().trim()
 }

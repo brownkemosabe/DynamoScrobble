@@ -1,43 +1,75 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <PreferenceCategory app:title="Connection &amp; Sync">
         <EditTextPreference
             app:key="token"
-            app:title="@string/signature_title"
-            app:useSimpleSummaryProvider="true" />
+            app:title="@string/signature_title" />
 
         <Preference
-            app:title="Add music directory"
+            app:key="verify_flush"
+            app:title="Verify Token &amp; Flush Offline Queue"
+            app:summary="Test ListenBrainz API authentication and upload any queued listens" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Enabled Players (all others ignored)">
+        <SwitchPreferenceCompat
+            app:key="scrobble_poweramp"
+            app:title="Poweramp"
+            app:summary="Reads local file tags &amp; MusicBrainz IDs directly"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_yt_music"
+            app:title="YouTube Music"
+            app:summary="Scrobbles via MediaSession (regular YouTube stays ignored)"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_tunein"
+            app:title="TuneIn Radio"
+            app:summary="Scrobbles identified songs after 30s on live radio streams"
+            app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Power &amp; Permissions">
+        <Preference
+            app:key="auto_wake"
+            app:title="Auto-sleep &amp; Player Listeners (Notification Access)"
+            app:summary="Sleeps automatically when idle and enables YouTube Music &amp; TuneIn Radio" />
+
+        <Preference
+            app:key="battery_opt"
+            app:title="Battery optimization"
+            app:summary="Allow unrestricted background scrobbling while music is playing" />
+
+        <Preference
             app:key="dirperm"
-            app:summary="This service needs access to your music directory(ies) in order to read your music's metadata"
-                />
+            app:title="Add music directory (optional SAF fallback)"
+            app:summary="Audio permission handles direct reads; add a folder here only if direct reads fail" />
+    </PreferenceCategory>
 
-        <PreferenceCategory
-            app:title="Metadata required to scrobble" >
-                <CheckBoxPreference
-                    app:title="Artist"
-                    app:key="artist_req" />
-                <CheckBoxPreference
-                    app:title="Title"
-                    app:key="title_req" />
-                <CheckBoxPreference
-                    app:title="Album"
-                    app:key="album_req" />
-                <CheckBoxPreference
-                    app:title="Release MBID"
-                    app:key="release_mbid_req" />
-                <CheckBoxPreference
-                    app:title="Artist MBIDs"
-                    app:key="artist_mbid_req" />
-                <CheckBoxPreference
-                    app:title="Recording MBID"
-                    app:key="recording_mbid_req" />
-        </PreferenceCategory>
+    <PreferenceCategory app:title="Strict Poweramp Skip Filters (leave OFF — MBIDs always sent when present)">
+        <CheckBoxPreference
+            app:key="album_req"
+            app:title="Skip tracks missing Album tag"
+            app:defaultValue="false" />
+        <CheckBoxPreference
+            app:key="release_mbid_req"
+            app:title="Skip Poweramp tracks missing Release MBID"
+            app:defaultValue="false" />
+        <CheckBoxPreference
+            app:key="artist_mbid_req"
+            app:title="Skip Poweramp tracks missing Artist MBIDs"
+            app:defaultValue="false" />
+        <CheckBoxPreference
+            app:key="recording_mbid_req"
+            app:title="Skip Poweramp tracks missing Recording MBID"
+            app:defaultValue="false" />
+    </PreferenceCategory>
 
-        <PreferenceCategory app:title="This app runs in the background. Once you've input all these settings, you can simply start listening to music">
-        </PreferenceCategory>
-
-        <EditTextPreference
-                app:title="Last Recorded Error"
-                app:key="error"/>
+    <EditTextPreference
+        app:key="error"
+        app:title="Last Recorded Error"
+        app:useSimpleSummaryProvider="true" />
 
 </PreferenceScreen>

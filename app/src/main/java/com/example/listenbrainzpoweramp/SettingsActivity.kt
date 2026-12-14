@@ -1,119 +1,219 @@
 package com.example.listenbrainzpoweramp
 
-import android.app.Activity
-import android.app.AlertDialog
-import android.app.NotificationManager
-import android.content.Context
+import android.Manifest
 import android.content.Intent
-import android.content.SharedPreferences
-import android.content.res.Configuration
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
-import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
+import android.widget.TextView
 import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.CallSuper
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
-import java.util.jar.Manifest
+import kotlinx.coroutines.launch
 
 class SettingsActivity : AppCompatActivity() {
-    private lateinit var requestPermissionLauncher: ActivityResultLauncher<String>
-    private lateinit var documentTreeOpener: ActivityResultLauncher<Uri?>
+
+    private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
+    private lateinit var statusTextView: TextView
+    private lateinit var logTextView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.settings_activity)
+
+        val root = findViewById<android.view.View>(R.id.root_container)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        statusTextView = findViewById(R.id.status_summary)
+        logTextView = findViewById(R.id.recent_logs)
+
         if (savedInstanceState == null) {
             supportFragmentManager
                 .beginTransaction()
-                .replace(R.id.settings, SettingsFragment(intent))
+                .replace(R.id.settings, SettingsFragment())
                 .commit()
         }
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        val serviceIntent = Intent(applicationContext, ForegroundService::class.java)
-        requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        }
-        if (!(getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).areNotificationsEnabled()) {
-            requestPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
-        val intent = Intent()
-        val packageName = packageName
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            intent.action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-            intent.data = Uri.parse("package:$packageName")
-            startActivity(intent)
-        }
-        if (applicationContext.contentResolver.persistedUriPermissions.isEmpty()) {
-            documentTreeOpener = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
-                it?.let { root ->
-                    applicationContext.contentResolver.takePersistableUriPermission(
-                        root, Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-                    Log.v("SettingsFragment", "${root.toString()}")
+        permissionLauncher =
+            registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+                startScrobblerServiceIfNeeded()
+            }
 
+        requestNeededPermissions()
+        startScrobblerServiceIfNeeded()
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ServiceStatusStore.state.collect { s ->
+                    statusTextView.text = buildString {
+                        appendLine("Service: ${if (s.serviceRunning) "Running" else "Silent / Off"} | ${s.autoSleepMode}")
+                        appendLine("Playback: ${s.playbackState} | ListenBrainz: ${s.tokenStatus}")
+                        appendLine("Now Playing: ${s.currentTrackSummary}")
+                        appendLine("Tags/MBIDs: ${s.currentMbidSummary}")
+                        appendLine("Last Scrobble: ${s.lastScrobbleSummary}")
+                        append("Offline Queue: ${s.queuedCount}")
+                    }
+                    logTextView.text = if (s.recentLogs.isEmpty()) {
+                        "Idle. Will auto-wake as soon as Poweramp plays."
+                    } else {
+                        s.recentLogs.take(15).joinToString("\n")
+                    }
                 }
             }
-            // Create the object of AlertDialog Builder class
-            val builder = AlertDialog.Builder(this)
-
-            // Set the message show for the Alert time
-            builder.setMessage("ListenBrainz PowerAmp reads your music files directly in order to get essential metadata, such as MBIDs. It needs permissions to read inside your music library to do this")
-
-            // Set Alert Title
-            builder.setTitle("We need permissions")
-
-            // Set Cancelable false for when the user clicks on the outside the Dialog Box then it will remain show
-            builder.setCancelable(false)
-
-            // Set the positive button with yes name Lambda OnClickListener method is use of DialogInterface interface.
-            builder.setPositiveButton("Add a music directory") {
-                // When the user click yes button then app will close
-                _, _ -> documentTreeOpener.launch(null)
-            }
-
-            // Create the Alert dialog
-            val alertDialog = builder.create()
-            // Show the Alert Dialog box
-            alertDialog.show()
         }
-        applicationContext.startForegroundService(serviceIntent)
     }
 
-    class SettingsFragment(intent: Intent) : PreferenceFragmentCompat() {
+    override fun onResume() {
+        super.onResume()
+        val autoWakeEnabled = PowerampNotificationListener.isEnabled(this)
+        ServiceStatusStore.update {
+            it.copy(
+                autoSleepMode = if (autoWakeEnabled) {
+                    "Auto-sleep ON (stops when Poweramp pauses)"
+                } else {
+                    "Always-on (enable Auto-Wake below)"
+                }
+            )
+        }
+    }
+
+    private fun requestNeededPermissions() {
+        val needed = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.READ_MEDIA_AUDIO)
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+        }
+
+        if (needed.isNotEmpty()) {
+            permissionLauncher.launch(needed.toTypedArray())
+        }
+    }
+
+    private fun startScrobblerServiceIfNeeded() {
+        val autoWakeEnabled = PowerampNotificationListener.isEnabled(this)
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        // If auto-sleep is enabled and music isn't playing, still start briefly on Settings open
+        // so user can validate token and flush queue; it auto-sleeps after 15s if idle.
+        if (!autoWakeEnabled || am.isMusicActive || !ForegroundService.isRunningNow) {
+            val serviceIntent = Intent(applicationContext, ForegroundService::class.java)
+            runCatching {
+                ContextCompat.startForegroundService(applicationContext, serviceIntent)
+            }
+        }
+    }
+
+    class SettingsFragment : PreferenceFragmentCompat() {
         private lateinit var documentTreeOpener: ActivityResultLauncher<Uri?>
-        val error: String? = intent.getStringExtra("error")
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            if (error != null) {
-                val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this.requireContext())
-                sharedPreferences.edit().putString("error", error).commit()
-            }
             setPreferencesFromResource(R.xml.root_preferences, rootKey)
-            documentTreeOpener = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
-                it?.let { root ->
-                    requireContext().contentResolver.takePersistableUriPermission(
-                        root, Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-                    Log.v("SettingsFragment", "${root.toString()}")
-
+            documentTreeOpener =
+                registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                    uri?.let { root ->
+                        runCatching {
+                            requireContext().contentResolver.takePersistableUriPermission(
+                                root, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                            Log.v("SettingsFragment", "Granted tree URI: $root")
+                            ServiceStatusStore.log("Granted music folder: $root")
+                        }.onFailure {
+                            ServiceStatusStore.log("Folder permission could not persist: ${it.message}")
+                        }
+                    }
                 }
+
+            findPreference<Preference>("dirperm")?.setOnPreferenceClickListener {
+                runCatching { documentTreeOpener.launch(null) }
+                true
             }
-            val button: Preference = findPreference("dirperm")!!
-            button.onPreferenceClickListener =
-                Preference.OnPreferenceClickListener { //code for what you want it to do
-                    documentTreeOpener.launch(null)
-                    true
+
+            findPreference<Preference>("verify_flush")?.setOnPreferenceClickListener {
+                val intent = Intent(requireContext(), ForegroundService::class.java).apply {
+                    action = ForegroundService.ACTION_FLUSH_AND_VALIDATE
                 }
+                runCatching { ContextCompat.startForegroundService(requireContext(), intent) }
+                true
+            }
+
+            findPreference<Preference>("auto_wake")?.setOnPreferenceClickListener {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+                true
+            }
+
+            findPreference<Preference>("battery_opt")?.setOnPreferenceClickListener {
+                val pm = requireContext().getSystemService(POWER_SERVICE) as PowerManager
+                if (pm.isIgnoringBatteryOptimizations(requireContext().packageName)) {
+                    AlertDialog.Builder(requireContext())
+                        .setTitle("Battery Optimization")
+                        .setMessage("Battery optimization is already disabled for ListenBrainz PowerAmp.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                } else {
+                    runCatching {
+                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:${requireContext().packageName}")
+                        }
+                        startActivity(intent)
+                    }
+                }
+                true
+            }
+
+            val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
+            findPreference<Preference>("token")?.summaryProvider =
+                Preference.SummaryProvider<androidx.preference.EditTextPreference> { pref ->
+                    val v = pref.text.orEmpty().trim()
+                    if (v.isEmpty()) "Tap to enter your ListenBrainz User Token" else "Token set (${v.take(6)}...)"
+                }
+            if (prefs.getString("token", "").isNullOrBlank()) {
+                ServiceStatusStore.update { it.copy(tokenStatus = "Enter your ListenBrainz User Token below") }
+            }
+        }
+
+        override fun onResume() {
+            super.onResume()
+            val enabled = PowerampNotificationListener.isEnabled(requireContext())
+            findPreference<Preference>("auto_wake")?.summary = if (enabled) {
+                "Enabled - service sleeps automatically when Poweramp stops and wakes when it plays"
+            } else {
+                "Tap to grant Notification Access (Poweramp only) for automatic sleep/wake"
+            }
         }
     }
 }

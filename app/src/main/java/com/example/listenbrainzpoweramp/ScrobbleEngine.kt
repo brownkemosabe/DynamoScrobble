@@ -1,0 +1,255 @@
+package com.example.listenbrainzpoweramp
+
+data class TrackInfo(
+    val path: String,
+    val artist: String,
+    val title: String,
+    val album: String,
+    val durationMs: Long,
+    val releaseMbid: String = "",
+    val artistMbids: List<String> = emptyList(),
+    val recordingMbid: String = "",
+    val trackNumber: String = "",
+    val mediaPlayer: String = "Poweramp",
+    val isLiveStream: Boolean = false,
+    val hasLocalFile: Boolean = true,
+)
+
+data class MetadataRequirements(
+    val requireAlbum: Boolean = false,
+    val requireReleaseMbid: Boolean = false,
+    val requireArtistMbids: Boolean = false,
+    val requireRecordingMbid: Boolean = false,
+) {
+    fun missingReasons(track: TrackInfo): List<String> {
+        val missing = mutableListOf<String>()
+        if (track.artist.isBlank()) missing.add("Artist")
+        if (track.title.isBlank()) missing.add("Title")
+        if (requireAlbum && track.album.isBlank()) missing.add("Album")
+        // File-level MBID strict filters apply only to local file players (Poweramp)
+        if (track.hasLocalFile) {
+            if (requireReleaseMbid && track.releaseMbid.isBlank()) missing.add("Release MBID")
+            if (requireArtistMbids && track.artistMbids.isEmpty()) missing.add("Artist MBIDs")
+            if (requireRecordingMbid && track.recordingMbid.isBlank()) missing.add("Recording MBID")
+        }
+        return missing
+    }
+
+    fun isSatisfiedBy(track: TrackInfo): Boolean = missingReasons(track).isEmpty()
+}
+
+enum class PlaybackState {
+    STOPPED,
+    PLAYING,
+    PAUSED,
+}
+
+sealed class EngineAction {
+    data class SendPlayingNow(val payload: ListenPayload) : EngineAction()
+    data class ScheduleScrobble(val trackGeneration: Long, val delayMs: Long) : EngineAction()
+    data object CancelScheduledScrobble : EngineAction()
+    data class SubmitScrobble(val payload: ListenPayload) : EngineAction()
+}
+
+data class EngineSnapshot(
+    val track: TrackInfo?,
+    val playbackState: PlaybackState,
+    val eligible: Boolean,
+    val scrobbled: Boolean,
+)
+
+class ScrobbleStateMachine(
+    private val clockMs: () -> Long,
+    private val epochSec: () -> Long = { System.currentTimeMillis() / 1000L },
+) {
+    private var generation: Long = 0L
+    private var currentTrack: TrackInfo? = null
+    private var currentEligible: Boolean = false
+    private var playbackState: PlaybackState = PlaybackState.STOPPED
+
+    private var thresholdMs: Long = 0L
+    private var accumulatedPlayMs: Long = 0L
+    private var activeSegmentStartMs: Long? = null
+    private var playingNowSent: Boolean = false
+    private var scrobbled: Boolean = false
+
+    fun snapshot(): EngineSnapshot = EngineSnapshot(
+        track = currentTrack,
+        playbackState = playbackState,
+        eligible = currentEligible,
+        scrobbled = scrobbled,
+    )
+
+    fun remainingScrobbleMs(): Long? {
+        currentTrack ?: return null
+        if (!currentEligible || scrobbled || thresholdMs <= 0L) return null
+        val elapsed = accumulatedPlayMs + (activeSegmentStartMs?.let { (clockMs() - it).coerceAtLeast(0L) } ?: 0L)
+        return (thresholdMs - elapsed).coerceAtLeast(0L)
+    }
+
+    fun onTrackChanged(
+        track: TrackInfo,
+        initialPosSec: Int,
+        isPlayingNow: Boolean?,
+        reqs: MetadataRequirements,
+    ): List<EngineAction> {
+        val now = clockMs()
+
+        val sameTrack = currentTrack?.let {
+            it.path == track.path && it.title == track.title && it.artist == track.artist &&
+                it.durationMs == track.durationMs && it.mediaPlayer == track.mediaPlayer
+        } == true
+
+        // Redundant sticky/notification re-delivery for the same active track: preserve play progress & timer
+        if (sameTrack && (accumulatedPlayMs > 0L || activeSegmentStartMs != null || scrobbled)) {
+            val actions = mutableListOf<EngineAction>()
+            currentTrack = track
+            val wasEligible = currentEligible
+            currentEligible = reqs.isSatisfiedBy(track) && computeThresholdMs(track.durationMs, track.isLiveStream) > 0L
+            if (!currentEligible) {
+                activeSegmentStartMs = null
+                actions.add(EngineAction.CancelScheduledScrobble)
+                return actions
+            }
+            if (isPlayingNow != null) {
+                actions.addAll(onStateChanged(if (isPlayingNow) PlaybackState.PLAYING else PlaybackState.PAUSED))
+            }
+            if (!wasEligible && currentEligible && playbackState == PlaybackState.PLAYING) {
+                if (!playingNowSent) {
+                    playingNowSent = true
+                    actions.add(EngineAction.SendPlayingNow(toPayload(track, null)))
+                }
+                if (!scrobbled) {
+                    if (activeSegmentStartMs == null) activeSegmentStartMs = now
+                    val remaining = (thresholdMs - accumulatedPlayMs).coerceAtLeast(1L)
+                    actions.add(EngineAction.ScheduleScrobble(generation, remaining))
+                }
+            }
+            return actions
+        }
+
+        val actions = mutableListOf<EngineAction>(EngineAction.CancelScheduledScrobble)
+        generation += 1L
+        currentTrack = track
+        thresholdMs = computeThresholdMs(track.durationMs, track.isLiveStream)
+        currentEligible = reqs.isSatisfiedBy(track) && thresholdMs > 0L
+        playingNowSent = false
+        scrobbled = false
+
+        val initialPosMs = initialPosSec.coerceAtLeast(0).toLong() * 1000L
+        accumulatedPlayMs = if (initialPosMs in 1 until thresholdMs) {
+            initialPosMs
+        } else if (thresholdMs > 0L && initialPosMs >= thresholdMs) {
+            scrobbled = true
+            thresholdMs
+        } else {
+            0L
+        }
+        activeSegmentStartMs = null
+
+        if (isPlayingNow != null) {
+            playbackState = if (isPlayingNow) PlaybackState.PLAYING else PlaybackState.PAUSED
+        }
+
+        if (currentEligible && playbackState == PlaybackState.PLAYING) {
+            if (!playingNowSent) {
+                playingNowSent = true
+                actions.add(EngineAction.SendPlayingNow(toPayload(track, null)))
+            }
+            if (!scrobbled) {
+                activeSegmentStartMs = now
+                val remaining = (thresholdMs - accumulatedPlayMs).coerceAtLeast(1L)
+                actions.add(EngineAction.ScheduleScrobble(generation, remaining))
+            }
+        }
+
+        return actions
+    }
+
+    fun onStateChanged(newState: PlaybackState): List<EngineAction> {
+        val now = clockMs()
+        val actions = mutableListOf<EngineAction>()
+
+        if (newState == playbackState) {
+            return actions
+        }
+
+        when (newState) {
+            PlaybackState.PLAYING -> {
+                playbackState = PlaybackState.PLAYING
+                val track = currentTrack
+                if (track != null && currentEligible) {
+                    if (!playingNowSent) {
+                        playingNowSent = true
+                        actions.add(EngineAction.SendPlayingNow(toPayload(track, null)))
+                    }
+                    if (!scrobbled) {
+                        if (activeSegmentStartMs == null) {
+                            activeSegmentStartMs = now
+                        }
+                        val remaining = (thresholdMs - accumulatedPlayMs).coerceAtLeast(1L)
+                        actions.add(EngineAction.ScheduleScrobble(generation, remaining))
+                    }
+                }
+            }
+            PlaybackState.PAUSED, PlaybackState.STOPPED -> {
+                if (activeSegmentStartMs != null) {
+                    accumulatedPlayMs += (now - activeSegmentStartMs!!).coerceAtLeast(0L)
+                    activeSegmentStartMs = null
+                }
+                playbackState = newState
+                actions.add(EngineAction.CancelScheduledScrobble)
+            }
+        }
+
+        return actions
+    }
+
+    fun onScrobbleCheckTick(expectedGeneration: Long? = null): List<EngineAction> {
+        if (expectedGeneration != null && expectedGeneration != generation) return emptyList()
+        val track = currentTrack ?: return emptyList()
+        if (!currentEligible || scrobbled || playbackState != PlaybackState.PLAYING) return emptyList()
+
+        val now = clockMs()
+        if (activeSegmentStartMs != null) {
+            accumulatedPlayMs += (now - activeSegmentStartMs!!).coerceAtLeast(0L)
+            activeSegmentStartMs = null
+        }
+
+        if (accumulatedPlayMs + 500L < thresholdMs) {
+            activeSegmentStartMs = now
+            val remaining = (thresholdMs - accumulatedPlayMs).coerceAtLeast(1L)
+            return listOf(EngineAction.ScheduleScrobble(generation, remaining))
+        }
+
+        scrobbled = true
+        return listOf(EngineAction.SubmitScrobble(toPayload(track, epochSec())))
+    }
+
+    private fun toPayload(track: TrackInfo, listenedAt: Long?): ListenPayload = ListenPayload(
+        listenedAt = listenedAt,
+        artistName = track.artist,
+        trackName = track.title,
+        releaseName = track.album,
+        durationMs = track.durationMs,
+        releaseMbid = track.releaseMbid,
+        artistMbids = track.artistMbids,
+        recordingMbid = track.recordingMbid,
+        trackNumber = track.trackNumber,
+        mediaPlayer = track.mediaPlayer,
+    )
+
+    companion object {
+        const val LIVE_STREAM_THRESHOLD_MS = 30_000L
+
+        fun computeThresholdMs(durationMs: Long, isLiveStream: Boolean = false): Long {
+            if (isLiveStream && durationMs <= 0L) return LIVE_STREAM_THRESHOLD_MS
+            if (durationMs < 10_000L) return 0L
+            return if (durationMs <= 40_000L) {
+                (durationMs - 1_000L).coerceAtLeast(1_000L)
+            } else {
+                minOf(240_000L, durationMs / 2L)
+            }
+        }
+    }
+}
