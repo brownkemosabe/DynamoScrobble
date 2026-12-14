@@ -6,11 +6,17 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.widget.Toast
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 data class DiscoveryPick(
     val artist: String,
@@ -107,10 +113,9 @@ class DiscoveryEngine(
             fetchCreatedForPicks(lbUsername, lbToken).forEach { addIfNew(it) }
         }
 
-        // 4. Lateral Neighbors (Surging 30d top artists -> moderate-similarity Last.fm neighbors 0.25..0.65)
+        // 4. Lateral Neighbors (Surging 30d top artists -> moderate-similarity Last.fm neighbors 0.20..0.68)
         if (lastFmApiKey.isNotBlank()) {
-            val thirtyDaysAgo = now - 30L * 24L * 3600L
-            val recentTopArtists = db.queryHistorySince(thirtyDaysAgo, limit = 5_000)
+            val recentTopArtists = recentRows
                 .groupBy { it.normArtist }
                 .entries
                 .sortedByDescending { it.value.size }
@@ -119,14 +124,13 @@ class DiscoveryEngine(
 
             for (seedArtist in recentTopArtists) {
                 val similars = lastFmClient.getSimilarArtists(lastFmApiKey, TrackNormalizer.primaryArtist(seedArtist), limit = 15)
-                // Pick lateral neighbors (0.20..0.65 similarity, skipping exact clones & heavy mainstream overlap)
                 val lateralArtists = similars
                     .filter { it.matchScore in 0.20..0.68 }
                     .take(2)
                 for (sim in lateralArtists) {
                     delay(250L)
-                    val simTracks = lastFmClient.getSimilarTracks(lastFmApiKey, sim.name, "", limit = 5)
-                    val pickTrack = simTracks.firstOrNull { !db.hasPlayedRecently(TrackNormalizer.normalizeArtist(it.artist), TrackNormalizer.normalizeTitle(it.title), sixtyDaysAgo) }
+                    val topTracks = lastFmClient.getArtistTopTracks(lastFmApiKey, sim.name, limit = 6)
+                    val pickTrack = topTracks.firstOrNull { TrackNormalizer.buildKey(it.artist, it.title) !in recentPlayedKeys }
                     if (pickTrack != null) {
                         addIfNew(
                             DiscoveryPick(
@@ -150,15 +154,17 @@ class DiscoveryEngine(
                 }
             }
         } else if (lbUsername.isNotBlank() && lbToken.isNotBlank()) {
-            // Lateral via ListenBrainz LB Radio seeded on top recent artist
-            val thirtyDaysAgo = now - 30L * 24L * 3600L
-            val seedArtist = db.queryHistorySince(thirtyDaysAgo, limit = 2_000)
+            // Free Lateral path: seed LB Radio across top 30d artists + Fresh Releases
+            val topSeeds = recentRows
                 .groupBy { it.normArtist }
-                .maxByOrNull { it.value.size }
-                ?.value?.firstOrNull()?.artist
-            if (seedArtist != null) {
-                fetchLbRadioArtist(seedArtist, seedArtist, lbToken)?.let { addIfNew(it) }
+                .entries.sortedByDescending { it.value.size }
+                .take(2)
+                .mapNotNull { it.value.firstOrNull()?.artist }
+            for (seedArtist in topSeeds) {
+                delay(350L)
+                fetchLbRadioArtist(seedArtist, topPillarHint ?: seedArtist, lbToken)?.let { addIfNew(it) }
             }
+            fetchFreshReleasesPicks(lbUsername, lbToken).forEach { addIfNew(it) }
         }
 
         val (verifiedPicks, _) = DynamoQaGate.verifyRecommendations(picks, recentPlayedKeys)
@@ -174,7 +180,7 @@ class DiscoveryEngine(
         }.get().build()
 
         val body = runCatching {
-            httpClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
         }.getOrDefault("")
         if (body.isBlank()) return emptyList()
 
@@ -193,7 +199,7 @@ class DiscoveryEngine(
                 header("User-Agent", "DynamoScrobble/3.0")
             }.get().build()
             val plBody = runCatching {
-                httpClient.newCall(plReq).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+                executeCancellable(plReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
             }.getOrDefault("")
             if (plBody.isBlank()) continue
 
@@ -233,7 +239,7 @@ class DiscoveryEngine(
             .header("User-Agent", "DynamoScrobble/3.0")
             .get().build()
         val body = runCatching {
-            httpClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
         }.getOrDefault("")
         if (body.isBlank()) return null
 
@@ -253,6 +259,60 @@ class DiscoveryEngine(
         )
     }
 
+    private suspend fun fetchFreshReleasesPicks(username: String, token: String): List<DiscoveryPick> {
+        val url = "https://api.listenbrainz.org/1/user/$username/fresh_releases"
+        val req = Request.Builder().url(url).apply {
+            if (token.isNotBlank()) header("Authorization", "Token $token")
+            header("User-Agent", "DynamoScrobble/3.1")
+        }.get().build()
+        val body = runCatching {
+            executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        if (body.isBlank()) return emptyList()
+        val releases = runCatching { JSONObject(body).getJSONObject("payload").optJSONArray("releases") }.getOrNull()
+            ?: return emptyList()
+        val out = mutableListOf<DiscoveryPick>()
+        for (i in 0 until minOf(releases.length(), 4)) {
+            val rel = releases.optJSONObject(i) ?: continue
+            val artist = rel.optString("artist_credit_name", "").trim()
+            val releaseName = rel.optString("release_name", "").trim()
+            val date = rel.optString("release_date", "").trim()
+            if (artist.isNotBlank() && releaseName.isNotBlank()) {
+                out.add(
+                    DiscoveryPick(
+                        artist = artist,
+                        title = releaseName,
+                        album = releaseName,
+                        lane = "For You",
+                        reason = "Fresh Release ($date)",
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =
+        suspendCancellableCoroutine { cont ->
+            val call = httpClient.newCall(req)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { r ->
+                        if (cont.isActive) {
+                            runCatching { parser(r) }
+                                .onSuccess { cont.resume(it) }
+                                .onFailure { cont.resumeWith(Result.failure(it)) }
+                        }
+                    }
+                }
+            })
+        }
+
     companion object {
         fun openInDefaultStreamer(
             context: Context,
@@ -261,6 +321,12 @@ class DiscoveryEngine(
             album: String = "",
             spotifyUri: String = "",
         ): Boolean {
+            if (spotifyUri.startsWith("spotify:track:")) {
+                val direct = Intent(Intent.ACTION_VIEW, Uri.parse(spotifyUri))
+                if (direct.resolveActivity(context.packageManager) != null) {
+                    runCatching { context.startActivity(direct); return true }
+                }
+            }
             val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" ")
             val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                 putExtra(android.app.SearchManager.QUERY, query)
@@ -269,9 +335,10 @@ class DiscoveryEngine(
                 putExtra(MediaStore.EXTRA_MEDIA_TITLE, title)
                 if (album.isNotBlank()) putExtra(MediaStore.EXTRA_MEDIA_ALBUM, album)
             }
-            val chooser = Intent.createChooser(searchIntent, "Open \"$title\" in music app")
-            val launchedMedia = runCatching { context.startActivity(chooser); true }.getOrDefault(false)
-            if (launchedMedia) return true
+            if (searchIntent.resolveActivity(context.packageManager) != null) {
+                val chooser = Intent.createChooser(searchIntent, "Open \"$title\" in music app")
+                if (runCatching { context.startActivity(chooser); true }.getOrDefault(false)) return true
+            }
 
             val webUrl = if (spotifyUri.startsWith("spotify:track:")) {
                 "https://open.spotify.com/track/${spotifyUri.removePrefix("spotify:track:")}"

@@ -247,6 +247,36 @@ class LastFmClient(
         }.getOrDefault(emptyList())
     }
 
+    suspend fun getArtistTopTracks(apiKey: String, artist: String, limit: Int = 5): List<SimilarTrackMatch> {
+        if (apiKey.isBlank() || artist.isBlank()) return emptyList()
+        val params = mapOf(
+            "method" to "artist.getTopTracks",
+            "api_key" to apiKey.trim(),
+            "artist" to artist,
+            "limit" to limit.toString(),
+            "autocorrect" to "1",
+            "format" to "json",
+        )
+        return runCatching {
+            executeCancellable(Request.Builder().url(buildUrl(params)).get().build()) { resp ->
+                if (!resp.isSuccessful) return@executeCancellable emptyList()
+                val arr = JSONObject(resp.body?.string().orEmpty())
+                    .optJSONObject("toptracks")
+                    ?.optJSONArray("track") ?: return@executeCancellable emptyList()
+                List(arr.length()) { i ->
+                    val o = arr.optJSONObject(i)
+                    val a = o?.optJSONObject("artist")?.optString("name", "").orEmpty().ifBlank { artist }
+                    SimilarTrackMatch(
+                        artist = a,
+                        title = o?.optString("name", "").orEmpty(),
+                        mbid = o?.optString("mbid", "").orEmpty(),
+                        matchScore = 1.0 - (i * 0.05),
+                    )
+                }.filter { it.title.isNotBlank() }
+            }
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun getRecentTracks(
         apiKey: String,
         username: String,

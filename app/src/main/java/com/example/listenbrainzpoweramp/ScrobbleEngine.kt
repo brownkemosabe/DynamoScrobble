@@ -148,8 +148,13 @@ class ScrobbleStateMachine(
         scrobbled = false
 
         val initialPosMs = initialPosSec.coerceAtLeast(0).toLong() * 1000L
-        // If attached mid-track past threshold, start counting from 0 rather than silently skipping scrobble
-        accumulatedPlayMs = if (initialPosMs in 1 until thresholdMs) initialPosMs else 0L
+        // If attached mid-track past threshold, require at least 10s of active listening before scrobbling
+        accumulatedPlayMs = when {
+            initialPosMs in 1 until thresholdMs -> initialPosMs
+            thresholdMs > 0L && initialPosMs >= thresholdMs && (track.durationMs <= 0L || initialPosMs < track.durationMs) ->
+                (thresholdMs - 10_000L).coerceAtLeast(0L)
+            else -> 0L
+        }
         activeSegmentStartMs = null
 
         if (isPlayingNow != null) {
@@ -227,8 +232,14 @@ class ScrobbleStateMachine(
             return listOf(EngineAction.ScheduleScrobble(generation, remaining))
         }
 
+        val payload = toPayload(track, epochSec())
+        val (qaOk, _) = DynamoQaGate.verifyScrobble(payload)
+        if (!qaOk) {
+            scrobbled = true // Do not keep re-firing on filtered/invalid metadata
+            return emptyList()
+        }
         scrobbled = true
-        return listOf(EngineAction.SubmitScrobble(toPayload(track, epochSec())))
+        return listOf(EngineAction.SubmitScrobble(payload))
     }
 
     private fun toPayload(track: TrackInfo, listenedAt: Long?): ListenPayload = ListenPayload(

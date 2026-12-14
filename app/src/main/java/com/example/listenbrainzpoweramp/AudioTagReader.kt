@@ -168,10 +168,12 @@ object AudioTagReader {
         if (hasExtHeader && pos + 4 <= tagBytes.size) {
             if (major == 3) {
                 val extSize = bigEndianInt(tagBytes, pos)
-                pos += 4 + extSize.coerceAtLeast(0)
+                if (extSize < 0 || extSize > tagBytes.size - pos - 4) return AudioTags()
+                pos += 4 + extSize
             } else if (major == 4) {
                 val extSize = synchsafeToInt(tagBytes, pos)
-                pos += extSize.coerceAtLeast(4)
+                if (extSize < 4 || extSize > tagBytes.size - pos) return AudioTags()
+                pos += extSize
             }
         }
 

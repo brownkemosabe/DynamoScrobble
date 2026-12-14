@@ -32,17 +32,17 @@ object TrackNormalizer {
     fun normalizeArtist(raw: String): String {
         var s = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
         s = FEAT_SUFFIX.replace(s, "")
-        s = s.removePrefix("The ").removePrefix("the ")
+        s = s.replace(Regex("^the\\s+", RegexOption.IGNORE_CASE), "")
         s = NON_ALNUM.replace(s, " ")
         return MULTI_SPACE.replace(s, " ").trim().lowercase(Locale.US)
     }
 
     fun primaryArtist(raw: String): String {
         var s = FEAT_SUFFIX.replace(raw.trim(), "").trim()
-        // Split on explicit multi-artist delimiters when not part of known band names
-        val commaSplit = s.split(Regex("\\s*;\\s*|\\s*&\\s*"))
-        if (commaSplit.size > 1 && commaSplit[0].length >= 2) {
-            s = commaSplit[0].trim()
+        // Split only on explicit semicolon multi-artist delimiters so "Simon & Garfunkel" stays intact
+        val semiSplit = s.split(Regex("\\s*;\\s*"))
+        if (semiSplit.size > 1 && semiSplit[0].length >= 2) {
+            s = semiSplit[0].trim()
         }
         return s
     }

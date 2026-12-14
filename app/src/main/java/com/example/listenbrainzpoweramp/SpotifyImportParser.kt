@@ -86,21 +86,23 @@ object SpotifyImportParser {
         var skipped = 0
         val batch = ArrayList<HistoryListenRow>(500)
 
-        reader.beginArray()
-        while (reader.hasNext()) {
-            val row = readSingleObject(reader)
-            if (row == null) {
-                skipped += 1
-            } else {
-                parsed += 1
-                batch.add(row)
-                if (batch.size >= 500) {
-                    inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L)
-                    batch.clear()
+        runCatching {
+            reader.beginArray()
+            while (reader.hasNext()) {
+                val row = runCatching { readSingleObject(reader) }.getOrNull()
+                if (row == null) {
+                    skipped += 1
+                } else {
+                    parsed += 1
+                    batch.add(row)
+                    if (batch.size >= 500) {
+                        inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L)
+                        batch.clear()
+                    }
                 }
             }
+            reader.endArray()
         }
-        reader.endArray()
         if (batch.isNotEmpty()) {
             inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L)
         }
@@ -191,6 +193,8 @@ object SpotifyImportParser {
     }
 
     private fun parseUtcEpochSec(raw: String): Long {
+        runCatching { return java.time.Instant.parse(raw).epochSecond }
+        runCatching { return java.time.OffsetDateTime.parse(raw).toEpochSecond() }
         for (pattern in ISO_FORMATS) {
             runCatching {
                 val sdf = SimpleDateFormat(pattern, Locale.US).apply {

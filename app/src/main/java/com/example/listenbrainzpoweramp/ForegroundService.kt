@@ -27,12 +27,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,6 +79,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     private val serviceScope = CoroutineScope(SupervisorJob() + serialDispatcher)
     private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val engineMutex = Mutex()
+    private val lastFmFlushMutex = Mutex()
     private val stateMachines = mutableMapOf<ScrobbleSource, ScrobbleStateMachine>()
     private var activeSource: ScrobbleSource = ScrobbleSource.POWERAMP
 
@@ -179,16 +182,18 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             ACTION_FLUSH_AND_VALIDATE -> networkScope.launch { validateAndFlushNow() }
             ACTION_SCROBBLE_ALARM -> {
                 val alarmGen = intent.getLongExtra(EXTRA_ALARM_GEN, -1L)
-                serviceScope.launch {
-                    val followUps = engineMutex.withLock {
-                        val all = mutableListOf<EngineAction>()
-                        for (sm in stateMachines.values) {
-                            all.addAll(sm.onScrobbleCheckTick(alarmGen.takeIf { it > 0L }))
+                if (alarmGen > 0L) {
+                    serviceScope.launch {
+                        val followUps = engineMutex.withLock {
+                            val all = mutableListOf<EngineAction>()
+                            for (sm in stateMachines.values) {
+                                all.addAll(sm.onScrobbleCheckTick(alarmGen))
+                            }
+                            all
                         }
-                        all
+                        executeActions(followUps)
+                        updateForegroundNotification()
                     }
-                    executeActions(followUps)
-                    updateForegroundNotification()
                 }
             }
             ACTION_WAKE_FROM_POWERAMP -> {
@@ -574,91 +579,86 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                 }
                 is EngineAction.SubmitScrobble -> {
                     cancelAlarm()
+                    val p = action.payload
+                    val ts = p.listenedAt ?: (System.currentTimeMillis() / 1000L)
+                    // Persist locally immediately before async network calls so stopSelf() cannot drop it
+                    runCatching {
+                        db.insertHistoryBatch(
+                            listOf(
+                                HistoryListenRow(
+                                    id = 0L,
+                                    source = p.mediaPlayer,
+                                    artist = p.artistName,
+                                    title = p.trackName,
+                                    album = p.releaseName,
+                                    normArtist = TrackNormalizer.normalizeArtist(p.artistName),
+                                    normTitle = TrackNormalizer.normalizeTitle(p.trackName),
+                                    durationMs = p.durationMs,
+                                    listenedAt = ts,
+                                    recordingMbid = p.recordingMbid,
+                                    releaseMbid = p.releaseMbid,
+                                    spotifyUri = "",
+                                    genres = emptyList(),
+                                    pillar = "",
+                                    theme = "",
+                                    loved = false,
+                                )
+                            )
+                        )
+                    }
                     networkScope.launch {
-                        withShortWakeLock("dynamo:submit_scrobble") {
-                            val p = action.payload
-                            val (qaOk, qaReason) = DynamoQaGate.verifyScrobble(p)
-                            if (!qaOk) {
-                                ServiceStatusStore.log("Blocked by QA gate: $qaReason")
-                                return@withShortWakeLock
-                            }
-                            val ts = p.listenedAt ?: (System.currentTimeMillis() / 1000L)
-                            val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-                            val trackLabel = "[${p.mediaPlayer}] ${p.artistName} - ${p.trackName}"
+                        withContext(NonCancellable) {
+                            withShortWakeLock("dynamo:submit_scrobble") {
+                                val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+                                val trackLabel = "[${p.mediaPlayer}] ${p.artistName} - ${p.trackName}"
+                                var summarySuffix = "OK"
+                                if (prefs.getBoolean("enable_listenbrainz", true)) {
+                                    val token = getToken()
+                                    when (val res = lbClient.submitSingleAndFlushQueue(token, p)) {
+                                        is SubmitResult.Success -> ServiceStatusStore.log("SCROBBLED OK (LB): $trackLabel")
+                                        is SubmitResult.AuthError -> {
+                                            summarySuffix = "LB Auth error - queued"
+                                            ServiceStatusStore.log("LB queued (Auth ${res.code}): $trackLabel")
+                                            notifyLbErrorOnce("Invalid ListenBrainz token: ${res.message}")
+                                        }
+                                        is SubmitResult.ClientRejected -> {
+                                            summarySuffix = "LB Rejected ${res.code}"
+                                            ServiceStatusStore.log("LB rejected (${res.code}): ${res.message}")
+                                        }
+                                        is SubmitResult.RetryableError -> {
+                                            summarySuffix = "Queued offline"
+                                            ServiceStatusStore.log("LB queued offline (${res.message}): $trackLabel")
+                                        }
+                                    }
+                                }
 
-                            // Always record locally for zero-latency Trends & Discover
-                            runCatching {
-                                db.insertHistoryBatch(
-                                    listOf(
-                                        HistoryListenRow(
-                                            id = 0L,
-                                            source = p.mediaPlayer,
-                                            artist = p.artistName,
-                                            title = p.trackName,
-                                            album = p.releaseName,
-                                            normArtist = TrackNormalizer.normalizeArtist(p.artistName),
-                                            normTitle = TrackNormalizer.normalizeTitle(p.trackName),
-                                            durationMs = p.durationMs,
-                                            listenedAt = ts,
-                                            recordingMbid = p.recordingMbid,
-                                            releaseMbid = p.releaseMbid,
-                                            spotifyUri = "",
-                                            genres = emptyList(),
-                                            pillar = "",
-                                            theme = "",
-                                            loved = false,
-                                        )
+                                val lfmCreds = getLastFmCreds()
+                                if (prefs.getBoolean("enable_lastfm", false) && lfmCreds.canWrite) {
+                                    when (val res = lastFmClient.scrobbleBatch(lfmCreds, listOf(p))) {
+                                        is SubmitResult.Success -> {
+                                            ServiceStatusStore.log("SCROBBLED OK (Last.fm): $trackLabel")
+                                            flushLastFmPending(lfmCreds)
+                                        }
+                                        is SubmitResult.AuthError -> {
+                                            db.enqueuePending("LASTFM", p.toJsonObject().toString(), ts)
+                                            ServiceStatusStore.log("Last.fm queued (Auth): $trackLabel")
+                                            notifyLfmErrorOnce("Last.fm auth error: ${res.message}")
+                                        }
+                                        is SubmitResult.ClientRejected ->
+                                            ServiceStatusStore.log("Last.fm rejected (${res.code}): ${res.message}")
+                                        is SubmitResult.RetryableError -> {
+                                            db.enqueuePending("LASTFM", p.toJsonObject().toString(), ts)
+                                            ServiceStatusStore.log("Last.fm queued offline: $trackLabel")
+                                        }
+                                    }
+                                }
+
+                                ServiceStatusStore.update {
+                                    it.copy(
+                                        lastScrobbleSummary = "$trackLabel @ $stamp ($summarySuffix)",
+                                        queuedCount = totalQueuedCount(),
                                     )
-                                )
-                            }
-
-                            var summarySuffix = "OK"
-                            if (prefs.getBoolean("enable_listenbrainz", true)) {
-                                val token = getToken()
-                                when (val res = lbClient.submitSingleAndFlushQueue(token, p)) {
-                                    is SubmitResult.Success -> ServiceStatusStore.log("SCROBBLED OK (LB): $trackLabel")
-                                    is SubmitResult.AuthError -> {
-                                        summarySuffix = "LB Auth error - queued"
-                                        ServiceStatusStore.log("LB queued (Auth ${res.code}): $trackLabel")
-                                        notifyLbErrorOnce("Invalid ListenBrainz token: ${res.message}")
-                                    }
-                                    is SubmitResult.ClientRejected -> {
-                                        summarySuffix = "LB Rejected ${res.code}"
-                                        ServiceStatusStore.log("LB rejected (${res.code}): ${res.message}")
-                                    }
-                                    is SubmitResult.RetryableError -> {
-                                        summarySuffix = "Queued offline"
-                                        ServiceStatusStore.log("LB queued offline (${res.message}): $trackLabel")
-                                    }
                                 }
-                            }
-
-                            val lfmCreds = getLastFmCreds()
-                            if (prefs.getBoolean("enable_lastfm", false) && lfmCreds.canWrite) {
-                                when (val res = lastFmClient.scrobbleBatch(lfmCreds, listOf(p))) {
-                                    is SubmitResult.Success -> {
-                                        ServiceStatusStore.log("SCROBBLED OK (Last.fm): $trackLabel")
-                                        flushLastFmPending(lfmCreds)
-                                    }
-                                    is SubmitResult.AuthError -> {
-                                        db.enqueuePending("LASTFM", p.toJsonObject().toString(), ts)
-                                        ServiceStatusStore.log("Last.fm queued (Auth): $trackLabel")
-                                        notifyLfmErrorOnce("Last.fm auth error: ${res.message}")
-                                    }
-                                    is SubmitResult.ClientRejected ->
-                                        ServiceStatusStore.log("Last.fm rejected (${res.code}): ${res.message}")
-                                    is SubmitResult.RetryableError -> {
-                                        db.enqueuePending("LASTFM", p.toJsonObject().toString(), ts)
-                                        ServiceStatusStore.log("Last.fm queued offline: $trackLabel")
-                                    }
-                                }
-                            }
-
-                            ServiceStatusStore.update {
-                                it.copy(
-                                    lastScrobbleSummary = "$trackLabel @ $stamp ($summarySuffix)",
-                                    queuedCount = totalQueuedCount(),
-                                )
                             }
                         }
                     }
@@ -692,7 +692,14 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     }
 
     private fun cancelAlarm() {
-        alarmManager.cancel(alarmPendingIntent(-1L))
+        val intent = Intent(this, ForegroundService::class.java).apply { action = ACTION_SCROBBLE_ALARM }
+        val existing = PendingIntent.getService(
+            this,
+            SCROBBLE_ALARM_REQ_CODE,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (existing != null) alarmManager.cancel(existing)
     }
 
     private fun alarmPendingIntent(gen: Long): PendingIntent {
@@ -835,35 +842,43 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     private fun totalQueuedCount(): Int =
         lbClient.queuedCount() + db.pendingCount("LASTFM")
 
-    private suspend fun flushLastFmPending(creds: LastFmCredentials) {
-        val batch = db.getPendingBatch("LASTFM", 50)
-        if (batch.isEmpty()) return
-        val payloads = batch.mapNotNull { row ->
-            runCatching {
-                val obj = org.json.JSONObject(row.payloadJson)
-                val meta = obj.getJSONObject("track_metadata")
-                val info = meta.optJSONObject("additional_info")
-                ListenPayload(
-                    listenedAt = row.listenedAt,
-                    artistName = meta.getString("artist_name"),
-                    trackName = meta.getString("track_name"),
-                    releaseName = meta.optString("release_name", ""),
-                    durationMs = info?.optLong("duration_ms", 0L) ?: 0L,
-                    recordingMbid = info?.optString("recording_mbid", "").orEmpty(),
-                )
-            }.getOrNull()
-        }
-        if (payloads.isEmpty()) {
-            db.deletePendingIds(batch.map { it.id })
-            return
-        }
-        when (lastFmClient.scrobbleBatch(creds, payloads)) {
-            is SubmitResult.Success, is SubmitResult.ClientRejected -> {
-                db.deletePendingIds(batch.map { it.id })
-                lfmAuthErrorNotified = false
+    private suspend fun flushLastFmPending(creds: LastFmCredentials) = lastFmFlushMutex.withLock {
+        while (true) {
+            val batch = db.getPendingBatch("LASTFM", 50)
+            if (batch.isEmpty()) break
+            val payloads = batch.mapNotNull { row ->
+                runCatching {
+                    val obj = org.json.JSONObject(row.payloadJson)
+                    val meta = obj.getJSONObject("track_metadata")
+                    val info = meta.optJSONObject("additional_info")
+                    ListenPayload(
+                        listenedAt = row.listenedAt,
+                        artistName = meta.getString("artist_name"),
+                        trackName = meta.getString("track_name"),
+                        releaseName = meta.optString("release_name", ""),
+                        durationMs = info?.optLong("duration_ms", 0L) ?: 0L,
+                        recordingMbid = info?.optString("recording_mbid", "").orEmpty(),
+                    )
+                }.getOrNull()
             }
-            is SubmitResult.AuthError -> notifyLfmErrorOnce("Last.fm session expired - reconnect in settings")
-            is SubmitResult.RetryableError -> db.incrementPendingRetry(batch.map { it.id })
+            if (payloads.isEmpty()) {
+                db.deletePendingIds(batch.map { it.id })
+                continue
+            }
+            when (lastFmClient.scrobbleBatch(creds, payloads)) {
+                is SubmitResult.Success, is SubmitResult.ClientRejected -> {
+                    db.deletePendingIds(batch.map { it.id })
+                    lfmAuthErrorNotified = false
+                }
+                is SubmitResult.AuthError -> {
+                    notifyLfmErrorOnce("Last.fm session expired - reconnect in settings")
+                    break
+                }
+                is SubmitResult.RetryableError -> {
+                    db.incrementPendingRetry(batch.map { it.id })
+                    break
+                }
+            }
         }
     }
 }

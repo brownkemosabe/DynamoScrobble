@@ -57,6 +57,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var syncManager: HistorySyncManager
     private lateinit var discoveryEngine: DiscoveryEngine
     private val lastFmClient = LastFmClient()
+    private val discogsClient = DiscogsClient()
 
     private lateinit var tabNow: NestedScrollView
     private lateinit var tabTrends: NestedScrollView
@@ -111,8 +112,8 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(R.layout.settings_activity)
 
         db = DynamoDbHelper.get(this)
-        tagEngine = TagEnrichmentEngine(this, db, lastFmClient)
-        syncManager = HistorySyncManager(db)
+        tagEngine = TagEnrichmentEngine(this, db, lastFmClient, discogsClient)
+        syncManager = HistorySyncManager(this, db)
         discoveryEngine = DiscoveryEngine(this, db, lastFmClient)
 
         val root = findViewById<View>(R.id.root_container)
@@ -310,7 +311,7 @@ class SettingsActivity : AppCompatActivity() {
         bottomNav.selectedItemId = R.id.nav_trends
         tvTrendsSyncStatus.text = "Starting history sync..."
         lifecycleScope.launch {
-            val res = withContext(Dispatchers.IO) {
+            val (res, totalCount) = withContext(Dispatchers.IO) {
                 var totalIns = 0
                 if (lbUser.isNotBlank()) {
                     val lbRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 5, fullBackfill = false) { msg ->
@@ -327,27 +328,32 @@ class SettingsActivity : AppCompatActivity() {
                     .entries.sortedByDescending { it.value.size }
                     .take(25)
                     .map { it.value.first().artist }
-                tagEngine.enrichTopArtists(lfmKey, topArtists, maxToFetch = 15)
-                totalIns
+                tagEngine.enrichTopArtists(
+                    lastFmApiKey = lfmKey,
+                    artists = topArtists,
+                    maxToFetch = 15,
+                    discogsToken = SecurePrefs.getSecret(this@SettingsActivity, "discogs_token"),
+                )
+                totalIns to db.historyCount()
             }
-            tvTrendsSyncStatus.text = "Synced (+$res new). Local cache: ${db.historyCount()} listens."
+            tvTrendsSyncStatus.text = "Synced (+$res new). Local cache: $totalCount listens."
             renderTrends()
         }
     }
 
     private fun renderTrends() {
         lifecycleScope.launch {
-            val report = withContext(Dispatchers.IO) {
+            val (report, cacheCount) = withContext(Dispatchers.IO) {
                 val now = System.currentTimeMillis() / 1000L
                 val since = if (selectedTrendsRangeDays > 0) now - (selectedTrendsRangeDays.toLong() * 86_400L) else 0L
                 val rows = db.queryHistorySince(since, limit = 50_000)
                 val tagsMap = db.getAllArtistTagsMap()
                 val pillars = db.getUserPillars()
-                TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+                TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) } to db.historyCount()
             }
 
             if (report.totalListens == 0) {
-                tvTrendsSyncStatus.text = "Local cache: ${db.historyCount()} listens. Tap Sync ListenBrainz or Import Spotify."
+                tvTrendsSyncStatus.text = "Local cache: $cacheCount listens. Tap Sync ListenBrainz or Import Spotify."
                 tvTrendsKpis.text = "No listens in this timeframe yet."
                 tvTrendsPillars.text = "Sync your history or play music to build Pillar & Theme breakdowns."
                 tvTrendsTopLists.text = "Top Artists, Genres & Players appear here once synced."
@@ -391,15 +397,16 @@ class SettingsActivity : AppCompatActivity() {
 
         tvDiscoverStatus.text = if (forceNetwork) "Refreshing recommendations..." else "Loading local & cached picks..."
         lifecycleScope.launch {
-            val picks = withContext(Dispatchers.IO) {
-                discoveryEngine.generatePicks(
+            val (picks, listSize) = withContext(Dispatchers.IO) {
+                val p = discoveryEngine.generatePicks(
                     lbUsername = if (forceNetwork || lbUser.isNotBlank()) lbUser else "",
                     lbToken = if (forceNetwork) lbToken else "",
                     lastFmApiKey = if (forceNetwork) lfmKey else "",
                 )
+                p to db.getListeningList().size
             }
             cachedDiscoveryPicks = picks
-            tvDiscoverStatus.text = "${picks.size} picks + ${db.getListeningList().size} in Listening List"
+            tvDiscoverStatus.text = "${picks.size} picks + $listSize in Listening List"
             renderDiscoverCards()
         }
     }
@@ -407,31 +414,37 @@ class SettingsActivity : AppCompatActivity() {
     private fun renderDiscoverCards() {
         discoverCardsContainer.removeAllViews()
         if (selectedDiscoverFilter == "Listening List") {
-            val saved = db.getListeningList()
-            if (saved.isEmpty()) {
-                addEmptyDiscoverNote("Your Listening List is empty. Tap + List on any recommendation to save it here.")
-                return
-            }
-            for (item in saved) {
-                val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
-                card.findViewById<TextView>(R.id.tv_pick_lane).text = "Listening List"
-                card.findViewById<TextView>(R.id.tv_pick_reason).text = item.sourceHint.ifBlank { "Saved" }
-                card.findViewById<TextView>(R.id.tv_pick_title).text = item.title
-                card.findViewById<TextView>(R.id.tv_pick_artist).text = item.artist
-                card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
-                    val ok = DiscoveryEngine.openInDefaultStreamer(this, item.artist, item.title, item.album, item.spotifyUri)
-                    DynamoQaGate.verifyButtonAction("Open Streamer (List)", ok, "${item.artist} - ${item.title}")
+            lifecycleScope.launch {
+                val saved = withContext(Dispatchers.IO) { db.getListeningList() }
+                if (isFinishing || isDestroyed) return@launch
+                discoverCardsContainer.removeAllViews()
+                if (saved.isEmpty()) {
+                    addEmptyDiscoverNote("Your Listening List is empty. Tap + List on any recommendation to save it here.")
+                    return@launch
                 }
-                card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
-                    DiscoveryEngine.openInYouTubeMusic(this, item.artist, item.title)
+                for (item in saved) {
+                    val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
+                    card.findViewById<TextView>(R.id.tv_pick_lane).text = "Listening List"
+                    card.findViewById<TextView>(R.id.tv_pick_reason).text = item.sourceHint.ifBlank { "Saved" }
+                    card.findViewById<TextView>(R.id.tv_pick_title).text = item.title
+                    card.findViewById<TextView>(R.id.tv_pick_artist).text = item.artist
+                    card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
+                        val ok = DiscoveryEngine.openInDefaultStreamer(this@SettingsActivity, item.artist, item.title, item.album, item.spotifyUri)
+                        DynamoQaGate.verifyButtonAction("Open Streamer (List)", ok, "${item.artist} - ${item.title}")
+                    }
+                    card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
+                        DiscoveryEngine.openInYouTubeMusic(this@SettingsActivity, item.artist, item.title)
+                    }
+                    val btnToggle = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
+                    btnToggle.text = "Remove"
+                    btnToggle.setOnClickListener {
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) { db.removeFromListeningList(item.id) }
+                            renderDiscoverCards()
+                        }
+                    }
+                    discoverCardsContainer.addView(card)
                 }
-                val btnToggle = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
-                btnToggle.text = "Remove"
-                btnToggle.setOnClickListener {
-                    db.removeFromListeningList(item.id)
-                    renderDiscoverCards()
-                }
-                discoverCardsContainer.addView(card)
             }
             return
         }
@@ -481,21 +494,27 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             val btnList = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
-            val saved = db.isInListeningList(pick.artist, pick.title)
-            btnList.text = if (saved) "Saved ✓" else "+ List"
+            lifecycleScope.launch {
+                val saved = withContext(Dispatchers.IO) { db.isInListeningList(pick.artist, pick.title) }
+                btnList.text = if (saved) "Saved ✓" else "+ List"
+            }
             btnList.setOnClickListener {
-                db.addToListeningList(
-                    artist = pick.artist,
-                    title = pick.title,
-                    album = pick.album,
-                    sourceHint = pick.reason,
-                    recordingMbid = pick.recordingMbid,
-                    spotifyUri = pick.spotifyUri,
-                )
-                val verified = db.isInListeningList(pick.artist, pick.title)
-                DynamoQaGate.verifyButtonAction("Save to Listening List", verified, "${pick.artist} - ${pick.title}")
-                btnList.text = if (verified) "Saved ✓" else "+ List"
-                Toast.makeText(this, if (verified) "Added to Listening List" else "Save failed", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val verified = withContext(Dispatchers.IO) {
+                        db.addToListeningList(
+                            artist = pick.artist,
+                            title = pick.title,
+                            album = pick.album,
+                            sourceHint = pick.reason,
+                            recordingMbid = pick.recordingMbid,
+                            spotifyUri = pick.spotifyUri,
+                        )
+                        db.isInListeningList(pick.artist, pick.title)
+                    }
+                    DynamoQaGate.verifyButtonAction("Save to Listening List", verified, "${pick.artist} - ${pick.title}")
+                    btnList.text = if (verified) "Saved ✓" else "+ List"
+                    Toast.makeText(this@SettingsActivity, if (verified) "Added to Listening List" else "Save failed", Toast.LENGTH_SHORT).show()
+                }
             }
             discoverCardsContainer.addView(card)
         }
@@ -649,7 +668,9 @@ class SettingsActivity : AppCompatActivity() {
                     awaitingTokenVerify = false
                     lifecycleScope.launch {
                         delay(700)
-                        activeTokenSheetDialog?.dismiss()
+                        if (!isFinishing && !isDestroyed && activeTokenSheetDialog?.isShowing == true) {
+                            activeTokenSheetDialog?.dismiss()
+                        }
                     }
                 } else if (isAuthFailure ||
                     tokenMsg.contains("Network error", ignoreCase = true) ||
@@ -846,7 +867,7 @@ class SettingsActivity : AppCompatActivity() {
                     tvStatus.text = msg
                     (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
                     delay(700)
-                    dialog.dismiss()
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) dialog.dismiss()
                 } else {
                     tvStatus.setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.app_warn_fg))
                     tvStatus.text = msg
@@ -854,6 +875,57 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
+        dialog.show()
+    }
+
+    fun showConnectDiscogsSheet() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.sheet_connect_discogs, null)
+        dialog.setContentView(view)
+
+        val etToken = view.findViewById<TextInputEditText>(R.id.et_discogs_token)
+        val tvStatus = view.findViewById<TextView>(R.id.tv_discogs_status)
+        val btnOpen = view.findViewById<MaterialButton>(R.id.btn_open_discogs_dev)
+        val btnPaste = view.findViewById<MaterialButton>(R.id.btn_paste_discogs)
+        val btnSave = view.findViewById<MaterialButton>(R.id.btn_save_discogs)
+
+        etToken.setText(SecurePrefs.getSecret(this, "discogs_token"))
+        btnOpen.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.discogs.com/settings/developers"))) }
+        }
+        btnPaste.setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clipText = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+            if (clipText.isNotEmpty()) etToken.setText(clipText)
+            else Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+        }
+        btnSave.setOnClickListener {
+            val entered = etToken.text?.toString()?.trim().orEmpty()
+            if (entered.isBlank()) {
+                tvStatus.visibility = View.VISIBLE
+                tvStatus.text = "Paste your Discogs Personal Access Token first."
+                return@setOnClickListener
+            }
+            SecurePrefs.putSecret(this, "discogs_token", entered)
+            tvStatus.visibility = View.VISIBLE
+            tvStatus.setTextColor(ContextCompat.getColor(this, R.color.app_text_secondary))
+            tvStatus.text = "Verifying Discogs token..."
+            lifecycleScope.launch {
+                val (ok, msg) = withContext(Dispatchers.IO) { discogsClient.verifyToken(entered) }
+                if (ok) {
+                    prefs.edit().putString("discogs_username", msg.removePrefix("Connected as ").trim()).apply()
+                    tvStatus.setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.app_ok_fg))
+                    tvStatus.text = msg
+                    (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+                    delay(700)
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) dialog.dismiss()
+                } else {
+                    tvStatus.setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.app_warn_fg))
+                    tvStatus.text = msg
+                }
+            }
+        }
         dialog.show()
     }
 
@@ -1068,6 +1140,10 @@ class SettingsActivity : AppCompatActivity() {
                 (activity as? SettingsActivity)?.showConnectLastFmSheet()
                 true
             }
+            findPreference<Preference>("connect_discogs_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showConnectDiscogsSheet()
+                true
+            }
             findPreference<Preference>("verify_flush")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.triggerVerifyAndFlush()
                 Toast.makeText(requireContext(), "Checking connections & syncing queue...", Toast.LENGTH_SHORT).show()
@@ -1161,6 +1237,13 @@ class SettingsActivity : AppCompatActivity() {
             findPreference<Preference>("connect_lastfm_row")?.summary =
                 if (lfmSk.isNotBlank() && lfmUser.isNotBlank()) "Connected as $lfmUser"
                 else "Not connected - tap to add Last.fm API key & sign in"
+
+            val discogsUser = prefs.getString("discogs_username", "").orEmpty().trim()
+            val discogsToken = SecurePrefs.getSecret(ctx, "discogs_token")
+            findPreference<Preference>("connect_discogs_row")?.summary =
+                if (discogsToken.isNotBlank() && discogsUser.isNotBlank()) "Connected as $discogsUser"
+                else if (discogsToken.isNotBlank()) "Token saved"
+                else "Not connected - tap to add Discogs token"
 
             val listenerEnabled = PowerampNotificationListener.isEnabled(ctx)
             findPreference<Preference>("auto_wake")?.summary = if (listenerEnabled) {

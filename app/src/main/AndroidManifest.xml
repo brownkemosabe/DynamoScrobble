@@ -26,6 +26,9 @@
         <package android:name="com.spotify.lite" />
         <package android:name="com.apple.android.music" />
         <package android:name="com.apple.android.music.classical" />
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
     </queries>
 
     <application

@@ -56,7 +56,8 @@ object MediaMetadataParser {
     private val TOPIC_SUFFIX = Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE)
     private val DASH_SPLIT = Regex("\\s+[-–—]\\s+")
     private val NOISE_TITLE_PATTERNS = listOf(
-        Regex("^(buffering|connecting|loading|live|advertisement|commercial|ad break|sponsor)\\b.*", RegexOption.IGNORE_CASE),
+        Regex("^(buffering|connecting|loading|advertisement|commercial|ad break|sponsor)\\b.*", RegexOption.IGNORE_CASE),
+        Regex("^live(\\s+(stream|broadcast|radio))?$", RegexOption.IGNORE_CASE),
         Regex(".*\\b(adwizz|triton|kbps|aac\\+|mp3 stream)\\b.*", RegexOption.IGNORE_CASE),
         Regex("^https?://.*", RegexOption.IGNORE_CASE),
         Regex("^tunein(\\s+radio)?$", RegexOption.IGNORE_CASE),
@@ -211,7 +212,7 @@ object MediaMetadataParser {
                 artist = parts[0].trim()
                 title = parts[1].trim()
             }
-        } else if (artist.isNotBlank() && DASH_SPLIT.containsMatchIn(artist) && title == stationHint) {
+        } else if (artist.isNotBlank() && DASH_SPLIT.containsMatchIn(artist) && title.equals(stationHint, ignoreCase = true)) {
             // Occasionally TuneIn puts "Artist - Song" in text and station in title
             val parts = artist.split(DASH_SPLIT, limit = 2)
             if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {

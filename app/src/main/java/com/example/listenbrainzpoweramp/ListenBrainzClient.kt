@@ -2,6 +2,8 @@ package com.example.listenbrainzpoweramp
 
 import android.util.Log
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,7 +35,7 @@ data class ListenPayload(
         val additionalInfo = JSONObject().apply {
             put("media_player", mediaPlayer)
             put("submission_client", "DynamoScrobble")
-            put("submission_client_version", "3.1.0")
+            put("submission_client_version", "3.2.0")
             if (durationMs > 0L) {
                 put("duration_ms", durationMs)
             }
@@ -90,6 +92,7 @@ class ListenBrainzClient(
     private val httpClient: OkHttpClient = defaultClient(),
 ) {
     private val queueLock = Any()
+    private val flushMutex = Mutex()
 
     init {
         if (!queueDir.exists()) {
@@ -173,16 +176,16 @@ class ListenBrainzClient(
         }
     }
 
-    suspend fun flushQueue(rawToken: String): Int {
+    suspend fun flushQueue(rawToken: String): Int = flushMutex.withLock {
         val token = normalizeToken(rawToken)
-        if (token.isEmpty()) return 0
+        if (token.isEmpty()) return@withLock 0
 
         val snapshotFiles = synchronized(queueLock) {
             queueDir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
                 ?.sortedBy { it.name }
                 ?: emptyList()
         }
-        if (snapshotFiles.isEmpty()) return 0
+        if (snapshotFiles.isEmpty()) return@withLock 0
 
         var flushedCount = 0
         for (batch in snapshotFiles.chunked(200)) {
@@ -230,14 +233,14 @@ class ListenBrainzClient(
                                 Log.w(TAG, "Dropping invalid queued listen: ${file.name}")
                                 synchronized(queueLock) { file.delete() }
                             }
-                            is SubmitResult.AuthError, is SubmitResult.RetryableError -> return flushedCount
+                            is SubmitResult.AuthError, is SubmitResult.RetryableError -> return@withLock flushedCount
                         }
                     }
                 }
                 is SubmitResult.AuthError, is SubmitResult.RetryableError -> break
             }
         }
-        return flushedCount
+        return@withLock flushedCount
     }
 
     fun queuedCount(): Int {

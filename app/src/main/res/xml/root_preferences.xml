@@ -24,6 +24,11 @@
             app:summary="Tap to connect Last.fm API key &amp; sign in" />
 
         <Preference
+            app:key="connect_discogs_row"
+            app:title="Discogs account (genres &amp; styles)"
+            app:summary="Tap to add Discogs token for release genre cross-referencing" />
+
+        <Preference
             app:key="verify_flush"
             app:title="Sync queue &amp; check connections"
             app:summary="Verify accounts and flush any queued offline listens" />

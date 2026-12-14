@@ -4,6 +4,8 @@
         <item name="colorOnPrimary">@color/lb_on_orange_light</item>
         <item name="colorPrimaryContainer">@color/lb_orange_container_light</item>
         <item name="colorOnPrimaryContainer">@color/lb_on_orange_container_light</item>
+        <item name="colorSecondaryContainer">@color/lb_orange_container_light</item>
+        <item name="colorOnSecondaryContainer">@color/lb_on_orange_container_light</item>
         <item name="android:windowBackground">@color/surface_bg_light</item>
         <item name="colorSurface">@color/surface_card_light</item>
         <item name="colorOnSurface">@color/text_primary_light</item>

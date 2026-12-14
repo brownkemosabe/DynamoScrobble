@@ -1,10 +1,18 @@
 package com.example.listenbrainzpoweramp
 
+import android.content.Context
+import androidx.preference.PreferenceManager
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 data class HistorySyncResult(
     val fetched: Int,
@@ -13,6 +21,7 @@ data class HistorySyncResult(
 )
 
 class HistorySyncManager(
+    private val context: Context,
     private val db: DynamoDbHelper,
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -22,7 +31,7 @@ class HistorySyncManager(
 
     /**
      * Pulls raw scrobbles directly from ListenBrainz `/1/user/{user}/listens?count=1000`.
-     * Works immediately even when ListenBrainz batch `/1/stats` returns HTTP 204.
+     * Uses a dedicated `lb_last_synced_ts` cursor so Spotify ZIP imports never block LB incremental pulls.
      */
     suspend fun syncListenBrainz(
         username: String,
@@ -34,6 +43,7 @@ class HistorySyncManager(
         val user = username.trim()
         if (user.isBlank()) return HistorySyncResult(0, 0, "Connect ListenBrainz first")
 
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         var fetchedTotal = 0
         var insertedTotal = 0
         var maxTsCursor: Long? = if (fullBackfill) {
@@ -42,7 +52,8 @@ class HistorySyncManager(
         } else {
             null
         }
-        val minTsStop = if (fullBackfill) 0L else db.latestHistoryTs()
+        val minTsStop = if (fullBackfill) 0L else prefs.getLong("lb_last_synced_ts", 0L)
+        var newestSeenTs = minTsStop
 
         for (page in 1..maxPages) {
             onProgress("Syncing ListenBrainz page $page ($fetchedTotal fetched)...")
@@ -54,17 +65,17 @@ class HistorySyncManager(
             }
             val req = Request.Builder().url(url).apply {
                 if (token.isNotBlank()) header("Authorization", "Token $token")
-                header("User-Agent", "DynamoScrobble/3.0")
+                header("User-Agent", "DynamoScrobble/3.2")
             }.get().build()
 
             val bodyStr = runCatching {
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return HistorySyncResult(fetchedTotal, insertedTotal, "HTTP ${resp.code}")
-                    resp.body?.string().orEmpty()
+                executeCancellable(req) { resp ->
+                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
                 }
             }.getOrElse {
                 return HistorySyncResult(fetchedTotal, insertedTotal, "Network error: ${it.message}")
             }
+            if (bodyStr.isBlank()) break
 
             val payload = runCatching { JSONObject(bodyStr).getJSONObject("payload") }.getOrNull()
                 ?: break
@@ -79,6 +90,7 @@ class HistorySyncManager(
                 val item = arr.optJSONObject(i) ?: continue
                 val ts = item.optLong("listened_at", 0L)
                 if (ts <= 0L) continue
+                if (ts > newestSeenTs) newestSeenTs = ts
                 if (ts < lowestTsInPage) lowestTsInPage = ts
                 if (!fullBackfill && minTsStop > 0L && ts <= minTsStop) {
                     reachedKnown = true
@@ -134,8 +146,32 @@ class HistorySyncManager(
             delay(1_100L) // Respect ListenBrainz 1 req/sec rate limit
         }
 
+        if (newestSeenTs > minTsStop) {
+            prefs.edit().putLong("lb_last_synced_ts", newestSeenTs).apply()
+        }
         return HistorySyncResult(fetchedTotal, insertedTotal, "Synced $insertedTotal new listen(s)")
     }
+
+    private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =
+        suspendCancellableCoroutine { cont ->
+            val call = httpClient.newCall(req)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { r ->
+                        if (cont.isActive) {
+                            runCatching { parser(r) }
+                                .onSuccess { cont.resume(it) }
+                                .onFailure { cont.resumeWith(Result.failure(it)) }
+                        }
+                    }
+                }
+            })
+        }
 
     suspend fun syncLastFmRecent(
         client: LastFmClient,

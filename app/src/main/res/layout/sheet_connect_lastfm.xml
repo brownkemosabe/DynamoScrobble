@@ -24,7 +24,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:lineSpacingExtra="2dp"
-            android:text="Because DynamoScrobble is open-source (GPL-3.0), enter your own free Last.fm API Key &amp; Secret once, then approve in your browser."
+            android:text="Last.fm requires an API Key &amp; Shared Secret (Last.fm Pro is required to create new API keys). ListenBrainz Trends &amp; Discover work 100% free without Last.fm."
             android:textColor="@color/app_text_secondary"
             android:textSize="13sp" />
 

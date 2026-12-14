@@ -121,7 +121,10 @@ class ScrobbleStateMachineTest {
         val actions = sm.onTrackChanged(track, initialPosSec = 150, isPlayingNow = true, MetadataRequirements())
         assertTrue(!sm.snapshot().scrobbled)
         val sched = actions.filterIsInstance<EngineAction.ScheduleScrobble>().single()
-        assertEquals(100_000L, sched.delayMs)
+        assertEquals(10_000L, sched.delayMs)
+        nowMs += 10_000L
+        val scrobbleActions = sm.onScrobbleCheckTick(sched.trackGeneration)
+        assertTrue(scrobbleActions.any { it is EngineAction.SubmitScrobble })
     }
 
     @Test

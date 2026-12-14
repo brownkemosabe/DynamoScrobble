@@ -2,8 +2,12 @@ package com.example.listenbrainzpoweramp
 
 import android.content.Context
 import kotlinx.coroutines.delay
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class EnaoCoord(val x: Double, val y: Double, val cluster: String)
 
@@ -11,6 +15,11 @@ class TagEnrichmentEngine(
     private val context: Context,
     private val db: DynamoDbHelper,
     private val lastFmClient: LastFmClient = LastFmClient(),
+    private val discogsClient: DiscogsClient = DiscogsClient(),
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build(),
 ) {
     private val enaoMap: Map<String, EnaoCoord> by lazy { loadEnaoMap() }
 
@@ -31,6 +40,7 @@ class TagEnrichmentEngine(
         lastFmApiKey: String,
         artists: List<String>,
         maxToFetch: Int = 25,
+        discogsToken: String = "",
     ): Int {
         var fetched = 0
         val now = System.currentTimeMillis() / 1000L
@@ -45,12 +55,22 @@ class TagEnrichmentEngine(
                 continue
             }
 
+            val primary = TrackNormalizer.primaryArtist(artist)
+            val discogsTags = if (discogsToken.isNotBlank()) {
+                delay(1_050L)
+                discogsClient.lookupGenresAndStyles(discogsToken, primary)
+            } else {
+                emptyList()
+            }
+
             val rawTags = if (lastFmApiKey.isNotBlank()) {
                 fetched += 1
                 delay(350L)
-                lastFmClient.getArtistTopTags(lastFmApiKey, TrackNormalizer.primaryArtist(artist))
+                discogsTags + lastFmClient.getArtistTopTags(lastFmApiKey, primary)
             } else {
-                emptyList()
+                fetched += 1
+                delay(1_100L) // Respect MusicBrainz 1 req/sec rate limit
+                discogsTags + fetchMusicBrainzArtistTags(primary)
             }
             val cleaned = cleanFolksonomyTags(rawTags)
             val coord = findEnaoCoord(cleaned)
@@ -68,6 +88,31 @@ class TagEnrichmentEngine(
             )
         }
         return fetched
+    }
+
+    private fun fetchMusicBrainzArtistTags(artist: String): List<String> {
+        if (artist.isBlank()) return emptyList()
+        val encoded = URLEncoder.encode("artist:\"$artist\"", "UTF-8")
+        val url = "https://musicbrainz.org/ws/2/artist?query=$encoded&limit=1&fmt=json"
+        val req = Request.Builder().url(url)
+            .header("User-Agent", "DynamoScrobble/3.1 (https://github.com/brownkemosabe/DynamoScrobble)")
+            .get().build()
+        return runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val artists = JSONObject(resp.body?.string().orEmpty()).optJSONArray("artists") ?: return@use emptyList()
+                val first = artists.optJSONObject(0) ?: return@use emptyList()
+                val tags = first.optJSONArray("tags") ?: return@use emptyList()
+                val scored = mutableListOf<Pair<String, Int>>()
+                for (i in 0 until tags.length()) {
+                    val t = tags.optJSONObject(i) ?: continue
+                    val name = t.optString("name", "").trim()
+                    val count = t.optInt("count", 0)
+                    if (name.isNotBlank() && count > 0) scored.add(name to count)
+                }
+                scored.sortedByDescending { it.second }.take(8).map { it.first }
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun findEnaoCoord(tags: List<String>): EnaoCoord? {

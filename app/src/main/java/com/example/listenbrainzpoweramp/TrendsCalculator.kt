@@ -55,6 +55,9 @@ object TrendsCalculator {
         val genreCounts = mutableMapOf<String, Int>()
         val hourCounts = IntArray(24)
         val cal = Calendar.getInstance()
+        val artistEnaoMemo = HashMap<String, EnaoCoord?>(256)
+        val artistPillarMemo = HashMap<String, String>(256)
+        val artistThemeMemo = HashMap<String, String>(256)
 
         for (r in rows) {
             totalMs += if (r.durationMs > 0L) r.durationMs else 210_000L
@@ -75,16 +78,23 @@ object TrendsCalculator {
 
             val cached = artistTags[r.normArtist]
             val combinedTags = ((cached?.tags ?: emptyList()) + r.genres).distinct()
-            val enao = if (cached?.enaoX != null && cached.enaoY != null) {
-                EnaoCoord(cached.enaoX, cached.enaoY, cached.enaoCluster)
-            } else {
-                enaoLookup(combinedTags)
+            val memoKey = "${r.normArtist}|$src|${r.genres.size}"
+            val enao = artistEnaoMemo.getOrPut(r.normArtist) {
+                if (cached?.enaoX != null && cached.enaoY != null) {
+                    EnaoCoord(cached.enaoX, cached.enaoY, cached.enaoCluster)
+                } else {
+                    enaoLookup(combinedTags)
+                }
             }
 
-            val pillar = TagEnrichmentEngine.derivePillar(combinedTags, r.genres, enao, pillars, src)
+            val pillar = artistPillarMemo.getOrPut(memoKey) {
+                TagEnrichmentEngine.derivePillar(combinedTags, r.genres, enao, pillars, src)
+            }
             pillarCounts[pillar] = (pillarCounts[pillar] ?: 0) + 1
 
-            val theme = TagEnrichmentEngine.deriveTheme(combinedTags, enao, src)
+            val theme = artistThemeMemo.getOrPut(memoKey) {
+                TagEnrichmentEngine.deriveTheme(combinedTags, enao, src)
+            }
             themeCounts[theme] = (themeCounts[theme] ?: 0) + 1
 
             for (g in combinedTags.take(3)) {

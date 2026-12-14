@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.2.0] - 2026-12-14
+### Added
+- **Discogs API Cross-Referencing (`DiscogsClient`):** Connects an optional Discogs personal access token (`Now -> Destinations & Accounts -> Discogs account`) to verify identity (`/oauth/identity`) and cross-reference release genres & styles (`/database/search?type=release`) inside `TagEnrichmentEngine` alongside MusicBrainz and Last.fm tags.
+- **Custom Music Glyph & Adaptive Launcher Icon:** Replaced the default launcher icon with a deep-slate circular backdrop, warm-amber Dynamo orbital arc, and beamed double-note glyph (`ic_launcher_background`, `ic_launcher_foreground`, `ic_dynamo_glyph`).
+
+### Fixed (Bug Hunt & Stress Test)
+- **Scrobble Engine & QA Gate:** Fixed mid-track attach past threshold, enforced `DynamoQaGate.verifyScrobble(payload)` inside `onScrobbleCheckTick` before marking `scrobbled = true`, and guarded `extSize` integer overflow in `AudioTagReader.parseId3v2`.
+- **Metadata & Normalization:** Fixed case-insensitive `^the\s+` stripping, preserved `"&"` in band names (`primaryArtist` splits only on `;`), narrowed TuneIn `^live` noise regex so real songs like `"Live Forever"` are not dropped, and fixed case-insensitive station-hint matching.
+- **Concurrency, Persistence & Boot:** Added `flushMutex` in `ListenBrainzClient` and `lastFmFlushMutex` in `ForegroundService`, wrote `db.insertHistoryBatch` synchronously under `NonCancellable` before network launch, used `FLAG_NO_CREATE` in `cancelAlarm()` with `alarmGen > 0L` guard, and routed `AutoStartReceiver` `BOOT_COMPLETED` through `PulseWakeReceiver.schedulePulse(...)` for Android 15 compatibility.
+- **Trends, Discovery & UI:** Decoupled `lb_last_synced_ts` from Spotify imports, added `Instant`/`OffsetDateTime` + `runCatching` guards in `SpotifyImportParser`, memoized per-artist `(enao, pillar, theme)` in `TrendsCalculator`, switched lateral Last.fm picks to `getArtistTopTracks`, added `MEDIA_PLAY_FROM_SEARCH` `<queries>` + `resolveActivity` check, added `executeCancellable` in `HistorySyncManager`/`DiscoveryEngine`, and moved `SettingsActivity` DB calls off the UI thread with lifecycle-safe `BottomSheetDialog.dismiss()`.
+
 ## [3.1.0] - 2026-12-14
 ### Added
 - **Default Streamer Chooser:** Replaced hardcoded Spotify button on recommendations and Listening List cards with a **Play** button launching Android's `INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH` chooser (plus web fallback) so any installed music streamer can open the track, artist, or album.
