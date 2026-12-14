@@ -33,7 +33,7 @@ data class ListenPayload(
         val additionalInfo = JSONObject().apply {
             put("media_player", mediaPlayer)
             put("submission_client", "ListenBrainz PowerAmp")
-            put("submission_client_version", "2.1.0")
+            put("submission_client_version", "2.2.0")
             if (durationMs > 0L) {
                 put("duration_ms", durationMs)
             }
@@ -119,7 +119,9 @@ class ListenBrainzClient(
             executeCancellable(req) { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    TokenValidationResult(false, null, "HTTP ${resp.code}: ${bodyStr.take(200)}")
+                    TokenValidationResult(false, null, "HTTP ${resp.code}: ${bodyStr.take(120)}")
+                } else if (!bodyStr.trimStart().startsWith("{")) {
+                    TokenValidationResult(false, null, "Server temporarily unavailable (non-JSON response)")
                 } else {
                     val json = JSONObject(bodyStr)
                     val valid = json.optBoolean("valid", false)

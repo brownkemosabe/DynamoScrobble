@@ -1,5 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Brand & Accents (ListenBrainz warm amber-orange + deep slate) -->
+    <color name="lb_orange_light">#C94F18</color>
+    <color name="lb_orange_dark">#F0834B</color>
+    <color name="lb_on_orange_light">#FFFFFF</color>
+    <color name="lb_on_orange_dark">#2B1104</color>
+    <color name="lb_orange_container_light">#FDE9DE</color>
+    <color name="lb_orange_container_dark">#3E2316</color>
+    <color name="lb_on_orange_container_light">#5C2207</color>
+    <color name="lb_on_orange_container_dark">#FFD5C0</color>
+
+    <!-- Surfaces & Outlines -->
+    <color name="surface_bg_light">#F5F6FA</color>
+    <color name="surface_card_light">#FFFFFF</color>
+    <color name="surface_card_alt_light">#ECEEF5</color>
+    <color name="stroke_subtle_light">#DCE0EC</color>
+    <color name="text_primary_light">#14161F</color>
+    <color name="text_secondary_light">#52586D</color>
+
+    <color name="surface_bg_dark">#101217</color>
+    <color name="surface_card_dark">#191C24</color>
+    <color name="surface_card_alt_dark">#222632</color>
+    <color name="stroke_subtle_dark">#2C3140</color>
+    <color name="text_primary_dark">#F2F4F8</color>
+    <color name="text_secondary_dark">#9EA6BA</color>
+
+    <!-- Semantic Status Tints -->
+    <color name="status_ok_bg_light">#E5F6EC</color>
+    <color name="status_ok_fg_light">#146C3B</color>
+    <color name="status_ok_bg_dark">#173324</color>
+    <color name="status_ok_fg_dark">#6AD897</color>
+
+    <color name="status_warn_bg_light">#FFF2DE</color>
+    <color name="status_warn_fg_light">#965300</color>
+    <color name="status_warn_bg_dark">#382914</color>
+    <color name="status_warn_fg_dark">#F5B959</color>
+
+    <color name="status_idle_bg_light">#E9ECF4</color>
+    <color name="status_idle_fg_light">#4B5166</color>
+    <color name="status_idle_bg_dark">#232734</color>
+    <color name="status_idle_fg_dark">#AAB2C6</color>
+
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

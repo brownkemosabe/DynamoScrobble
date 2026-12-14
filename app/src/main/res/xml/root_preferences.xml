@@ -1,75 +1,92 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <PreferenceCategory app:title="Connection &amp; Sync">
-        <EditTextPreference
-            app:key="token"
-            app:title="@string/signature_title" />
+    <PreferenceCategory app:title="Account &amp; Sync">
+        <Preference
+            app:key="connect_token_row"
+            app:title="@string/signature_title"
+            app:summary="Tap to connect or update your ListenBrainz token" />
 
         <Preference
             app:key="verify_flush"
-            app:title="Verify Token &amp; Flush Offline Queue"
-            app:summary="Test ListenBrainz API authentication and upload any queued listens" />
+            app:title="Sync queue &amp; check connection"
+            app:summary="Verify your token with ListenBrainz and upload waiting listens" />
     </PreferenceCategory>
 
-    <PreferenceCategory app:title="Enabled Players (all others ignored)">
+    <PreferenceCategory app:title="Players">
         <SwitchPreferenceCompat
             app:key="scrobble_poweramp"
             app:title="Poweramp"
-            app:summary="Reads local file tags &amp; MusicBrainz IDs directly"
+            app:summary="Reads local audio tags and MusicBrainz IDs directly"
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat
             app:key="scrobble_yt_music"
             app:title="YouTube Music"
-            app:summary="Scrobbles via MediaSession (regular YouTube stays ignored)"
+            app:summary="Scrobbles music tracks only (regular YouTube stays ignored)"
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat
             app:key="scrobble_tunein"
             app:title="TuneIn Radio"
-            app:summary="Scrobbles identified songs after 30s on live radio streams"
+            app:summary="Scrobbles recognized songs after 30s on live radio"
             app:defaultValue="true" />
     </PreferenceCategory>
 
-    <PreferenceCategory app:title="Power &amp; Permissions">
+    <PreferenceCategory app:title="Permissions &amp; Battery">
         <Preference
             app:key="auto_wake"
-            app:title="Auto-sleep &amp; Player Listeners (Notification Access)"
-            app:summary="Sleeps automatically when idle and enables YouTube Music &amp; TuneIn Radio" />
+            app:title="Auto-sleep &amp; player listeners"
+            app:summary="Notification access lets the service sleep when idle and read streaming players" />
 
         <Preference
             app:key="battery_opt"
-            app:title="Battery optimization"
-            app:summary="Allow unrestricted background scrobbling while music is playing" />
+            app:title="Background battery usage"
+            app:summary="Set to Unrestricted so Android does not pause scrobbling mid-track" />
 
         <Preference
             app:key="dirperm"
-            app:title="Add music directory (optional SAF fallback)"
-            app:summary="Audio permission handles direct reads; add a folder here only if direct reads fail" />
+            app:title="Music folder access (optional)"
+            app:summary="Only needed if Android blocks direct audio tag reads on a folder" />
     </PreferenceCategory>
 
-    <PreferenceCategory app:title="Strict Poweramp Skip Filters (leave OFF — MBIDs always sent when present)">
+    <PreferenceCategory app:title="Help &amp; Diagnostics">
+        <Preference
+            app:key="how_to_use_row"
+            app:title="How to use"
+            app:summary="Quick 3-step setup and scrobbling rules" />
+
+        <Preference
+            app:key="activity_log_row"
+            app:title="Activity log"
+            app:summary="View live diagnostic events and scrobble responses" />
+
+        <Preference
+            app:key="last_error_row"
+            app:title="Last recorded issue"
+            app:summary="None" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Advanced Track Filters">
         <CheckBoxPreference
             app:key="album_req"
-            app:title="Skip tracks missing Album tag"
+            app:title="Require Album tag"
+            app:summary="Skip tracks missing an Album tag (leave off for singles &amp; radio)"
             app:defaultValue="false" />
         <CheckBoxPreference
             app:key="release_mbid_req"
-            app:title="Skip Poweramp tracks missing Release MBID"
+            app:title="Require Release MBID"
+            app:summary="Poweramp only - skip tracks missing Release MBID"
             app:defaultValue="false" />
         <CheckBoxPreference
             app:key="artist_mbid_req"
-            app:title="Skip Poweramp tracks missing Artist MBIDs"
+            app:title="Require Artist MBIDs"
+            app:summary="Poweramp only - skip tracks missing Artist MBIDs"
             app:defaultValue="false" />
         <CheckBoxPreference
             app:key="recording_mbid_req"
-            app:title="Skip Poweramp tracks missing Recording MBID"
+            app:title="Require Recording MBID"
+            app:summary="Poweramp only - skip tracks missing Recording MBID"
             app:defaultValue="false" />
     </PreferenceCategory>
-
-    <EditTextPreference
-        app:key="error"
-        app:title="Last Recorded Error"
-        app:useSimpleSummaryProvider="true" />
 
 </PreferenceScreen>

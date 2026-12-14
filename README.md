@@ -11,32 +11,30 @@ It reads rich file tags and MusicBrainz IDs directly from your local music files
 - **YouTube Music (`com.google.android.apps.youtube.music`, `app.morphe.android.apps.youtube.music`, `app.revanced.android.apps.youtube.music`):** Scrobbles via `MediaSession` and cleans `- Topic` artist suffixes. Regular YouTube and video apps are ignored.
 - **TuneIn Radio (`radiotime.player`, `tunein.player`):** Splits `"Artist - Title"` stream metadata, filters out station bumpers and buffering states, and scrobbles identified songs after 30 seconds of continuous playback.
 - **Auto-Sleep / Auto-Wake:** When Notification Access is enabled, the service shuts down (`stopSelf`, zero persistent notification) 15 seconds after all supported players pause or stop, and wakes automatically as soon as playback starts again.
-- **Offline Queue & Diagnostics:** Queues listens atomically on disk when offline and flushes them in `import` batches once connected. Includes a live status card, token verification, and recent event log inside Settings.
+- **Offline Queue & Clean Material 3 UI:** Queues listens atomically on disk when offline and flushes them in `import` batches once connected. Includes a clean Now Playing / account status card, a guided 3-step **Quick Setup** checklist, an in-app **How to Use** guide, one-tap link to [listenbrainz.org/settings](https://listenbrainz.org/settings/), and an on-demand **Activity Log** sheet.
 
 ---
 
 ## Quick Install (APK)
-1. Download the universal (`no-dpi`) APK from either:
-   - [`releases/ListenBrainzPowerAmp-v2.1.0-nodpi-universal.apk`](releases/ListenBrainzPowerAmp-v2.1.0-nodpi-universal.apk), or
-   - the **Releases** page (`v2.1.0`).
+1. Download the universal (`no-dpi`) APK (`v2.2.0`) from either:
+   - [`releases/ListenBrainzPowerAmp-v2.2.0-nodpi-universal.apk`](releases/ListenBrainzPowerAmp-v2.2.0-nodpi-universal.apk), or
+   - the **Releases** page (`v2.2.0`).
 2. Open the `.apk` on your Android phone (Android 11 or newer) and allow **Install unknown apps** if prompted.
 
 ---
 
 ## 60-Second Setup
-1. **Enter your ListenBrainz token:**
-   - Copy your User Token from [listenbrainz.org/settings](https://listenbrainz.org/settings/).
-   - Open **ListenBrainz PowerAmp**, tap **ListenBrainz Token**, paste it, and tap **Verify Token & Flush Offline Queue**. The Live Status card should show `Connected as <your-username>`.
-2. **Grant storage & notification permissions:**
-   - Allow **Music and audio** access (so Poweramp can read embedded MBIDs directly from files) and **Notifications**.
-3. **Enable Auto-Sleep & Player Listeners:**
-   - Tap **Auto-sleep & Player Listeners (Notification Access)** and toggle **ListenBrainz PowerAmp** ON.
-   - This lets the app auto-sleep when idle and enables YouTube Music and TuneIn Radio scrobbling.
-4. **Disable Battery Optimization:**
-   - Tap **Battery optimization** and set it to **Unrestricted** so Android does not kill active scrobble timers when the screen is off.
-5. **Choose your players & keep skip filters OFF:**
-   - Toggle **Poweramp**, **YouTube Music**, and **TuneIn Radio** under **Enabled Players**.
-   - Leave **Strict Poweramp Skip Filters** OFF unless you specifically want to skip scrobbling local tracks that do not have MusicBrainz IDs (MBIDs are always sent automatically whenever present).
+1. **Connect ListenBrainz:**
+   - Open **ListenBrainz PowerAmp** and tap **Connect** (or **ListenBrainz account token**).
+   - Tap **Open listenbrainz.org/settings**, log in, copy your User Token, paste it, and tap **Save & Verify**.
+2. **Grant Auto-Wake & Player Access:**
+   - Tap **Enable** in Quick Setup (or **Auto-sleep & player listeners**) and toggle **ListenBrainz PowerAmp** ON.
+   - This lets the app sleep automatically when idle and enables YouTube Music and TuneIn Radio scrobbling.
+3. **Allow Audio & Battery Permissions:**
+   - Allow **Music and audio** + **Notifications** and set **Background battery usage** to **Unrestricted** so Android does not pause scrobbling mid-track.
+4. **Choose your players & keep advanced filters OFF:**
+   - Toggle **Poweramp**, **YouTube Music**, and **TuneIn Radio** under **Players**.
+   - Leave **Advanced Track Filters** OFF unless you specifically want to skip tracks missing Album tags or MusicBrainz IDs (MBIDs are always sent automatically whenever present).
 
 ---
 

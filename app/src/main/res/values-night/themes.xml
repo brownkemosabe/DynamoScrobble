@@ -1,7 +1,31 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
     <style name="Base.Theme.ListenBrainzPowerAmp" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your dark theme here. -->
-        <!-- <item name="colorPrimary">@color/my_dark_primary</item> -->
+        <item name="colorPrimary">@color/lb_orange_dark</item>
+        <item name="colorOnPrimary">@color/lb_on_orange_dark</item>
+        <item name="colorPrimaryContainer">@color/lb_orange_container_dark</item>
+        <item name="colorOnPrimaryContainer">@color/lb_on_orange_container_dark</item>
+        <item name="android:windowBackground">@color/surface_bg_dark</item>
+        <item name="colorSurface">@color/surface_card_dark</item>
+        <item name="colorOnSurface">@color/text_primary_dark</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary_dark</item>
+        <item name="colorOutlineVariant">@color/stroke_subtle_dark</item>
+        <item name="android:statusBarColor">@color/surface_bg_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <color name="app_bg">@color/surface_bg_dark</color>
+    <color name="app_card">@color/surface_card_dark</color>
+    <color name="app_card_alt">@color/surface_card_alt_dark</color>
+    <color name="app_stroke">@color/stroke_subtle_dark</color>
+    <color name="app_text_primary">@color/text_primary_dark</color>
+    <color name="app_text_secondary">@color/text_secondary_dark</color>
+    <color name="app_accent">@color/lb_orange_dark</color>
+    <color name="app_accent_container">@color/lb_orange_container_dark</color>
+    <color name="app_on_accent_container">@color/lb_on_orange_container_dark</color>
+    <color name="app_ok_bg">@color/status_ok_bg_dark</color>
+    <color name="app_ok_fg">@color/status_ok_fg_dark</color>
+    <color name="app_warn_bg">@color/status_warn_bg_dark</color>
+    <color name="app_warn_fg">@color/status_warn_fg_dark</color>
+    <color name="app_idle_bg">@color/status_idle_bg_dark</color>
+    <color name="app_idle_fg">@color/status_idle_fg_dark</color>
 </resources>
