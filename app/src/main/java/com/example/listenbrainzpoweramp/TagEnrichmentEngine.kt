@@ -151,6 +151,20 @@ class TagEnrichmentEngine(
         return null
     }
 
+    fun findNearbyEnaoGenres(tag: String, limit: Int = 4): List<String> {
+        val origin = findEnaoCoord(listOf(tag)) ?: return emptyList()
+        val lowTag = tag.trim().lowercase(Locale.US)
+        return enaoMap.entries
+            .filter { (k, _) -> k != lowTag }
+            .sortedBy { (_, c) ->
+                val dx = c.x - origin.x
+                val dy = c.y - origin.y
+                dx * dx + dy * dy
+            }
+            .take(limit)
+            .map { (k, _) -> k.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() } }
+    }
+
     companion object {
         private val BLOCKLIST = setOf(
             "seen live", "favorites", "favourite", "favourites", "albums i own", "my music",

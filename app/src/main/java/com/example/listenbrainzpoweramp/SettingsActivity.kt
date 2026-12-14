@@ -110,6 +110,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var discoverCardsContainer: LinearLayout
     private var cachedDiscoveryPicks: List<DiscoveryPick> = emptyList()
     private var selectedDiscoverFilter: String = "All"
+    private var autoEnrichedTrendsOnce: Boolean = false
 
     // Sheets state
     private var activeLogSheetTextView: TextView? = null
@@ -359,15 +360,23 @@ class SettingsActivity : AppCompatActivity() {
                     val lfmRes = syncManager.syncLastFmRecent(lastFmClient, lfmKey, lfmUser, maxPages = 3)
                     totalIns += lfmRes.inserted
                 }
-                val topArtists = db.queryHistorySince(0L, limit = 3_000)
+                val now = System.currentTimeMillis() / 1000L
+                val thirtyDaysAgo = now - (30L * 86_400L)
+                val recentTop = db.queryHistorySince(thirtyDaysAgo, limit = 3_000)
                     .groupBy { it.normArtist }
                     .entries.sortedByDescending { it.value.size }
-                    .take(25)
+                    .take(20)
                     .map { it.value.first().artist }
+                val allTimeTop = db.queryHistorySince(0L, limit = 3_000)
+                    .groupBy { it.normArtist }
+                    .entries.sortedByDescending { it.value.size }
+                    .take(15)
+                    .map { it.value.first().artist }
+                val topArtists = (recentTop + allTimeTop).distinct().take(30)
                 tagEngine.enrichTopArtists(
                     lastFmApiKey = lfmKey,
                     artists = topArtists,
-                    maxToFetch = 25,
+                    maxToFetch = 30,
                     discogsToken = SecurePrefs.getSecret(this@SettingsActivity, "discogs_token"),
                 )
                 totalIns to db.historyCount()
@@ -475,7 +484,7 @@ class SettingsActivity : AppCompatActivity() {
                 })
             }
 
-            // 3. Top Genres Chip Cloud
+            // 3. Top Genres Chip Cloud (tapping opens Subgenre Lineage Deep-Dive!)
             trendsGenresChips.removeAllViews()
             report.genres.take(8).forEach { g ->
                 val chip = com.google.android.material.chip.Chip(this@SettingsActivity).apply {
@@ -483,10 +492,24 @@ class SettingsActivity : AppCompatActivity() {
                     isCheckable = false
                     textSize = 12f
                     setOnClickListener {
-                        exploreTagInDiscover(g.name, g.name)
+                        showSubgenreDeepDiveSheet(g.name)
                     }
                 }
                 trendsGenresChips.addView(chip)
+            }
+
+            // Auto-classify untagged active-range artists once per session
+            if (!autoEnrichedTrendsOnce && report.topArtists.isNotEmpty()) {
+                autoEnrichedTrendsOnce = true
+                lifecycleScope.launch {
+                    val didEnrich = withContext(Dispatchers.IO) {
+                        val lfmKey = SecurePrefs.getSecret(this@SettingsActivity, "lfm_api_key")
+                        val dgToken = SecurePrefs.getSecret(this@SettingsActivity, "discogs_token")
+                        val topNames = report.topArtists.take(15).map { it.name }
+                        tagEngine.enrichTopArtists(lfmKey, topNames, maxToFetch = 12, discogsToken = dgToken) > 0
+                    }
+                    if (didEnrich && !isFinishing && !isDestroyed) renderTrends()
+                }
             }
 
             // 4. Players Stacked Horizontal Bar + Legend
@@ -711,19 +734,101 @@ class SettingsActivity : AppCompatActivity() {
         return container
     }
 
+    private fun showSubgenreDeepDiveSheet(genreLabel: String) {
+        val nearby = tagEngine.findNearbyEnaoGenres(genreLabel, limit = 4)
+        val dialog = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(22))
+            setBackgroundColor(getColor(R.color.app_card))
+        }
+        val title = TextView(this).apply {
+            text = genreLabel
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 19f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val sub = TextView(this).apply {
+            text = "Dive deeper into $genreLabel - landmark albums, deep cuts & related styles"
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 13f
+            setPadding(0, dp(4), 0, dp(12))
+        }
+        val artistsTv = TextView(this).apply {
+            text = "Matching artists in your library: loading..."
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 13f
+            setPadding(0, 0, 0, dp(12))
+        }
+        lifecycleScope.launch {
+            val matching = withContext(Dispatchers.IO) {
+                val low = genreLabel.lowercase(Locale.US)
+                db.getAllArtistTagsMap().values
+                    .filter { entry -> entry.tags.any { it.contains(low, ignoreCase = true) } }
+                    .take(5)
+                    .joinToString(", ") { it.displayArtist }
+            }
+            if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                artistsTv.text = if (matching.isNotBlank()) "In your library: $matching" else "Explore new territory in $genreLabel"
+            }
+        }
+        root.addView(title)
+        root.addView(sub)
+        root.addView(artistsTv)
+
+        val exploreBtn = MaterialButton(this).apply {
+            text = "Explore Landmark Albums & Tracks"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                bottomMargin = dp(10)
+            }
+            setOnClickListener {
+                dialog.dismiss()
+                exploreTagInDiscover(genreLabel, genreLabel)
+            }
+        }
+        root.addView(exploreBtn)
+
+        if (nearby.isNotEmpty()) {
+            val nearTitle = TextView(this).apply {
+                text = "Nearby styles on Every Noise:"
+                setTextColor(getColor(R.color.app_text_secondary))
+                textSize = 12f
+                setPadding(0, dp(4), 0, dp(6))
+            }
+            root.addView(nearTitle)
+            val chips = ChipGroup(this)
+            for (n in nearby) {
+                val c = com.google.android.material.chip.Chip(this).apply {
+                    text = n
+                    isCheckable = false
+                    textSize = 12f
+                    setOnClickListener {
+                        dialog.dismiss()
+                        exploreTagInDiscover(n, n)
+                    }
+                }
+                chips.addView(c)
+            }
+            root.addView(chips)
+        }
+        dialog.setContentView(root)
+        dialog.show()
+    }
+
     private fun exploreTagInDiscover(tag: String, label: String) {
         val lbToken = getEffectiveLbToken()
+        val dgToken = SecurePrefs.getSecret(this, "discogs_token")
         selectedDiscoverFilter = "All"
         findViewById<ChipGroup>(R.id.chip_group_discover).check(R.id.chip_disc_all)
         bottomNav.selectedItemId = R.id.nav_discover
-        if (lbToken.isBlank()) {
-            Toast.makeText(this, "Connect ListenBrainz to explore $label", Toast.LENGTH_SHORT).show()
+        if (lbToken.isBlank() && dgToken.isBlank()) {
+            Toast.makeText(this, "Connect ListenBrainz or Discogs to explore $label", Toast.LENGTH_SHORT).show()
             return
         }
-        tvDiscoverStatus.text = "Exploring $label..."
+        tvDiscoverStatus.text = "Exploring $label (albums & deep cuts)..."
         lifecycleScope.launch {
             val picks = withContext(Dispatchers.IO) {
-                discoveryEngine.generateIndependentGenrePicks(tag, lbToken)
+                discoveryEngine.generateIndependentGenrePicks(tag, lbToken, dgToken)
             }
             if (picks.isNotEmpty()) {
                 cachedDiscoveryPicks = picks
@@ -737,6 +842,7 @@ class SettingsActivity : AppCompatActivity() {
         val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
         val lbToken = getEffectiveLbToken()
         val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
+        val dgToken = SecurePrefs.getSecret(this, "discogs_token")
 
         tvDiscoverStatus.text = "Exploring what's new & pathbreaking..."
         lifecycleScope.launch {
@@ -745,6 +851,7 @@ class SettingsActivity : AppCompatActivity() {
                     lbUsername = lbUser,
                     lbToken = lbToken,
                     lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
+                    discogsToken = dgToken,
                 )
                 p to db.getListeningList().size
             }
@@ -824,11 +931,11 @@ class SettingsActivity : AppCompatActivity() {
                 btnList.text = if (isSaved) "Saved ✓" else "+ Save"
                 btnList.setOnClickListener {
                     lifecycleScope.launch {
-                        val nowSaved = withContext(Dispatchers.IO) {
+                        val (nowSaved, totalSaved) = withContext(Dispatchers.IO) {
                             val existing = db.getListeningList().firstOrNull {
                                 TrackNormalizer.buildKey(it.artist, it.title) == key
                             }
-                            if (existing != null) {
+                            val savedFlag = if (existing != null) {
                                 db.removeFromListeningList(existing.id)
                                 false
                             } else {
@@ -842,6 +949,7 @@ class SettingsActivity : AppCompatActivity() {
                                 )
                                 db.isInListeningList(pick.artist, pick.title)
                             }
+                            savedFlag to db.getListeningList().size
                         }
                         isSaved = nowSaved
                         DynamoQaGate.verifyButtonAction(
@@ -850,6 +958,7 @@ class SettingsActivity : AppCompatActivity() {
                             "${pick.artist} - ${pick.title}",
                         )
                         btnList.text = if (nowSaved) "Saved ✓" else "+ Save"
+                        tvDiscoverStatus.text = "${cachedDiscoveryPicks.size} new picks • $totalSaved saved"
                         Toast.makeText(
                             this@SettingsActivity,
                             if (nowSaved) "Saved to Listening List" else "Removed from Listening List",

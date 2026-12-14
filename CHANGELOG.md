@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.4.0] - 2026-12-14
+### Added (Aficionado Deep-Dive & Discogs Landmark Albums)
+- **Subgenre Deep-Dive Sheet:** Tapping any **Top Genres & Styles** chip in **Trends** opens an interactive lineage sheet showing matching artists in your library, nearby Every Noise styles (`TagEnrichmentEngine.findNearbyEnaoGenres`), and 1-tap deep exploration.
+- **Discogs Landmark Album Recommendations:** Added `DiscogsClient.searchLandmarkReleasesByStyle` (`/database/search?type=master&sort=have`) to surface canonical, landmark albums with release year and label rationale in **Discover**.
+- **Auto-Classification of Active Artists:** Trends now prioritizes active 30-day artists first and auto-enriches untagged top artists once per session so `Your Music Mix` fills in with real Discogs/MusicBrainz styles instead of `Unclassified`.
+- **Live Saved Count Sync:** `+ Save` / `Saved ✓` now updates `tv_discover_status` immediately.
+
 ## [3.3.0] - 2026-12-14
 ### Added & Improved (Visual GUI, Streamer Chooser & Recommendations)
 - **Visual Trends Dashboard:** Replaced plain-text summaries with a 2×2 KPI stat grid (`Plays`, `Listening Time`, `Unique Artists`, `Peak Hour`), a 24-hour Listening Clock bar chart (`TrendsCalculator.hourlyCounts`), color-coded **Your Music Mix** proportion bars, tappable **Top Genres & Styles** chip cloud, multi-color **Players** stacked bar + legend, ranked **Top Artists** bars, and 1-tap Play **Top Tracks**.

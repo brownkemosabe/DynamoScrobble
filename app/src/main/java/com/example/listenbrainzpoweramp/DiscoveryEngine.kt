@@ -32,6 +32,7 @@ class DiscoveryEngine(
     private val context: Context,
     private val db: DynamoDbHelper,
     private val lastFmClient: LastFmClient = LastFmClient(),
+    private val discogsClient: DiscogsClient = DiscogsClient(),
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -97,18 +98,41 @@ class DiscoveryEngine(
         return picks
     }
 
-    suspend fun generateIndependentGenrePicks(tag: String, lbToken: String): List<DiscoveryPick> {
+    suspend fun generateIndependentGenrePicks(
+        tag: String,
+        lbToken: String,
+        discogsToken: String = "",
+    ): List<DiscoveryPick> {
         val cleanTag = tag.trim().lowercase(java.util.Locale.US)
-        if (cleanTag.isBlank() || lbToken.isBlank()) return emptyList()
-        val picks = fetchLbRadioPrompt(
-            prompt = "tag:($cleanTag)",
-            reason = "Explore $tag (independent)",
-            lane = "Pathbreaking",
-            mode = "hard",
-            token = lbToken,
-            excludeKeys = emptySet(),
-            limit = 8,
-        )
+        if (cleanTag.isBlank()) return emptyList()
+        val picks = mutableListOf<DiscoveryPick>()
+        if (discogsToken.isNotBlank()) {
+            discogsClient.searchLandmarkReleasesByStyle(discogsToken, tag, limit = 4).forEach { rel ->
+                val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
+                picks.add(
+                    DiscoveryPick(
+                        artist = rel.artist,
+                        title = rel.album,
+                        album = rel.album,
+                        lane = "Pathbreaking",
+                        reason = if (meta.isNotBlank()) "Landmark $tag album ($meta)" else "Landmark $tag album",
+                    )
+                )
+            }
+        }
+        if (lbToken.isNotBlank()) {
+            picks.addAll(
+                fetchLbRadioPrompt(
+                    prompt = "tag:($cleanTag)",
+                    reason = "Explore $tag (independent)",
+                    lane = "Pathbreaking",
+                    mode = "hard",
+                    token = lbToken,
+                    excludeKeys = emptySet(),
+                    limit = 6,
+                )
+            )
+        }
         val (verified, _) = DynamoQaGate.verifyRecommendations(picks, emptySet())
         return verified
     }
@@ -117,6 +141,7 @@ class DiscoveryEngine(
         lbUsername: String,
         lbToken: String,
         lastFmApiKey: String,
+        discogsToken: String = "",
     ): List<DiscoveryPick> {
         val picks = mutableListOf<DiscoveryPick>()
         val seenKeys = mutableSetOf<String>()
@@ -139,9 +164,23 @@ class DiscoveryEngine(
             }
         }
 
-        // 1. PATHBREAKING: Every Noise frontier leap (adjacent-but-unexplored genre at ENAO distance 0.18..0.45, LB Radio mode=hard)
+        // 1. PATHBREAKING: Every Noise frontier leap + Discogs Landmark Album for that frontier
+        val frontierTag = pickEnaoFrontierGenre(trends30d.genres.map { it.name.lowercase(java.util.Locale.US) })
+        if (discogsToken.isNotBlank()) {
+            discogsClient.searchLandmarkReleasesByStyle(discogsToken, frontierTag, limit = 2).forEach { rel ->
+                val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
+                addIfNew(
+                    DiscoveryPick(
+                        artist = rel.artist,
+                        title = rel.album,
+                        album = rel.album,
+                        lane = "Pathbreaking",
+                        reason = "Essential $frontierTag album" + if (meta.isNotBlank()) " ($meta)" else "",
+                    )
+                )
+            }
+        }
         if (lbToken.isNotBlank()) {
-            val frontierTag = pickEnaoFrontierGenre(trends30d.genres.map { it.name.lowercase(java.util.Locale.US) })
             fetchLbRadioPrompt(
                 prompt = "tag:($frontierTag)",
                 reason = if (topGenreHint != null) {
