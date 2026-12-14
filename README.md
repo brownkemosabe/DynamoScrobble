@@ -1,19 +1,58 @@
-# listenbrainz-poweramp (v2.1.0)
+# ListenBrainz Scrobbler for Poweramp (+ YouTube Music & TuneIn Radio)
 
-Android scrobbler for **ListenBrainz** built as a clean, pure-Kotlin rewrite and fork of `StratusFearMe21/listenbrainz-poweramp`, updated for Android 14-17 (API 35+).
+A lightweight, pure-Kotlin Android scrobbler for **ListenBrainz** (rewritten from `StratusFearMe21/listenbrainz-poweramp` for Android 11–17 / API 30–35+).
 
-## What It Supports
-- **Poweramp** (`com.maxmpz.audioplayer`): Reads local audio file tags directly (ID3v2.2/2.3/2.4, MP4/M4A, FLAC, Ogg/Opus) including MusicBrainz IDs (`recording_mbid`, `release_mbid`, `artist_mbids`), with SAF fallback and broadcast-bundle fallback.
-- **YouTube Music** (`com.google.android.apps.youtube.music`, `app.morphe.android.apps.youtube.music`, `app.revanced.android.apps.youtube.music`): Scrobbles via `MediaSession` while ignoring regular YouTube and video players.
-- **TuneIn Radio** (`radiotime.player`, `tunein.player`): Parses live-stream `"Artist - Title"` metadata, skips station/buffering bumpers, and scrobbles identified songs after 30s of continuous play.
-- **Auto-Sleep / Auto-Wake:** When Notification Access is enabled, `PowerampNotificationListener` wakes `ForegroundService` only when an enabled player starts playing and shuts the service down completely 15s after playback pauses or stops.
-- **Reliable Scrobbling:** Accurate pause/resume playback accumulation, `AlarmManager` + short `WakeLock` Doze resilience, `validate-token` diagnostics, and an atomic offline queue that flushes in `import` batches once back online.
+It reads rich file tags and MusicBrainz IDs directly from your local music files, ignores video/non-music apps (including regular YouTube and MX Player), and automatically goes silent/off when playback stops.
 
-## Building
-Requires JDK 17 and Android SDK (API 35). No Rust/NDK toolchain is required.
+---
+
+## Key Features
+- **Poweramp (`com.maxmpz.audioplayer`):** Reads ID3v2 (v2.2/v2.3/v2.4), MP4/M4A, FLAC, and Ogg/Opus tags directly from storage - including `recording_mbid`, `release_mbid`, and `artist_mbids` - with SAF folder fallback and broadcast fallback.
+- **YouTube Music (`com.google.android.apps.youtube.music`, `app.morphe.android.apps.youtube.music`, `app.revanced.android.apps.youtube.music`):** Scrobbles via `MediaSession` and cleans `- Topic` artist suffixes. Regular YouTube and video apps are ignored.
+- **TuneIn Radio (`radiotime.player`, `tunein.player`):** Splits `"Artist - Title"` stream metadata, filters out station bumpers and buffering states, and scrobbles identified songs after 30 seconds of continuous playback.
+- **Auto-Sleep / Auto-Wake:** When Notification Access is enabled, the service shuts down (`stopSelf`, zero persistent notification) 15 seconds after all supported players pause or stop, and wakes automatically as soon as playback starts again.
+- **Offline Queue & Diagnostics:** Queues listens atomically on disk when offline and flushes them in `import` batches once connected. Includes a live status card, token verification, and recent event log inside Settings.
+
+---
+
+## Quick Install (APK)
+1. Download the universal (`no-dpi`) APK from either:
+   - [`releases/ListenBrainzPowerAmp-v2.1.0-nodpi-universal.apk`](releases/ListenBrainzPowerAmp-v2.1.0-nodpi-universal.apk), or
+   - the **Releases** page (`v2.1.0`).
+2. Open the `.apk` on your Android phone (Android 11 or newer) and allow **Install unknown apps** if prompted.
+
+---
+
+## 60-Second Setup
+1. **Enter your ListenBrainz token:**
+   - Copy your User Token from [listenbrainz.org/settings](https://listenbrainz.org/settings/).
+   - Open **ListenBrainz PowerAmp**, tap **ListenBrainz Token**, paste it, and tap **Verify Token & Flush Offline Queue**. The Live Status card should show `Connected as <your-username>`.
+2. **Grant storage & notification permissions:**
+   - Allow **Music and audio** access (so Poweramp can read embedded MBIDs directly from files) and **Notifications**.
+3. **Enable Auto-Sleep & Player Listeners:**
+   - Tap **Auto-sleep & Player Listeners (Notification Access)** and toggle **ListenBrainz PowerAmp** ON.
+   - This lets the app auto-sleep when idle and enables YouTube Music and TuneIn Radio scrobbling.
+4. **Disable Battery Optimization:**
+   - Tap **Battery optimization** and set it to **Unrestricted** so Android does not kill active scrobble timers when the screen is off.
+5. **Choose your players & keep skip filters OFF:**
+   - Toggle **Poweramp**, **YouTube Music**, and **TuneIn Radio** under **Enabled Players**.
+   - Leave **Strict Poweramp Skip Filters** OFF unless you specifically want to skip scrobbling local tracks that do not have MusicBrainz IDs (MBIDs are always sent automatically whenever present).
+
+---
+
+## When Tracks Are Scrobbled
+- **Standard tracks (> 40s):** Scrobbled after **half the track duration** or **4 minutes**, whichever comes first.
+- **Short tracks (10s–40s):** Scrobbled 1 second before the end.
+- **Live radio streams (TuneIn):** Scrobbled after **30 seconds** of continuous playback on an identified song.
+- **Now Playing:** Sent as soon as playback begins.
+
+---
+
+## Building from Source
+Requires **JDK 17** and **Android SDK (API 35)**. No Rust or NDK toolchain is needed.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-Install the resulting APK from `app/build/outputs/apk/debug/app-debug.apk`.
+The built APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
