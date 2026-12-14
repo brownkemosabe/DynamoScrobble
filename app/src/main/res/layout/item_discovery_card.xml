@@ -44,7 +44,7 @@
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
-                android:maxLines="1"
+                android:maxLines="2"
                 android:text="Weekly Exploration"
                 android:textColor="@color/app_text_secondary"
                 android:textSize="12sp" />
@@ -73,6 +73,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
@@ -95,9 +96,9 @@
                 android:layout_marginStart="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="YT Music"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="Apps"
                 android:textSize="12sp" />
 
             <com.google.android.material.button.MaterialButton

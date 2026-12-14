@@ -29,6 +29,7 @@ data class TrendsReport(
     val topArtists: List<CountShare>,
     val topTracks: List<TopTrackSummary>,
     val peakHour: Int?,
+    val hourlyCounts: List<Int> = List(24) { 0 },
 )
 
 object TrendsCalculator {
@@ -73,15 +74,15 @@ object TrendsCalculator {
                 trackSample[tKey] = r
             }
 
-            val src = r.source.ifBlank { "ListenBrainz" }
+            val src = normalizePlayerLabel(r.source)
             playerCounts[src] = (playerCounts[src] ?: 0) + 1
 
             val cached = artistTags[r.normArtist]
             val combinedTags = ((cached?.tags ?: emptyList()) + r.genres).distinct()
-            val memoKey = "${r.normArtist}|$src|${r.genres.size}"
+            val memoKey = "${r.normArtist}|$src|${r.genres.joinToString(",")}"
             val enao = artistEnaoMemo.getOrPut(r.normArtist) {
                 if (cached?.enaoX != null && cached.enaoY != null) {
-                    EnaoCoord(cached.enaoX, cached.enaoY, cached.enaoCluster)
+                    EnaoCoord(cached.enaoX, cached.enaoY, cached.enaoCluster.removeSuffix("|dg"))
                 } else {
                     enaoLookup(combinedTags)
                 }
@@ -134,6 +135,21 @@ object TrendsCalculator {
             topArtists = topArtists,
             topTracks = topTracks,
             peakHour = peakHour,
+            hourlyCounts = hourCounts.toList(),
         )
+    }
+
+    private fun normalizePlayerLabel(raw: String): String {
+        val low = raw.trim().lowercase(Locale.US)
+        return when {
+            low.isBlank() -> "ListenBrainz"
+            "poweramp" in low -> "Poweramp"
+            "youtube" in low || "yt music" in low -> "YouTube Music"
+            "spotify" in low -> "Spotify"
+            "tunein" in low -> "TuneIn Radio"
+            "apple" in low -> "Apple Music"
+            "netflix" in low -> "Other Media"
+            else -> raw.trim()
+        }
     }
 }

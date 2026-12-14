@@ -16,10 +16,11 @@
         android:maxSdkVersion="32" />
 
     <queries>
+        <package android:name="com.poweramp.v3.proxima" />
         <package android:name="com.maxmpz.audioplayer" />
         <package android:name="com.google.android.apps.youtube.music" />
         <package android:name="app.morphe.android.apps.youtube.music" />
-        <package android:name="app.revanced.android.apps.youtube.music" />
+        <package android:name="com.revanced.android.apps.youtube.music" />
         <package android:name="radiotime.player" />
         <package android:name="tunein.player" />
         <package android:name="com.spotify.music" />
@@ -28,6 +29,17 @@
         <package android:name="com.apple.android.music.classical" />
         <intent>
             <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEARCH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="spotify" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 

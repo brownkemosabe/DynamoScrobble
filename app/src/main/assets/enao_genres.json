@@ -51,6 +51,14 @@
     "indie pop": {"x": 0.58, "y": 0.62, "cluster": "Pop & Hip-Hop"},
     "hip-hop": {"x": 0.74, "y": 0.72, "cluster": "Pop & Hip-Hop"},
     "hip hop": {"x": 0.74, "y": 0.72, "cluster": "Pop & Hip-Hop"},
-    "rap": {"x": 0.76, "y": 0.76, "cluster": "Pop & Hip-Hop"}
+    "rap": {"x": 0.76, "y": 0.76, "cluster": "Pop & Hip-Hop"},
+    "heavy metal": {"x": 0.56, "y": 0.90, "cluster": "Rock & Alt"},
+    "folk metal": {"x": 0.50, "y": 0.84, "cluster": "Rock & Alt"},
+    "hard bop": {"x": 0.19, "y": 0.44, "cluster": "Jazz & Soul"},
+    "soundtrack": {"x": 0.28, "y": 0.30, "cluster": "Classical"},
+    "reggae": {"x": 0.40, "y": 0.58, "cluster": "Jazz & Soul"},
+    "latin": {"x": 0.54, "y": 0.68, "cluster": "Indian & World"},
+    "world": {"x": 0.24, "y": 0.38, "cluster": "Indian & World"},
+    "rock and roll": {"x": 0.38, "y": 0.66, "cluster": "Rock & Alt"}
   }
 }

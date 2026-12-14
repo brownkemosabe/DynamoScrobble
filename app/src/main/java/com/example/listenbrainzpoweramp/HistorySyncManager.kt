@@ -54,6 +54,7 @@ class HistorySyncManager(
         }
         val minTsStop = if (fullBackfill) 0L else prefs.getLong("lb_last_synced_ts", 0L)
         var newestSeenTs = minTsStop
+        var completedWindow = false
 
         for (page in 1..maxPages) {
             onProgress("Syncing ListenBrainz page $page ($fetchedTotal fetched)...")
@@ -141,12 +142,15 @@ class HistorySyncManager(
             if (rows.isNotEmpty()) {
                 insertedTotal += db.insertHistoryBatch(rows, dedupWindowSec = 120L)
             }
-            if (reachedKnown || arr.length() < 1000 || lowestTsInPage == Long.MAX_VALUE) break
+            if (reachedKnown || arr.length() < 1000 || lowestTsInPage == Long.MAX_VALUE) {
+                completedWindow = true
+                break
+            }
             maxTsCursor = lowestTsInPage
             delay(1_100L) // Respect ListenBrainz 1 req/sec rate limit
         }
 
-        if (newestSeenTs > minTsStop) {
+        if (newestSeenTs > minTsStop && (completedWindow || fullBackfill || minTsStop == 0L)) {
             prefs.edit().putLong("lb_last_synced_ts", newestSeenTs).apply()
         }
         return HistorySyncResult(fetchedTotal, insertedTotal, "Synced $insertedTotal new listen(s)")

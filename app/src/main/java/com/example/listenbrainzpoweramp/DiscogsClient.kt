@@ -12,6 +12,12 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
+data class DiscogsLookupResult(
+    val tags: List<String>,
+    val ok: Boolean,
+    val rateLimited: Boolean = false,
+)
+
 class DiscogsClient(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -41,11 +47,20 @@ class DiscogsClient(
         }.getOrElse { false to (it.message ?: "Network error") }
     }
 
-    suspend fun lookupGenresAndStyles(rawToken: String, artist: String, titleOrAlbum: String = ""): List<String> {
+    suspend fun lookupGenresAndStyles(rawToken: String, artist: String, titleOrAlbum: String = ""): List<String> =
+        lookupGenresAndStylesWithStatus(rawToken, artist, titleOrAlbum).tags
+
+    suspend fun lookupGenresAndStylesWithStatus(rawToken: String, artist: String, titleOrAlbum: String = ""): DiscogsLookupResult {
         val token = rawToken.trim()
-        if (token.isEmpty() || artist.isBlank()) return emptyList()
-        val q = listOf(artist, titleOrAlbum).filter { it.isNotBlank() }.joinToString(" ")
-        val url = "https://api.discogs.com/database/search?q=${URLEncoder.encode(q, "UTF-8")}&type=release&per_page=3"
+        if (token.isEmpty() || artist.isBlank()) return DiscogsLookupResult(emptyList(), ok = true)
+        val url = buildString {
+            append("https://api.discogs.com/database/search?artist=")
+            append(URLEncoder.encode(artist, "UTF-8"))
+            if (titleOrAlbum.isNotBlank()) {
+                append("&release_title=").append(URLEncoder.encode(titleOrAlbum, "UTF-8"))
+            }
+            append("&type=release&per_page=3")
+        }
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Discogs token=$token")
@@ -54,9 +69,14 @@ class DiscogsClient(
             .build()
         return runCatching {
             executeCancellable(req) { resp ->
-                if (!resp.isSuccessful) return@executeCancellable emptyList()
+                if (resp.code == 429) {
+                    return@executeCancellable DiscogsLookupResult(emptyList(), ok = false, rateLimited = true)
+                }
+                if (!resp.isSuccessful) {
+                    return@executeCancellable DiscogsLookupResult(emptyList(), ok = false)
+                }
                 val results = JSONObject(resp.body?.string().orEmpty()).optJSONArray("results")
-                    ?: return@executeCancellable emptyList()
+                    ?: return@executeCancellable DiscogsLookupResult(emptyList(), ok = true)
                 val tags = LinkedHashSet<String>()
                 for (i in 0 until results.length()) {
                     val item = results.optJSONObject(i) ?: continue
@@ -73,9 +93,9 @@ class DiscogsClient(
                         }
                     }
                 }
-                tags.toList()
+                DiscogsLookupResult(tags.toList(), ok = true)
             }
-        }.getOrDefault(emptyList())
+        }.getOrElse { DiscogsLookupResult(emptyList(), ok = false) }
     }
 
     private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =

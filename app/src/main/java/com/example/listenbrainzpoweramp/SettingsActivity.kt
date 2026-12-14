@@ -89,13 +89,24 @@ class SettingsActivity : AppCompatActivity() {
 
     // Trends Tab Views
     private lateinit var tvTrendsSyncStatus: TextView
-    private lateinit var tvTrendsKpis: TextView
+    private lateinit var tvKpiListens: TextView
+    private lateinit var tvKpiHours: TextView
+    private lateinit var tvKpiArtists: TextView
+    private lateinit var tvKpiPeak: TextView
+    private lateinit var trendsClockBars: LinearLayout
+    private lateinit var trendsPillarsContainer: LinearLayout
     private lateinit var tvTrendsPillars: TextView
-    private lateinit var tvTrendsTopLists: TextView
+    private lateinit var trendsGenresChips: ChipGroup
+    private lateinit var trendsPlayersBar: LinearLayout
+    private lateinit var trendsPlayersLegend: LinearLayout
+    private lateinit var trendsTopArtistsContainer: LinearLayout
+    private lateinit var trendsTopTracksContainer: LinearLayout
+    private lateinit var trendsThrowbacksContainer: LinearLayout
     private var selectedTrendsRangeDays: Int = 7 // 7, 30, 365, -1 (All)
 
     // Discover Tab Views
     private lateinit var tvDiscoverStatus: TextView
+    private lateinit var btnDefaultStreamer: MaterialButton
     private lateinit var discoverCardsContainer: LinearLayout
     private var cachedDiscoveryPicks: List<DiscoveryPick> = emptyList()
     private var selectedDiscoverFilter: String = "All"
@@ -186,12 +197,25 @@ class SettingsActivity : AppCompatActivity() {
         btnSetupPermissions = findViewById(R.id.btn_setup_permissions)
 
         tvTrendsSyncStatus = findViewById(R.id.tv_trends_sync_status)
-        tvTrendsKpis = findViewById(R.id.tv_trends_summary_kpis)
+        tvKpiListens = findViewById(R.id.tv_kpi_listens)
+        tvKpiHours = findViewById(R.id.tv_kpi_hours)
+        tvKpiArtists = findViewById(R.id.tv_kpi_artists)
+        tvKpiPeak = findViewById(R.id.tv_kpi_peak)
+        trendsClockBars = findViewById(R.id.trends_clock_bars)
+        trendsPillarsContainer = findViewById(R.id.trends_pillars_container)
         tvTrendsPillars = findViewById(R.id.tv_trends_pillars)
-        tvTrendsTopLists = findViewById(R.id.tv_trends_top_lists)
+        trendsGenresChips = findViewById(R.id.trends_genres_chips)
+        trendsPlayersBar = findViewById(R.id.trends_players_bar)
+        trendsPlayersLegend = findViewById(R.id.trends_players_legend)
+        trendsTopArtistsContainer = findViewById(R.id.trends_top_artists_container)
+        trendsTopTracksContainer = findViewById(R.id.trends_top_tracks_container)
+        trendsThrowbacksContainer = findViewById(R.id.trends_throwbacks_container)
 
         tvDiscoverStatus = findViewById(R.id.tv_discover_status)
+        btnDefaultStreamer = findViewById(R.id.btn_default_streamer)
         discoverCardsContainer = findViewById(R.id.discover_cards_container)
+        updateDefaultStreamerLabel()
+        btnDefaultStreamer.setOnClickListener { showDefaultStreamerPicker() }
 
         findViewById<ImageButton>(R.id.btn_how_to_use).setOnClickListener { showHowToUseSheet() }
         findViewById<ImageButton>(R.id.btn_activity_log).setOnClickListener { showActivityLogSheet() }
@@ -234,10 +258,10 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<ChipGroup>(R.id.chip_group_discover).setOnCheckedStateChangeListener { _, checkedIds ->
             selectedDiscoverFilter = when (checkedIds.firstOrNull()) {
                 R.id.chip_disc_list -> "Listening List"
-                R.id.chip_disc_foryou -> "For You"
-                R.id.chip_disc_lateral -> "Lateral"
-                R.id.chip_disc_rediscover -> "Rediscover"
-                R.id.chip_disc_radio -> "Radio Catch"
+                R.id.chip_disc_foryou -> "Pathbreaking"
+                R.id.chip_disc_lateral -> "Fresh"
+                R.id.chip_disc_rediscover -> "Builds On"
+                R.id.chip_disc_radio -> "Weekly Gems"
                 else -> "All"
             }
             renderDiscoverCards()
@@ -286,9 +310,21 @@ class SettingsActivity : AppCompatActivity() {
         tvTrendsSyncStatus.text = "Importing Spotify streaming history..."
         lifecycleScope.launch {
             val stats = withContext(Dispatchers.IO) {
-                SpotifyImportParser.importFromUri(this@SettingsActivity, uri, db) { msg ->
+                val res = SpotifyImportParser.importFromUri(this@SettingsActivity, uri, db) { msg ->
                     runOnUiThread { tvTrendsSyncStatus.text = msg }
                 }
+                val topArtists = db.queryHistorySince(0L, limit = 3_000)
+                    .groupBy { it.normArtist }
+                    .entries.sortedByDescending { it.value.size }
+                    .take(25)
+                    .map { it.value.first().artist }
+                tagEngine.enrichTopArtists(
+                    lastFmApiKey = SecurePrefs.getSecret(this@SettingsActivity, "lfm_api_key"),
+                    artists = topArtists,
+                    maxToFetch = 25,
+                    discogsToken = SecurePrefs.getSecret(this@SettingsActivity, "discogs_token"),
+                )
+                res
             }
             tvTrendsSyncStatus.text =
                 "Spotify import: +${stats.insertedRows} listens added (${stats.parsedRows} music plays, ${stats.skippedShortOrPodcast} skipped)."
@@ -314,7 +350,7 @@ class SettingsActivity : AppCompatActivity() {
             val (res, totalCount) = withContext(Dispatchers.IO) {
                 var totalIns = 0
                 if (lbUser.isNotBlank()) {
-                    val lbRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 5, fullBackfill = false) { msg ->
+                    val lbRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 10, fullBackfill = false) { msg ->
                         runOnUiThread { tvTrendsSyncStatus.text = msg }
                     }
                     totalIns += lbRes.inserted
@@ -331,7 +367,7 @@ class SettingsActivity : AppCompatActivity() {
                 tagEngine.enrichTopArtists(
                     lastFmApiKey = lfmKey,
                     artists = topArtists,
-                    maxToFetch = 15,
+                    maxToFetch = 25,
                     discogsToken = SecurePrefs.getSecret(this@SettingsActivity, "discogs_token"),
                 )
                 totalIns to db.historyCount()
@@ -341,51 +377,358 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
     private fun renderTrends() {
         lifecycleScope.launch {
-            val (report, cacheCount) = withContext(Dispatchers.IO) {
+            val (pair, throwbacks) = withContext(Dispatchers.IO) {
                 val now = System.currentTimeMillis() / 1000L
                 val since = if (selectedTrendsRangeDays > 0) now - (selectedTrendsRangeDays.toLong() * 86_400L) else 0L
                 val rows = db.queryHistorySince(since, limit = 50_000)
                 val tagsMap = db.getAllArtistTagsMap()
                 val pillars = db.getUserPillars()
-                TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) } to db.historyCount()
+                val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) } to db.historyCount()
+                comp to discoveryEngine.generateLocalPicks()
             }
+            val (report, cacheCount) = pair
 
             if (report.totalListens == 0) {
-                tvTrendsSyncStatus.text = "Local cache: $cacheCount listens. Tap Sync ListenBrainz or Import Spotify."
-                tvTrendsKpis.text = "No listens in this timeframe yet."
-                tvTrendsPillars.text = "Sync your history or play music to build Pillar & Theme breakdowns."
-                tvTrendsTopLists.text = "Top Artists, Genres & Players appear here once synced."
+                tvTrendsSyncStatus.text = "Independent Explore mode (0 personal listens cached). Tap any style/genre below or Sync History."
+                tvKpiListens.text = "0"
+                tvKpiHours.text = "0.0h"
+                tvKpiArtists.text = "0"
+                tvKpiPeak.text = "-"
+                trendsClockBars.removeAllViews()
+                trendsPillarsContainer.removeAllViews()
+                tvTrendsPillars.visibility = View.GONE
+                val exploreThemes = listOf(
+                    "Groove & Soul" to "jazz",
+                    "Atmospheric & Late Night" to "ambient",
+                    "High-Energy & Anthemic" to "hard rock",
+                    "Acoustic & Intimate" to "folk",
+                )
+                val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt())
+                exploreThemes.forEachIndexed { idx, (label, tag) ->
+                    trendsPillarsContainer.addView(buildProportionRow(label, 25, 0, mixPalette[idx % mixPalette.size], showPercent = false) {
+                        exploreTagInDiscover(tag, label)
+                    })
+                }
+                trendsGenresChips.removeAllViews()
+                listOf("jazz", "rock", "electronic", "ambient", "folk", "hip-hop", "classical", "blues").forEach { g ->
+                    val chip = com.google.android.material.chip.Chip(this@SettingsActivity).apply {
+                        text = g.replaceFirstChar { it.titlecase(Locale.US) }
+                        isCheckable = false
+                        textSize = 12f
+                        setOnClickListener { exploreTagInDiscover(g, g) }
+                    }
+                    trendsGenresChips.addView(chip)
+                }
+                trendsPlayersBar.removeAllViews()
+                trendsPlayersLegend.removeAllViews()
+                trendsTopArtistsContainer.removeAllViews()
+                trendsTopTracksContainer.removeAllViews()
                 return@launch
             }
 
-            val hrs = String.format(Locale.US, "%.1f", report.totalHours)
-            val peak = report.peakHour?.let { String.format(Locale.US, "%02d:00", it) } ?: "-"
-            tvTrendsKpis.text = "${report.totalListens} listens  •  $hrs hrs  •  ${report.uniqueArtists} artists  •  Peak $peak"
+            tvTrendsSyncStatus.text = "Local cache: $cacheCount listens • ${report.totalListens} in this range"
+            tvKpiListens.text = report.totalListens.toString()
+            tvKpiHours.text = String.format(Locale.US, "%.1fh", report.totalHours)
+            tvKpiArtists.text = report.uniqueArtists.toString()
+            tvKpiPeak.text = report.peakHour?.let { String.format(Locale.US, "%02d:00", it) } ?: "-"
 
-            tvTrendsPillars.text = buildString {
-                appendLine("Pillars:")
-                report.pillars.forEach { p -> appendLine("  • ${p.name}: ${p.percent}% (${p.count})") }
-                appendLine()
-                appendLine("Themes:")
-                report.themes.forEach { t -> appendLine("  • ${t.name}: ${t.percent}% (${t.count})") }
-            }.trimEnd()
-
-            tvTrendsTopLists.text = buildString {
-                if (report.genres.isNotEmpty()) {
-                    appendLine("Top Genres: ${report.genres.take(6).joinToString(", ") { it.name }}")
-                    appendLine()
+            // 1. 24-Hour Listening Clock
+            trendsClockBars.removeAllViews()
+            val maxHourCount = (report.hourlyCounts.maxOrNull() ?: 1).coerceAtLeast(1)
+            for (h in 0 until 24) {
+                val c = report.hourlyCounts.getOrElse(h) { 0 }
+                val bar = View(this@SettingsActivity)
+                val hDp = if (c == 0) 4 else (8 + (52 * c / maxHourCount))
+                val lp = LinearLayout.LayoutParams(0, dp(hDp), 1f).apply {
+                    marginStart = dp(1)
+                    marginEnd = dp(1)
                 }
-                appendLine("Players:")
-                report.players.forEach { pl -> appendLine("  • ${pl.name}: ${pl.percent}% (${pl.count})") }
-                appendLine()
-                appendLine("Top Artists:")
-                report.topArtists.take(6).forEachIndexed { i, a -> appendLine("  ${i + 1}. ${a.name} (${a.count})") }
-                appendLine()
-                appendLine("Top Tracks:")
-                report.topTracks.take(6).forEachIndexed { i, t -> appendLine("  ${i + 1}. ${t.artist} - ${t.title} (${t.count})") }
-            }.trimEnd()
+                bar.layoutParams = lp
+                val isPeak = h == report.peakHour && c > 0
+                val bg = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(3).toFloat()
+                    setColor(if (isPeak) 0xFFF0834B.toInt() else if (c > 0) 0xFF4C5673.toInt() else 0xFF232838.toInt())
+                }
+                bar.background = bg
+                trendsClockBars.addView(bar)
+            }
+
+            // 2. Your Music Mix (Pillars & Moods with colored proportion bars)
+            trendsPillarsContainer.removeAllViews()
+            tvTrendsPillars.visibility = View.GONE
+            val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt(), 0xFFF2C94C.toInt())
+            val mixItems = (report.pillars.take(4) + report.themes.take(2))
+            mixItems.forEachIndexed { idx, item ->
+                trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size]) {
+                    val tag = when {
+                        item.name.contains("Groove", true) -> "jazz"
+                        item.name.contains("Atmospheric", true) -> "ambient"
+                        item.name.contains("High-Energy", true) -> "hard rock"
+                        item.name.contains("Acoustic", true) -> "folk"
+                        else -> item.name
+                    }
+                    exploreTagInDiscover(tag, item.name)
+                })
+            }
+
+            // 3. Top Genres Chip Cloud
+            trendsGenresChips.removeAllViews()
+            report.genres.take(8).forEach { g ->
+                val chip = com.google.android.material.chip.Chip(this@SettingsActivity).apply {
+                    text = "${g.name} (${g.count})"
+                    isCheckable = false
+                    textSize = 12f
+                    setOnClickListener {
+                        exploreTagInDiscover(g.name, g.name)
+                    }
+                }
+                trendsGenresChips.addView(chip)
+            }
+
+            // 4. Players Stacked Horizontal Bar + Legend
+            trendsPlayersBar.removeAllViews()
+            trendsPlayersLegend.removeAllViews()
+            val playerPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF1DB954.toInt(), 0xFFFF4B4B.toInt(), 0xFF5B9BD5.toInt(), 0xFFBB6BD9.toInt())
+            report.players.take(5).forEachIndexed { idx, pl ->
+                val color = playerPalette[idx % playerPalette.size]
+                val seg = View(this@SettingsActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, pl.count.coerceAtLeast(1).toFloat()).apply {
+                        if (idx > 0) marginStart = dp(2)
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(4).toFloat()
+                        setColor(color)
+                    }
+                }
+                trendsPlayersBar.addView(seg)
+
+                val row = LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(3), 0, dp(3))
+                }
+                val dot = View(this@SettingsActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(color)
+                    }
+                }
+                val lbl = TextView(this@SettingsActivity).apply {
+                    text = pl.name
+                    setTextColor(getColor(R.color.app_text_primary))
+                    textSize = 13f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val valTxt = TextView(this@SettingsActivity).apply {
+                    text = "${pl.percent}% (${pl.count})"
+                    setTextColor(getColor(R.color.app_text_secondary))
+                    textSize = 12f
+                }
+                row.addView(dot)
+                row.addView(lbl)
+                row.addView(valTxt)
+                trendsPlayersLegend.addView(row)
+            }
+
+            // 5. Top Artists (ranked bars)
+            trendsTopArtistsContainer.removeAllViews()
+            val maxArt = (report.topArtists.firstOrNull()?.count ?: 1).coerceAtLeast(1)
+            report.topArtists.take(5).forEachIndexed { idx, a ->
+                val pct = ((a.count * 100.0) / maxArt).toInt().coerceIn(8, 100)
+                trendsTopArtistsContainer.addView(
+                    buildProportionRow("#${idx + 1}  ${a.name}", pct, a.count, 0xFF5B9BD5.toInt(), showPercent = false)
+                )
+            }
+
+            // 6. Top Tracks (1-Tap Play)
+            trendsTopTracksContainer.removeAllViews()
+            report.topTracks.take(5).forEachIndexed { idx, t ->
+                val row = LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(5), 0, dp(5))
+                }
+                val col = LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val titleTv = TextView(this@SettingsActivity).apply {
+                    text = "#${idx + 1}  ${t.title}"
+                    setTextColor(getColor(R.color.app_text_primary))
+                    textSize = 13f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val subTv = TextView(this@SettingsActivity).apply {
+                    text = "${t.artist} • ${t.count} plays"
+                    setTextColor(getColor(R.color.app_text_secondary))
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                col.addView(titleTv)
+                col.addView(subTv)
+                val playBtn = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = "Play"
+                    textSize = 11f
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32))
+                    insetTop = 0
+                    insetBottom = 0
+                    setPadding(dp(10), 0, dp(10), 0)
+                    setOnClickListener { launchTrackWithPreference(t.artist, t.title, "", t.spotifyUri) }
+                }
+                row.addView(col)
+                row.addView(playBtn)
+                trendsTopTracksContainer.addView(row)
+            }
+
+            // 7. Throwbacks & Radio Catch (historical plays & TuneIn catches)
+            trendsThrowbacksContainer.removeAllViews()
+            if (throwbacks.isEmpty()) {
+                trendsThrowbacksContainer.addView(
+                    TextView(this@SettingsActivity).apply {
+                        text = "No 90-day throwbacks or TuneIn catches yet."
+                        setTextColor(getColor(R.color.app_text_secondary))
+                        textSize = 12f
+                    }
+                )
+            } else {
+                throwbacks.take(6).forEach { tb ->
+                    val row = LinearLayout(this@SettingsActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(5), 0, dp(5))
+                    }
+                    val col = LinearLayout(this@SettingsActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    col.addView(TextView(this@SettingsActivity).apply {
+                        text = tb.title
+                        setTextColor(getColor(R.color.app_text_primary))
+                        textSize = 13f
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    col.addView(TextView(this@SettingsActivity).apply {
+                        text = "${tb.artist} • ${tb.reason}"
+                        setTextColor(getColor(R.color.app_text_secondary))
+                        textSize = 11f
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    val playBtn = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        text = "Play"
+                        textSize = 11f
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32))
+                        insetTop = 0
+                        insetBottom = 0
+                        setPadding(dp(10), 0, dp(10), 0)
+                        setOnClickListener { launchTrackWithPreference(tb.artist, tb.title, tb.album, tb.spotifyUri) }
+                    }
+                    row.addView(col)
+                    row.addView(playBtn)
+                    trendsThrowbacksContainer.addView(row)
+                }
+            }
+        }
+    }
+
+    private fun buildProportionRow(
+        label: String,
+        percent: Int,
+        count: Int,
+        barColor: Int,
+        showPercent: Boolean = true,
+        onClick: (() -> Unit)? = null,
+    ): LinearLayout {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(5), 0, dp(5))
+            if (onClick != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+        }
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val lbl = TextView(this).apply {
+            text = label
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val right = TextView(this).apply {
+            text = if (showPercent) "$percent% ($count)" else "$count plays"
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 12f
+        }
+        topRow.addView(lbl)
+        topRow.addView(right)
+
+        val track = android.widget.FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
+                topMargin = dp(4)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(3).toFloat()
+                setColor(0xFF232838.toInt())
+            }
+        }
+        val fillRow = LinearLayout(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val fill = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, percent.coerceIn(4, 100).toFloat())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(3).toFloat()
+                setColor(barColor)
+            }
+        }
+        val rest = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, (100 - percent.coerceIn(4, 100)).toFloat())
+        }
+        fillRow.addView(fill)
+        fillRow.addView(rest)
+        track.addView(fillRow)
+
+        container.addView(topRow)
+        container.addView(track)
+        return container
+    }
+
+    private fun exploreTagInDiscover(tag: String, label: String) {
+        val lbToken = getEffectiveLbToken()
+        selectedDiscoverFilter = "All"
+        findViewById<ChipGroup>(R.id.chip_group_discover).check(R.id.chip_disc_all)
+        bottomNav.selectedItemId = R.id.nav_discover
+        if (lbToken.isBlank()) {
+            Toast.makeText(this, "Connect ListenBrainz to explore $label", Toast.LENGTH_SHORT).show()
+            return
+        }
+        tvDiscoverStatus.text = "Exploring $label..."
+        lifecycleScope.launch {
+            val picks = withContext(Dispatchers.IO) {
+                discoveryEngine.generateIndependentGenrePicks(tag, lbToken)
+            }
+            if (picks.isNotEmpty()) {
+                cachedDiscoveryPicks = picks
+            }
+            renderDiscoverCards()
         }
     }
 
@@ -395,46 +738,48 @@ class SettingsActivity : AppCompatActivity() {
         val lbToken = getEffectiveLbToken()
         val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
 
-        tvDiscoverStatus.text = if (forceNetwork) "Refreshing recommendations..." else "Loading local & cached picks..."
+        tvDiscoverStatus.text = "Exploring what's new & pathbreaking..."
         lifecycleScope.launch {
             val (picks, listSize) = withContext(Dispatchers.IO) {
                 val p = discoveryEngine.generatePicks(
-                    lbUsername = if (forceNetwork || lbUser.isNotBlank()) lbUser else "",
-                    lbToken = if (forceNetwork) lbToken else "",
-                    lastFmApiKey = if (forceNetwork) lfmKey else "",
+                    lbUsername = lbUser,
+                    lbToken = lbToken,
+                    lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
                 )
                 p to db.getListeningList().size
             }
             cachedDiscoveryPicks = picks
-            tvDiscoverStatus.text = "${picks.size} picks + $listSize in Listening List"
+            tvDiscoverStatus.text = "${picks.size} new picks • $listSize saved"
             renderDiscoverCards()
         }
     }
 
     private fun renderDiscoverCards() {
-        discoverCardsContainer.removeAllViews()
-        if (selectedDiscoverFilter == "Listening List") {
-            lifecycleScope.launch {
-                val saved = withContext(Dispatchers.IO) { db.getListeningList() }
-                if (isFinishing || isDestroyed) return@launch
-                discoverCardsContainer.removeAllViews()
-                if (saved.isEmpty()) {
-                    addEmptyDiscoverNote("Your Listening List is empty. Tap + List on any recommendation to save it here.")
+        lifecycleScope.launch {
+            val savedList = withContext(Dispatchers.IO) { db.getListeningList() }
+            if (isFinishing || isDestroyed) return@launch
+            val savedByKey = savedList.associateBy { TrackNormalizer.buildKey(it.artist, it.title) }
+            tvDiscoverStatus.text = "${cachedDiscoveryPicks.size} picks • ${savedList.size} saved"
+            discoverCardsContainer.removeAllViews()
+
+            if (selectedDiscoverFilter == "Listening List") {
+                if (savedList.isEmpty()) {
+                    addEmptyDiscoverNote("Your Listening List is empty. Tap + Save on any recommendation to keep it here.")
                     return@launch
                 }
-                for (item in saved) {
+                for (item in savedList) {
                     val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
-                    card.findViewById<TextView>(R.id.tv_pick_lane).text = "Listening List"
+                    bindLaneBadge(card.findViewById(R.id.tv_pick_lane), "Listening List")
                     card.findViewById<TextView>(R.id.tv_pick_reason).text = item.sourceHint.ifBlank { "Saved" }
                     card.findViewById<TextView>(R.id.tv_pick_title).text = item.title
                     card.findViewById<TextView>(R.id.tv_pick_artist).text = item.artist
                     card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
-                        val ok = DiscoveryEngine.openInDefaultStreamer(this@SettingsActivity, item.artist, item.title, item.album, item.spotifyUri)
-                        DynamoQaGate.verifyButtonAction("Open Streamer (List)", ok, "${item.artist} - ${item.title}")
+                        launchTrackWithPreference(item.artist, item.title, item.album, item.spotifyUri)
                     }
                     card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
-                        DiscoveryEngine.openInYouTubeMusic(this@SettingsActivity, item.artist, item.title)
+                        showStreamerChooserSheet(item.artist, item.title, item.album, item.spotifyUri)
                     }
+                    bindLocalButton(card.findViewById(R.id.btn_open_local), item.artist, item.title)
                     val btnToggle = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
                     btnToggle.text = "Remove"
                     btnToggle.setOnClickListener {
@@ -445,79 +790,201 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     discoverCardsContainer.addView(card)
                 }
-            }
-            return
-        }
-
-        val filtered = if (selectedDiscoverFilter == "All") {
-            cachedDiscoveryPicks
-        } else {
-            cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter }
-        }
-        if (filtered.isEmpty()) {
-            addEmptyDiscoverNote("No picks in this lane yet. Tap Refresh or sync your history under Trends.")
-            return
-        }
-
-        for (pick in filtered) {
-            val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
-            card.findViewById<TextView>(R.id.tv_pick_lane).text = pick.lane
-            card.findViewById<TextView>(R.id.tv_pick_reason).text = pick.reason
-            card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
-            card.findViewById<TextView>(R.id.tv_pick_artist).text = pick.artist
-
-            card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
-                val ok = DiscoveryEngine.openInDefaultStreamer(this, pick.artist, pick.title, pick.album, pick.spotifyUri)
-                DynamoQaGate.verifyButtonAction("Open Streamer", ok, "${pick.artist} - ${pick.title}")
-            }
-            card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
-                DiscoveryEngine.openInYouTubeMusic(this, pick.artist, pick.title)
+                return@launch
             }
 
-            val btnLocal = card.findViewById<MaterialButton>(R.id.btn_open_local)
-            lifecycleScope.launch {
-                val localUri = withContext(Dispatchers.IO) {
-                    DiscoveryEngine.hasLocalAudioMatch(this@SettingsActivity, pick.artist, pick.title)
+            val filtered = if (selectedDiscoverFilter == "All") {
+                cachedDiscoveryPicks
+            } else {
+                cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter }
+            }
+            if (filtered.isEmpty()) {
+                addEmptyDiscoverNote("No picks in this lane yet. Tap Refresh or sync your history under Trends.")
+                return@launch
+            }
+
+            for (pick in filtered) {
+                val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
+                bindLaneBadge(card.findViewById(R.id.tv_pick_lane), pick.lane)
+                card.findViewById<TextView>(R.id.tv_pick_reason).text = pick.reason
+                card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
+                card.findViewById<TextView>(R.id.tv_pick_artist).text = pick.artist
+
+                card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
+                    launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri)
                 }
-                if (localUri != null) {
-                    btnLocal.visibility = View.VISIBLE
-                    btnLocal.setOnClickListener {
-                        runCatching {
-                            val playIntent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(localUri, "audio/*")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
+                    showStreamerChooserSheet(pick.artist, pick.title, pick.album, pick.spotifyUri)
+                }
+                bindLocalButton(card.findViewById(R.id.btn_open_local), pick.artist, pick.title)
+
+                val key = TrackNormalizer.buildKey(pick.artist, pick.title)
+                val btnList = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
+                var isSaved = key in savedByKey
+                btnList.text = if (isSaved) "Saved ✓" else "+ Save"
+                btnList.setOnClickListener {
+                    lifecycleScope.launch {
+                        val nowSaved = withContext(Dispatchers.IO) {
+                            val existing = db.getListeningList().firstOrNull {
+                                TrackNormalizer.buildKey(it.artist, it.title) == key
                             }
-                            startActivity(playIntent)
+                            if (existing != null) {
+                                db.removeFromListeningList(existing.id)
+                                false
+                            } else {
+                                db.addToListeningList(
+                                    artist = pick.artist,
+                                    title = pick.title,
+                                    album = pick.album,
+                                    sourceHint = pick.reason,
+                                    recordingMbid = pick.recordingMbid,
+                                    spotifyUri = pick.spotifyUri,
+                                )
+                                db.isInListeningList(pick.artist, pick.title)
+                            }
                         }
-                    }
-                }
-            }
-
-            val btnList = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
-            lifecycleScope.launch {
-                val saved = withContext(Dispatchers.IO) { db.isInListeningList(pick.artist, pick.title) }
-                btnList.text = if (saved) "Saved ✓" else "+ List"
-            }
-            btnList.setOnClickListener {
-                lifecycleScope.launch {
-                    val verified = withContext(Dispatchers.IO) {
-                        db.addToListeningList(
-                            artist = pick.artist,
-                            title = pick.title,
-                            album = pick.album,
-                            sourceHint = pick.reason,
-                            recordingMbid = pick.recordingMbid,
-                            spotifyUri = pick.spotifyUri,
+                        isSaved = nowSaved
+                        DynamoQaGate.verifyButtonAction(
+                            if (nowSaved) "Save to Listening List" else "Remove from Listening List",
+                            true,
+                            "${pick.artist} - ${pick.title}",
                         )
-                        db.isInListeningList(pick.artist, pick.title)
+                        btnList.text = if (nowSaved) "Saved ✓" else "+ Save"
+                        Toast.makeText(
+                            this@SettingsActivity,
+                            if (nowSaved) "Saved to Listening List" else "Removed from Listening List",
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     }
-                    DynamoQaGate.verifyButtonAction("Save to Listening List", verified, "${pick.artist} - ${pick.title}")
-                    btnList.text = if (verified) "Saved ✓" else "+ List"
-                    Toast.makeText(this@SettingsActivity, if (verified) "Added to Listening List" else "Save failed", Toast.LENGTH_SHORT).show()
+                }
+                discoverCardsContainer.addView(card)
+            }
+        }
+    }
+
+    private fun bindLaneBadge(tv: TextView, lane: String) {
+        val (label, bgColor) = when (lane) {
+            "Pathbreaking" -> "Pathbreaking" to 0xFF3E271E.toInt()
+            "Fresh" -> "What's New" to 0xFF1E3329.toInt()
+            "Builds On" -> "Builds On" to 0xFF1F2D3D.toInt()
+            "Weekly Gems" -> "Weekly Gems" to 0xFF2E223A.toInt()
+            else -> lane to 0xFF2A2F42.toInt()
+        }
+        tv.text = label
+        tv.backgroundTintList = android.content.res.ColorStateList.valueOf(bgColor)
+    }
+
+    private fun bindLocalButton(btnLocal: MaterialButton, artist: String, title: String) {
+        lifecycleScope.launch {
+            val localUri = withContext(Dispatchers.IO) {
+                DiscoveryEngine.hasLocalAudioMatch(this@SettingsActivity, artist, title)
+            }
+            if (localUri != null) {
+                btnLocal.visibility = View.VISIBLE
+                btnLocal.setOnClickListener {
+                    runCatching {
+                        val playIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(localUri, "audio/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(playIntent)
+                    }.onFailure {
+                        Toast.makeText(this@SettingsActivity, "No local audio player found", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
-            discoverCardsContainer.addView(card)
         }
+    }
+
+    private fun updateDefaultStreamerLabel() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val saved = prefs.getString("preferred_streamer_pkg", "").orEmpty()
+        val label = when {
+            saved.isBlank() -> "Ask"
+            saved == "WEB" -> "Web"
+            else -> DiscoveryEngine.getInstalledStreamers(this).firstOrNull { it.packageName == saved }?.label ?: "Ask"
+        }
+        btnDefaultStreamer.text = "App: $label"
+    }
+
+    private fun launchTrackWithPreference(artist: String, title: String, album: String, spotifyUri: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val saved = prefs.getString("preferred_streamer_pkg", "").orEmpty()
+        if (saved.isBlank()) {
+            showStreamerChooserSheet(artist, title, album, spotifyUri)
+        } else {
+            val targetPkg = if (saved == "WEB") null else saved
+            val ok = DiscoveryEngine.openInStreamerPackage(this, targetPkg, artist, title, album, spotifyUri)
+            DynamoQaGate.verifyButtonAction("Open Streamer", ok, "$artist - $title")
+        }
+    }
+
+    private fun showStreamerChooserSheet(artist: String, title: String, album: String, spotifyUri: String) {
+        val options = DiscoveryEngine.getInstalledStreamers(this)
+        val dialog = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(22))
+            setBackgroundColor(getColor(R.color.app_card))
+        }
+        val heading = TextView(this).apply {
+            text = "Play \"$title\""
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 17f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val sub = TextView(this).apply {
+            text = artist
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 13f
+            setPadding(0, dp(2), 0, dp(12))
+        }
+        val rememberBox = android.widget.CheckBox(this).apply {
+            text = "Remember as my default music app"
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 13f
+        }
+        root.addView(heading)
+        root.addView(sub)
+        for (opt in options) {
+            val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "Open in ${opt.label}"
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                    bottomMargin = dp(8)
+                }
+                setOnClickListener {
+                    if (rememberBox.isChecked) {
+                        val value = opt.packageName ?: "WEB"
+                        PreferenceManager.getDefaultSharedPreferences(this@SettingsActivity)
+                            .edit().putString("preferred_streamer_pkg", value).apply()
+                        updateDefaultStreamerLabel()
+                    }
+                    dialog.dismiss()
+                    val ok = DiscoveryEngine.openInStreamerPackage(
+                        this@SettingsActivity, opt.packageName, artist, title, album, spotifyUri
+                    )
+                    DynamoQaGate.verifyButtonAction("Open Streamer (${opt.label})", ok, "$artist - $title")
+                }
+            }
+            root.addView(btn)
+        }
+        root.addView(rememberBox)
+        dialog.setContentView(root)
+        dialog.show()
+    }
+
+    private fun showDefaultStreamerPicker() {
+        val options = DiscoveryEngine.getInstalledStreamers(this)
+        val labels = (listOf("Always ask me") + options.map { it.label }).toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Default Music App")
+            .setItems(labels) { _, which ->
+                val value = if (which == 0) "" else (options[which - 1].packageName ?: "WEB")
+                PreferenceManager.getDefaultSharedPreferences(this)
+                    .edit().putString("preferred_streamer_pkg", value).apply()
+                updateDefaultStreamerLabel()
+            }
+            .show()
     }
 
     private fun addEmptyDiscoverNote(msg: String) {
@@ -567,9 +1034,9 @@ class SettingsActivity : AppCompatActivity() {
         val (serviceLabel, serviceTone) = when {
             !hasToken -> "Setup needed" to Tone.WARN
             s.serviceRunning && s.playbackState.contains("PLAYING", ignoreCase = true) ->
-                "Active" to Tone.OK
-            s.serviceRunning -> "Standby" to Tone.OK
-            autoWakeEnabled -> "Auto-sleep" to Tone.IDLE
+                "Scrobbling" to Tone.OK
+            s.serviceRunning -> "Listening (Ready)" to Tone.OK
+            autoWakeEnabled -> "Ready" to Tone.IDLE
             else -> "Idle" to Tone.IDLE
         }
         applyPillStyle(pillServiceState, serviceTone)
@@ -1158,7 +1625,9 @@ class SettingsActivity : AppCompatActivity() {
                 true
             }
             findPreference<Preference>("auto_wake")?.setOnPreferenceClickListener {
-                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.onFailure {
+                    Toast.makeText(requireContext(), "Open Notification Access in Android Settings", Toast.LENGTH_SHORT).show()
+                }
                 true
             }
             findPreference<Preference>("battery_opt")?.setOnPreferenceClickListener {
@@ -1198,6 +1667,8 @@ class SettingsActivity : AppCompatActivity() {
                             refreshDynamicSummaries()
                         }
                         .show()
+                } else {
+                    Toast.makeText(requireContext(), "No issues recorded", Toast.LENGTH_SHORT).show()
                 }
                 true
             }

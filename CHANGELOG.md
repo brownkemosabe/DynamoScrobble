@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.3.0] - 2026-12-14
+### Added & Improved (Visual GUI, Streamer Chooser & Recommendations)
+- **Visual Trends Dashboard:** Replaced plain-text summaries with a 2×2 KPI stat grid (`Plays`, `Listening Time`, `Unique Artists`, `Peak Hour`), a 24-hour Listening Clock bar chart (`TrendsCalculator.hourlyCounts`), color-coded **Your Music Mix** proportion bars, tappable **Top Genres & Styles** chip cloud, multi-color **Players** stacked bar + legend, ranked **Top Artists** bars, and 1-tap Play **Top Tracks**.
+- **In-App Streamer Chooser & Default Player:** Replaced unreliable `MEDIA_PLAY_FROM_SEARCH` choosers with `DiscoveryEngine.getInstalledStreamers` + `showStreamerChooserSheet` supporting `Spotify` (`spotify:search:` / `spotify:track:`), `YouTube Music` (including Morphe/ReVanced), `Apple Music`, `Poweramp` (`v3.proxima` & classic), and `Web Search`, plus an `App: Ask / <Player>` header selector.
+- **Frontier Discover Feed (`Pathbreaking`, `What's New`, `Builds On`, `Weekly Gems`):** Separated personal-history replays (`Throwbacks & Radio Catch`) into **Trends**, while **Discover** now surfaces only new, never-played music: Every Noise frontier genre leaps (`Pathbreaking`), global/user Fresh Releases (`Fresh`), evolutionary picks building on your Theme/Discogs style/top artist (`Builds On`), and ListenBrainz `Weekly Gems`, with a flicker-free `+ Save` / `Saved ✓` toggle.
+- **Swarm QA Button Hardening:** Added `.onFailure` Toasts/fallbacks on intent launches, live `tv_discover_status` count updates, and novice-friendly status pill labels (`Scrobbling`, `Listening (Ready)`, `Ready`, `Setup needed`).
+
+## [3.2.1] - 2026-12-14
+### Fixed (Stress-Test Audit)
+- **Discogs Enrichment & ENAO Mapping:** Added `artist=`/`release_title=` scoped Discogs search, HTTP `429` handling without poisoning the 30-day cache, automatic Discogs upgrade for previously cached artists, compound-tag splitting (`Folk, World, & Country`, `Funk / Soul`, `Synth-pop`, `Hip Hop`), word-boundary `findEnaoCoord` matching, and 13 additional ENAO genres.
+- **Recommendations (`DiscoveryEngine`):** Wired 30-day top genres & Discogs tags into Lateral trend drivers, moved Fresh Releases outside the non-Last.fm `else if` branch with album-aware `MEDIA_PLAY_FROM_SEARCH` extras, deduplicated TuneIn Catch-List before `.take(6)`, added cold-start fallback to historical rows when 30-day rows are empty, and made the `+ List` / `Saved ✓` button toggle cleanly.
+- **History Sync & Trends:** Fixed `HistorySyncManager` `lb_last_synced_ts` cursor advance when `maxPages` stops early, increased default sync depth to 10 pages, triggered tag enrichment after Spotify ZIP imports, and fixed `TrendsCalculator` genre-memoization key collision.
+
 ## [3.2.0] - 2026-12-14
 ### Added
 - **Discogs API Cross-Referencing (`DiscogsClient`):** Connects an optional Discogs personal access token (`Now -> Destinations & Accounts -> Discogs account`) to verify identity (`/oauth/identity`) and cross-reference release genres & styles (`/database/search?type=release`) inside `TagEnrichmentEngine` alongside MusicBrainz and Last.fm tags.

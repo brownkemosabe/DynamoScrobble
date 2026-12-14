@@ -51,38 +51,58 @@ class TagEnrichmentEngine(
             val norm = TrackNormalizer.normalizeArtist(artist)
             if (norm.isBlank()) continue
             val existing = db.getArtistTags(norm)
-            if (existing != null && (now - existing.updatedAt) < ttl && existing.tags.isNotEmpty()) {
+            val alreadyHasDiscogs = existing?.enaoCluster?.endsWith("|dg") == true
+            if (existing != null && (now - existing.updatedAt) < ttl && existing.tags.isNotEmpty() &&
+                (discogsToken.isBlank() || alreadyHasDiscogs)
+            ) {
                 continue
             }
 
             val primary = TrackNormalizer.primaryArtist(artist)
-            val discogsTags = if (discogsToken.isNotBlank()) {
-                delay(1_050L)
-                discogsClient.lookupGenresAndStyles(discogsToken, primary)
+            val discogsResult = if (discogsToken.isNotBlank()) {
+                delay(1_100L)
+                discogsClient.lookupGenresAndStylesWithStatus(discogsToken, primary)
             } else {
-                emptyList()
+                DiscogsLookupResult(emptyList(), ok = true)
+            }
+            if (discogsResult.rateLimited) {
+                delay(4_000L)
             }
 
             val rawTags = if (lastFmApiKey.isNotBlank()) {
                 fetched += 1
                 delay(350L)
-                discogsTags + lastFmClient.getArtistTopTags(lastFmApiKey, primary)
+                discogsResult.tags + lastFmClient.getArtistTopTags(lastFmApiKey, primary)
             } else {
                 fetched += 1
                 delay(1_100L) // Respect MusicBrainz 1 req/sec rate limit
-                discogsTags + fetchMusicBrainzArtistTags(primary)
+                discogsResult.tags + fetchMusicBrainzArtistTags(primary)
             }
             val cleaned = cleanFolksonomyTags(rawTags)
-            val coord = findEnaoCoord(cleaned)
+            if (cleaned.isEmpty() && !discogsResult.ok) {
+                continue // Do not poison 30-day cache on transient/429 failure
+            }
+            val mergedTags = if (existing != null && existing.tags.isNotEmpty()) {
+                (cleaned + existing.tags).distinct()
+            } else {
+                cleaned
+            }
+            val coord = findEnaoCoord(mergedTags)
+            val baseCluster = coord?.cluster.orEmpty()
+            val clusterTag = if (discogsToken.isNotBlank() && discogsResult.ok && discogsResult.tags.isNotEmpty()) {
+                "${baseCluster}|dg"
+            } else {
+                baseCluster
+            }
             db.upsertArtistTags(
                 ArtistTagsEntry(
                     normArtist = norm,
                     displayArtist = artist,
-                    tags = cleaned,
-                    genres = cleaned.take(5),
+                    tags = mergedTags,
+                    genres = mergedTags.take(5),
                     enaoX = coord?.x,
                     enaoY = coord?.y,
-                    enaoCluster = coord?.cluster.orEmpty(),
+                    enaoCluster = clusterTag,
                     updatedAt = now,
                 )
             )
@@ -120,9 +140,13 @@ class TagEnrichmentEngine(
             val low = t.lowercase(Locale.US)
             enaoMap[low]?.let { return it }
         }
+        // Word-boundary match preferring longer/more specific keys (prevents "folk metal" -> "folk")
+        val sortedKeys = enaoMap.entries.sortedByDescending { it.key.length }
         for (t in tags) {
             val low = t.lowercase(Locale.US)
-            enaoMap.entries.firstOrNull { (k, _) -> low.contains(k) || k.contains(low) }?.let { return it.value }
+            sortedKeys.firstOrNull { (k, _) ->
+                k.length >= 4 && Regex("\\b${Regex.escape(k)}\\b").containsMatchIn(low)
+            }?.let { return it.value }
         }
         return null
     }
@@ -135,8 +159,23 @@ class TagEnrichmentEngine(
             "80s", "70s", "60s", "2000s", "2010s", "2020s", "usa", "uk", "british", "american",
         )
 
+        private val ALIASES = mapOf(
+            "synth-pop" to "synthpop",
+            "hip hop" to "hip-hop",
+            "rock & roll" to "rock and roll",
+            "funk / soul" to "funk",
+            "stage & screen" to "soundtrack",
+        )
+
         fun cleanFolksonomyTags(raw: List<String>): List<String> =
-            raw.map { it.trim().lowercase(Locale.US) }
+            raw.flatMap { token ->
+                val trimmed = token.trim().lowercase(Locale.US)
+                when {
+                    trimmed == "folk, world, & country" -> listOf("folk", "world", "country")
+                    trimmed == "funk / soul" -> listOf("funk", "soul")
+                    else -> listOf(ALIASES[trimmed] ?: trimmed)
+                }
+            }
                 .filter { tag ->
                     tag.length >= 2 &&
                         tag !in BLOCKLIST &&
