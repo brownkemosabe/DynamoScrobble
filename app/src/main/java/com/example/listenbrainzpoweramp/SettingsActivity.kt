@@ -108,6 +108,7 @@ class SettingsActivity : AppCompatActivity() {
     // Discover Tab Views
     private lateinit var tvDiscoverStatus: TextView
     private lateinit var btnDefaultStreamer: MaterialButton
+    private lateinit var discoverAlbumGoalsContainer: LinearLayout
     private lateinit var discoverCardsContainer: LinearLayout
     private var cachedDiscoveryPicks: List<DiscoveryPick> = emptyList()
     private var selectedDiscoverFilter: String = "All"
@@ -219,7 +220,9 @@ class SettingsActivity : AppCompatActivity() {
 
         tvDiscoverStatus = findViewById(R.id.tv_discover_status)
         btnDefaultStreamer = findViewById(R.id.btn_default_streamer)
+        discoverAlbumGoalsContainer = findViewById(R.id.discover_album_goals_container)
         discoverCardsContainer = findViewById(R.id.discover_cards_container)
+        findViewById<MaterialButton>(R.id.btn_add_album_goal).setOnClickListener { showAddAlbumGoalDialog() }
         updateDefaultStreamerLabel()
         btnDefaultStreamer.setOnClickListener { showDefaultStreamerPicker() }
 
@@ -830,6 +833,23 @@ class SettingsActivity : AppCompatActivity() {
                 launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri)
             }
         }
+        val goalBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            val targetAlbum = pick.album.ifBlank { pick.title }
+            text = "Set Album Goal: $targetAlbum"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                bottomMargin = dp(8)
+            }
+            setOnClickListener {
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        db.addAlbumGoal(pick.artist, targetAlbum, targetTracks = 8, reason = pick.reason)
+                    }
+                    dialog.dismiss()
+                    renderAlbumGoals()
+                    Toast.makeText(this@SettingsActivity, "Added Album Goal: $targetAlbum", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         val moreBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Dive Deeper on ${pick.artist}"
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
@@ -843,6 +863,7 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(reasonTv)
         root.addView(bioTv)
         root.addView(playBtn)
+        root.addView(goalBtn)
         root.addView(moreBtn)
         dialog.setContentView(root)
         dialog.show()
@@ -1000,7 +1021,115 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderAlbumGoals() {
+        lifecycleScope.launch {
+            val goals = withContext(Dispatchers.IO) { db.getAlbumGoalsWithProgress() }
+            if (isFinishing || isDestroyed) return@launch
+            discoverAlbumGoalsContainer.removeAllViews()
+            if (goals.isEmpty()) {
+                discoverAlbumGoalsContainer.addView(
+                    TextView(this@SettingsActivity).apply {
+                        text = "No album goals yet. Tap + Add Goal or tap any Discover card to set an album goal."
+                        setTextColor(getColor(R.color.app_text_secondary))
+                        textSize = 12f
+                    }
+                )
+                return@launch
+            }
+            for (g in goals) {
+                val pct = ((g.heardTracks * 100.0) / g.targetTracks.coerceAtLeast(1)).toInt().coerceIn(0, 100)
+                val barColor = if (g.completed) 0xFF6FCF97.toInt() else 0xFFF0834B.toInt()
+                val statusLabel = if (g.completed) "Done ✓" else "${g.heardTracks}/${g.targetTracks} tracks"
+                val row = LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, dp(4), 0, dp(6))
+                }
+                row.addView(
+                    buildProportionRow("${g.artist} - ${g.album}", pct.coerceAtLeast(6), g.heardTracks, barColor, showPercent = false)
+                )
+                val actions = LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                }
+                actions.addView(
+                    TextView(this@SettingsActivity).apply {
+                        text = statusLabel + if (g.reason.isNotBlank()) " • ${g.reason}" else ""
+                        setTextColor(getColor(R.color.app_text_secondary))
+                        textSize = 11f
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                )
+                val playBtn = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = "Play"
+                    textSize = 11f
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { marginEnd = dp(6) }
+                    insetTop = 0
+                    insetBottom = 0
+                    setPadding(dp(10), 0, dp(10), 0)
+                    setOnClickListener { launchTrackWithPreference(g.artist, g.album, g.album, "") }
+                }
+                val doneBtn = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = if (g.completed) "Remove" else "✓"
+                    textSize = 11f
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30))
+                    insetTop = 0
+                    insetBottom = 0
+                    setPadding(dp(8), 0, dp(8), 0)
+                    setOnClickListener {
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) {
+                                if (g.completed) db.removeAlbumGoal(g.id) else db.setAlbumGoalCompleted(g.id, true)
+                            }
+                            renderAlbumGoals()
+                        }
+                    }
+                }
+                actions.addView(playBtn)
+                actions.addView(doneBtn)
+                row.addView(actions)
+                discoverAlbumGoalsContainer.addView(row)
+            }
+        }
+    }
+
+    private fun showAddAlbumGoalDialog() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+        }
+        val etArtist = android.widget.EditText(this).apply { hint = "Artist (e.g. Bill Evans)" }
+        val etAlbum = android.widget.EditText(this).apply { hint = "Album (e.g. Waltz for Debby)" }
+        val etTracks = android.widget.EditText(this).apply {
+            hint = "Target tracks (default 8)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        layout.addView(etArtist)
+        layout.addView(etAlbum)
+        layout.addView(etTracks)
+        AlertDialog.Builder(this)
+            .setTitle("New Album Goal")
+            .setView(layout)
+            .setPositiveButton("Save") { _, _ ->
+                val a = etArtist.text.toString().trim()
+                val alb = etAlbum.text.toString().trim()
+                val t = etTracks.text.toString().trim().toIntOrNull() ?: 8
+                if (a.isNotEmpty() && alb.isNotEmpty()) {
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) { db.addAlbumGoal(a, alb, t, "Personal Goal") }
+                        renderAlbumGoals()
+                    }
+                } else {
+                    Toast.makeText(this, "Enter both artist and album", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun renderDiscoverCards() {
+        renderAlbumGoals()
         renderDiscoverJob?.cancel()
         renderDiscoverJob = lifecycleScope.launch {
             val savedList = withContext(Dispatchers.IO) { db.getListeningList() }

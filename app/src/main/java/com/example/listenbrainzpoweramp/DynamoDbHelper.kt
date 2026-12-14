@@ -64,6 +64,17 @@ data class UserPillar(
     val sortOrder: Int,
 )
 
+data class AlbumGoalItem(
+    val id: Long,
+    val artist: String,
+    val album: String,
+    val targetTracks: Int,
+    val reason: String,
+    val addedAt: Long,
+    val completed: Boolean,
+    val heardTracks: Int = 0,
+)
+
 class DynamoDbHelper private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
 
@@ -158,10 +169,32 @@ class DynamoDbHelper private constructor(context: Context) :
             """.trimIndent()
         )
         seedDefaultPillars(db)
+        createAlbumGoalsTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Initial v3 schema
+        if (oldVersion < 2) {
+            createAlbumGoalsTable(db)
+        }
+    }
+
+    private fun createAlbumGoalsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS album_goals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                norm_artist TEXT NOT NULL,
+                norm_album TEXT NOT NULL,
+                target_tracks INTEGER NOT NULL DEFAULT 8,
+                reason TEXT NOT NULL DEFAULT '',
+                added_at INTEGER NOT NULL,
+                completed INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(norm_artist, norm_album) ON CONFLICT REPLACE
+            )
+            """.trimIndent()
+        )
     }
 
     private fun seedDefaultPillars(db: SQLiteDatabase) {
@@ -542,6 +575,69 @@ class DynamoDbHelper private constructor(context: Context) :
         writableDatabase.insertWithOnConflict("user_pillars", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    // --- Album Goals ---
+    fun addAlbumGoal(artist: String, album: String, targetTracks: Int = 8, reason: String = ""): Long {
+        val a = artist.trim()
+        val alb = album.trim()
+        if (a.isBlank() || alb.isBlank()) return -1L
+        val cv = ContentValues().apply {
+            put("artist", a)
+            put("album", alb)
+            put("norm_artist", TrackNormalizer.normalizeArtist(a))
+            put("norm_album", alb.lowercase(java.util.Locale.US))
+            put("target_tracks", targetTracks.coerceIn(1, 40))
+            put("reason", reason.trim())
+            put("added_at", System.currentTimeMillis() / 1000L)
+            put("completed", 0)
+        }
+        return writableDatabase.insertWithOnConflict("album_goals", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getAlbumGoalsWithProgress(): List<AlbumGoalItem> {
+        val out = mutableListOf<AlbumGoalItem>()
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT id, artist, album, norm_artist, norm_album, target_tracks, reason, added_at, completed FROM album_goals ORDER BY completed ASC, added_at DESC",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val normA = c.getString(3)
+                val normAlb = c.getString(4)
+                var heard = 0
+                db.rawQuery(
+                    "SELECT COUNT(DISTINCT norm_title) FROM scrobble_history WHERE norm_artist = ? AND LOWER(album) LIKE ?",
+                    arrayOf(normA, "%$normAlb%"),
+                ).use { hc ->
+                    if (hc.moveToFirst()) heard = hc.getInt(0)
+                }
+                val target = c.getInt(5).coerceAtLeast(1)
+                val isDone = c.getInt(8) == 1 || heard >= target
+                out.add(
+                    AlbumGoalItem(
+                        id = c.getLong(0),
+                        artist = c.getString(1),
+                        album = c.getString(2),
+                        targetTracks = target,
+                        reason = c.getString(6),
+                        addedAt = c.getLong(7),
+                        completed = isDone,
+                        heardTracks = heard,
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun setAlbumGoalCompleted(id: Long, completed: Boolean) {
+        val cv = ContentValues().apply { put("completed", if (completed) 1 else 0) }
+        writableDatabase.update("album_goals", cv, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun removeAlbumGoal(id: Long) {
+        writableDatabase.delete("album_goals", "id = ?", arrayOf(id.toString()))
+    }
+
     private fun parseStringArray(json: String): List<String> = runCatching {
         val arr = JSONArray(json)
         List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
@@ -549,7 +645,7 @@ class DynamoDbHelper private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "dynamoscrobble.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         @Volatile
         private var instance: DynamoDbHelper? = null

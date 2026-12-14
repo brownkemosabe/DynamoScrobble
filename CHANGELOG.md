@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.6.0] - 2026-12-14
+### Added (Album Goals)
+- **Album Goals Shelf (`discover_album_goals_container` & `DynamoDbHelper` DB v2):** Opening **Discover** now surfaces your **Album Goals** right at the top with live track-completion progress bars (`heardTracks / targetTracks` auto-counted from `scrobble_history`), 1-tap **Play**, **✓ / Remove**, `+ Add Goal` dialog, and **Set Album Goal** directly from any Discover card's Liner Notes sheet.
+
 ## [3.5.0] - 2026-12-14
 ### Added (Taste Evolution, Sonic Extrapolation, Crate Digging & Liner Notes)
 - **Taste Evolution & Sonic Extrapolation (`TrendsCalculator.computeEvolution` & `TagEnrichmentEngine.findExtrapolatedGenre`):** Tracks your 7-day vs 30-day Every Noise `(x, y)` acoustic/energy shift, rising genres, and surging artists in **Trends**, and extrapolates the next unexplored genre along your taste vector in **Discover**.
