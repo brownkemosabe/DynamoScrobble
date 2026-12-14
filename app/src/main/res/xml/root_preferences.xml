@@ -85,10 +85,16 @@
             app:title="Auto-sleep &amp; player listeners"
             app:summary="Notification access lets the service sleep when idle and read streaming players" />
 
+        <SwitchPreferenceCompat
+            app:key="battery_safe_pulse"
+            app:title="Battery-safe pulse wake"
+            app:summary="Checks for active playback only when screen/CPU is awake; sleeps 15s after pause"
+            app:defaultValue="true" />
+
         <Preference
             app:key="battery_opt"
-            app:title="Background battery usage"
-            app:summary="Set to Unrestricted so Android does not pause scrobbling mid-track" />
+            app:title="Background battery usage (optional)"
+            app:summary="Keep default optimization or set Unrestricted if OEM kills long tracks" />
 
         <Preference
             app:key="dirperm"
@@ -101,6 +107,11 @@
             app:key="how_to_use_row"
             app:title="How to use"
             app:summary="Quick 3-step setup and scrobbling rules" />
+
+        <Preference
+            app:key="qa_audit_row"
+            app:title="Built-in QA audit"
+            app:summary="Live verification counts for scrobbles, recommendations &amp; UI checks" />
 
         <Preference
             app:key="activity_log_row"

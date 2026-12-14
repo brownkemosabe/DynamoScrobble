@@ -76,7 +76,7 @@
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_open_spotify"
+                android:id="@+id/btn_open_streamer"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
@@ -84,7 +84,7 @@
                 android:insetBottom="0dp"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="Spotify"
+                android:text="Play"
                 android:textSize="12sp" />
 
             <com.google.android.material.button.MaterialButton

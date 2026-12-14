@@ -577,6 +577,11 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                     networkScope.launch {
                         withShortWakeLock("dynamo:submit_scrobble") {
                             val p = action.payload
+                            val (qaOk, qaReason) = DynamoQaGate.verifyScrobble(p)
+                            if (!qaOk) {
+                                ServiceStatusStore.log("Blocked by QA gate: $qaReason")
+                                return@withShortWakeLock
+                            }
                             val ts = p.listenedAt ?: (System.currentTimeMillis() / 1000L)
                             val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
                             val trackLabel = "[${p.mediaPlayer}] ${p.artistName} - ${p.trackName}"

@@ -50,6 +50,13 @@ class DiscoveryEngine(
             }
         }
 
+        // 0. Compute 30d Trends once so every recommendation maps back to an explicit listening trend
+        val thirtyDaysAgo = now - 30L * 24L * 3600L
+        val recentRows = db.queryHistorySince(thirtyDaysAgo, limit = 5_000)
+        val trends30d = TrendsCalculator.compute(recentRows, db.getAllArtistTagsMap(), db.getUserPillars())
+        val topPillarHint = trends30d.pillars.firstOrNull()?.let { "${it.name} (${it.percent}%)" }
+        val recentPlayedKeys = recentRows.map { "${it.normArtist}|${it.normTitle}" }.toHashSet()
+
         // 1. Local Rediscover (high historical plays, untouched for 90+ days)
         val ninetyDaysAgo = now - 90L * 24L * 3600L
         val allHistory = db.queryHistorySince(0L, limit = 30_000)
@@ -127,7 +134,10 @@ class DiscoveryEngine(
                                 title = pickTrack.title,
                                 album = "",
                                 lane = "Lateral",
-                                reason = "Adjacent to $seedArtist (${(sim.matchScore * 100).toInt()}% match)",
+                                reason = buildString {
+                                    if (!topPillarHint.isNullOrBlank()) append("Trend: $topPillarHint • ")
+                                    append("Adjacent to $seedArtist (${(sim.matchScore * 100).toInt()}%)")
+                                },
                                 recordingMbid = pickTrack.mbid,
                             )
                         )
@@ -151,7 +161,8 @@ class DiscoveryEngine(
             }
         }
 
-        return picks
+        val (verifiedPicks, _) = DynamoQaGate.verifyRecommendations(picks, recentPlayedKeys)
+        return verifiedPicks
     }
 
     private suspend fun fetchCreatedForPicks(username: String, token: String): List<DiscoveryPick> {
@@ -243,24 +254,36 @@ class DiscoveryEngine(
     }
 
     companion object {
-        fun openInSpotify(context: Context, artist: String, title: String, spotifyUri: String = "") {
-            val uriStr = if (spotifyUri.startsWith("spotify:track:")) {
-                spotifyUri
-            } else {
-                val q = URLEncoder.encode("$artist $title", "UTF-8")
-                "spotify:search:$q"
+        fun openInDefaultStreamer(
+            context: Context,
+            artist: String,
+            title: String,
+            album: String = "",
+            spotifyUri: String = "",
+        ): Boolean {
+            val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" ")
+            val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                putExtra(android.app.SearchManager.QUERY, query)
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                putExtra(MediaStore.EXTRA_MEDIA_ARTIST, artist)
+                putExtra(MediaStore.EXTRA_MEDIA_TITLE, title)
+                if (album.isNotBlank()) putExtra(MediaStore.EXTRA_MEDIA_ALBUM, album)
             }
-            val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
-                setPackage("com.spotify.music")
-            }
-            val fallbackUrl = if (spotifyUri.startsWith("spotify:track:")) {
+            val chooser = Intent.createChooser(searchIntent, "Open \"$title\" in music app")
+            val launchedMedia = runCatching { context.startActivity(chooser); true }.getOrDefault(false)
+            if (launchedMedia) return true
+
+            val webUrl = if (spotifyUri.startsWith("spotify:track:")) {
                 "https://open.spotify.com/track/${spotifyUri.removePrefix("spotify:track:")}"
             } else {
-                "https://open.spotify.com/search/${URLEncoder.encode("$artist $title", "UTF-8")}"
+                "https://music.youtube.com/search?q=${URLEncoder.encode(query, "UTF-8")}"
             }
-            runCatching { context.startActivity(appIntent) }.onFailure {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl))) }
-                    .onFailure { Toast.makeText(context, "Spotify not available", Toast.LENGTH_SHORT).show() }
+            return runCatching {
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)), "Open in streamer"))
+                true
+            }.getOrElse {
+                Toast.makeText(context, "No music app found", Toast.LENGTH_SHORT).show()
+                false
             }
         }
 

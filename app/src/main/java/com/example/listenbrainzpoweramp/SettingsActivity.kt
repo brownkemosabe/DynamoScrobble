@@ -271,6 +271,8 @@ class SettingsActivity : AppCompatActivity() {
             )
         }
         refreshSetupChecklist()
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        PulseWakeReceiver.schedulePulse(this, prefs.getBoolean("battery_safe_pulse", true))
         (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
     }
 
@@ -416,8 +418,9 @@ class SettingsActivity : AppCompatActivity() {
                 card.findViewById<TextView>(R.id.tv_pick_reason).text = item.sourceHint.ifBlank { "Saved" }
                 card.findViewById<TextView>(R.id.tv_pick_title).text = item.title
                 card.findViewById<TextView>(R.id.tv_pick_artist).text = item.artist
-                card.findViewById<MaterialButton>(R.id.btn_open_spotify).setOnClickListener {
-                    DiscoveryEngine.openInSpotify(this, item.artist, item.title, item.spotifyUri)
+                card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
+                    val ok = DiscoveryEngine.openInDefaultStreamer(this, item.artist, item.title, item.album, item.spotifyUri)
+                    DynamoQaGate.verifyButtonAction("Open Streamer (List)", ok, "${item.artist} - ${item.title}")
                 }
                 card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
                     DiscoveryEngine.openInYouTubeMusic(this, item.artist, item.title)
@@ -450,8 +453,9 @@ class SettingsActivity : AppCompatActivity() {
             card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
             card.findViewById<TextView>(R.id.tv_pick_artist).text = pick.artist
 
-            card.findViewById<MaterialButton>(R.id.btn_open_spotify).setOnClickListener {
-                DiscoveryEngine.openInSpotify(this, pick.artist, pick.title, pick.spotifyUri)
+            card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
+                val ok = DiscoveryEngine.openInDefaultStreamer(this, pick.artist, pick.title, pick.album, pick.spotifyUri)
+                DynamoQaGate.verifyButtonAction("Open Streamer", ok, "${pick.artist} - ${pick.title}")
             }
             card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
                 DiscoveryEngine.openInYouTubeMusic(this, pick.artist, pick.title)
@@ -488,8 +492,10 @@ class SettingsActivity : AppCompatActivity() {
                     recordingMbid = pick.recordingMbid,
                     spotifyUri = pick.spotifyUri,
                 )
-                btnList.text = "Saved ✓"
-                Toast.makeText(this, "Added to Listening List", Toast.LENGTH_SHORT).show()
+                val verified = db.isInListeningList(pick.artist, pick.title)
+                DynamoQaGate.verifyButtonAction("Save to Listening List", verified, "${pick.artist} - ${pick.title}")
+                btnList.text = if (verified) "Saved ✓" else "+ List"
+                Toast.makeText(this, if (verified) "Added to Listening List" else "Save failed", Toast.LENGTH_SHORT).show()
             }
             discoverCardsContainer.addView(card)
         }
@@ -672,7 +678,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshSetupChecklist() {
         val hasToken = getEffectiveLbToken().isNotBlank()
         val hasListener = PowerampNotificationListener.isEnabled(this)
-        val hasPerms = hasAudioAndNotificationPermissions() && isIgnoringBatteryOptimizations()
+        val hasPerms = hasAudioAndNotificationPermissions()
 
         if (hasToken && hasListener && hasPerms) {
             cardSetup.visibility = View.GONE
@@ -685,11 +691,10 @@ class SettingsActivity : AppCompatActivity() {
 
         updateSetupStep(hasToken, ivSetupToken, tvSetupTokenDesc, btnSetupToken, "Sign in with your User Token", "Token saved", "Connect")
         updateSetupStep(hasListener, ivSetupListener, tvSetupListenerDesc, btnSetupListener, "Needed for auto-sleep & streaming players", "Auto-sleep & player access enabled", "Enable")
-        val missingRuntimePerms = !hasAudioAndNotificationPermissions()
         updateSetupStep(
             hasPerms, ivSetupPermissions, tvSetupPermissionsDesc, btnSetupPermissions,
-            if (missingRuntimePerms) "Allow notifications & audio tag reading" else "Set battery usage to Unrestricted",
-            "Permissions & battery configured", "Allow"
+            "Allow notifications & audio tag reading",
+            "Permissions configured", "Allow"
         )
     }
 
@@ -850,6 +855,27 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         dialog.show()
+    }
+
+    fun showQaAuditDialog() {
+        val qa = DynamoQaGate.snapshot()
+        val body = buildString {
+            appendLine("Scrobbles verified: ${qa.scrobblesPassed} (rejected: ${qa.scrobblesRejected})")
+            appendLine("Recommendations verified: ${qa.recsPassed} (rejected: ${qa.recsRejected})")
+            appendLine("UI actions verified: ${qa.actionsVerified}")
+            appendLine()
+            if (qa.recentChecks.isEmpty()) {
+                append("No QA events recorded in this session yet.")
+            } else {
+                appendLine("Recent QA Checks:")
+                qa.recentChecks.take(12).forEach { appendLine(it) }
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Built-in QA Audit")
+            .setMessage(body)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     fun showHowToUseSheet() {
@@ -1069,6 +1095,14 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("how_to_use_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showHowToUseSheet()
+                true
+            }
+            findPreference<Preference>("qa_audit_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showQaAuditDialog()
+                true
+            }
+            findPreference<Preference>("battery_safe_pulse")?.setOnPreferenceChangeListener { _, newVal ->
+                PulseWakeReceiver.schedulePulse(requireContext(), newVal as? Boolean ?: true)
                 true
             }
             findPreference<Preference>("activity_log_row")?.setOnPreferenceClickListener {

@@ -64,4 +64,35 @@ class TrendsAndImportTest {
         assertEquals(2, report.topTracks.first().count)
         assertTrue(report.pillars.any { it.name == "Rock & Alt" && it.count == 2 })
     }
+
+    @Test
+    fun qaGateRejectsNoiseBadMbidsAndDuplicateRecs() {
+        val (badNoise, _) = DynamoQaGate.verifyScrobble(
+            ListenPayload(1_700_000_000L, "Adwizz", "Advertisement", "", 0L)
+        )
+        assertTrue(!badNoise)
+
+        val (badMbid, _) = DynamoQaGate.verifyScrobble(
+            ListenPayload(1_700_000_000L, "Caspian", "Moksha", "", 300_000L, recordingMbid = "not-a-uuid")
+        )
+        assertTrue(!badMbid)
+
+        val (validOk, _) = DynamoQaGate.verifyScrobble(
+            ListenPayload(1_700_000_000L, "Caspian", "Moksha", "The Four Trees", 300_000L)
+        )
+        assertTrue(validOk)
+
+        val picks = listOf(
+            DiscoveryPick("Foo Fighters", "Everlong", "", "Lateral", "Trend: Rock & Alt"),
+            DiscoveryPick("Foo Fighters", "Everlong", "", "Lateral", "Duplicate"),
+            DiscoveryPick("Nickelback", "Never Again", "", "Lateral", "Played recently"),
+            DiscoveryPick("Miles Davis", "So What", "", "Rediscover", "Played 5x before - untouched 90+ days"),
+        )
+        val (verified, rejected) = DynamoQaGate.verifyRecommendations(
+            picks,
+            recentPlayedKeys = setOf(TrackNormalizer.buildKey("Nickelback", "Never Again")),
+        )
+        assertEquals(2, verified.size)
+        assertEquals(2, rejected)
+    }
 }
