@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.0] - 2026-12-14
+### Added (Sonic Bridges & 1-Tap Suggested Album Goals)
+- **Sonic Bridges (`DiscoveryEngine.generatePicks`):** Computes the Every Noise `(x, y)` midpoint between your top distinct-genre artists (`Artist A × Artist B -> Bridge Genre`) and pulls bridging tracks into **Builds On**.
+- **1-Tap Suggest Album Goals (`btn_suggest_album_goals`):** Queries Discogs landmark albums across your top genre and frontier genre and adds up to 3 albums directly to your **Album Goals** shelf.
+- **Trajectory Classification (`TrendsCalculator.computeEvolution`):** Labels your 7d vs 30d sonic shift as `Focused`, `Evolving`, or `Big Shift`.
+
 ## [3.6.0] - 2026-12-14
 ### Added (Album Goals)
 - **Album Goals Shelf (`discover_album_goals_container` & `DynamoDbHelper` DB v2):** Opening **Discover** now surfaces your **Album Goals** right at the top with live track-completion progress bars (`heardTracks / targetTracks` auto-counted from `scrobble_history`), 1-tap **Play**, **✓ / Remove**, `+ Add Goal` dialog, and **Set Album Goal** directly from any Discover card's Liner Notes sheet.

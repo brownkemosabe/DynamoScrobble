@@ -99,6 +99,23 @@ class DiscoveryEngine(
         return picks
     }
 
+    suspend fun suggestAlbumGoalsFromTaste(
+        discogsToken: String,
+    ): List<DiscogsMasterRelease> {
+        if (discogsToken.isBlank()) return emptyList()
+        val now = System.currentTimeMillis() / 1000L
+        val allHistory = db.queryHistorySince(now - 90L * 86_400L, limit = 5_000)
+        val artistTagsMap = db.getAllArtistTagsMap()
+        val trends = TrendsCalculator.compute(allHistory, artistTagsMap, db.getUserPillars()) { tags ->
+            tagEngine.findEnaoCoord(tags)
+        }
+        val topGenre = trends.genres.firstOrNull { !it.name.equals("Unclassified", true) }?.name ?: "Jazz"
+        val frontier = pickEnaoFrontierGenre(trends.genres.map { it.name.lowercase(java.util.Locale.US) })
+        val first = discogsClient.searchLandmarkReleasesByStyle(discogsToken, topGenre, limit = 2)
+        val second = discogsClient.searchLandmarkReleasesByStyle(discogsToken, frontier, limit = 2)
+        return (first + second).distinctBy { "${it.artist.lowercase()}|${it.album.lowercase()}" }.take(3)
+    }
+
     suspend fun generateCrateDigPicks(
         lbToken: String,
         discogsToken: String,
@@ -366,6 +383,36 @@ class DiscoveryEngine(
                     excludeKeys = allPlayedKeys,
                     limit = 3,
                 ).forEach { addIfNew(it) }
+            }
+        }
+
+        // 3b. SONIC BRIDGE: Midpoint genre bridging your #1 & #2/#3 artists on Every Noise
+        if (lbToken.isNotBlank() && trends30d.topArtists.size >= 2) {
+            val a1 = trends30d.topArtists[0].name
+            val c1 = artistTagsMap[TrackNormalizer.normalizeArtist(a1)]?.tags?.let { tagEngine.findEnaoCoord(it) }
+            val pair2 = if (c1 != null) {
+                trends30d.topArtists.drop(1).firstNotNullOfOrNull { art ->
+                    val c2 = artistTagsMap[TrackNormalizer.normalizeArtist(art.name)]?.tags?.let { tagEngine.findEnaoCoord(it) }
+                    if (c2 != null && kotlin.math.hypot(c1.x - c2.x, c1.y - c2.y) >= 0.12) {
+                        art.name to c2
+                    } else null
+                }
+            } else null
+            if (c1 != null && pair2 != null) {
+                val (a2, c2) = pair2
+                val bridgeGenre = tagEngine.findExtrapolatedGenre((c1.x + c2.x) / 2.0, (c1.y + c2.y) / 2.0, knownGenreSet)
+                if (!bridgeGenre.isNullOrBlank()) {
+                    delay(250L)
+                    fetchLbRadioPrompt(
+                        prompt = "tag:($bridgeGenre)",
+                        reason = "Sonic Bridge: $a1 × $a2 -> $bridgeGenre",
+                        lane = "Builds On",
+                        mode = "medium",
+                        token = lbToken,
+                        excludeKeys = allPlayedKeys,
+                        limit = 3,
+                    ).forEach { addIfNew(it) }
+                }
             }
         }
 

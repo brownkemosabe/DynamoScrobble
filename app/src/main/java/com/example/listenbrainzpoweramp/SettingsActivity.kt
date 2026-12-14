@@ -115,6 +115,8 @@ class SettingsActivity : AppCompatActivity() {
     private var autoEnrichedTrendsOnce: Boolean = false
     private var renderTrendsJob: kotlinx.coroutines.Job? = null
     private var renderDiscoverJob: kotlinx.coroutines.Job? = null
+    private var renderAlbumGoalsJob: kotlinx.coroutines.Job? = null
+    private var suggestGoalsJob: kotlinx.coroutines.Job? = null
     private var suppressDiscoverChipListener: Boolean = false
 
     // Sheets state
@@ -222,6 +224,7 @@ class SettingsActivity : AppCompatActivity() {
         btnDefaultStreamer = findViewById(R.id.btn_default_streamer)
         discoverAlbumGoalsContainer = findViewById(R.id.discover_album_goals_container)
         discoverCardsContainer = findViewById(R.id.discover_cards_container)
+        findViewById<MaterialButton>(R.id.btn_suggest_album_goals).setOnClickListener { suggestAlbumGoalsNow() }
         findViewById<MaterialButton>(R.id.btn_add_album_goal).setOnClickListener { showAddAlbumGoalDialog() }
         updateDefaultStreamerLabel()
         btnDefaultStreamer.setOnClickListener { showDefaultStreamerPicker() }
@@ -286,6 +289,7 @@ class SettingsActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.nav_trends -> renderTrends()
                 R.id.nav_discover -> {
+                    renderAlbumGoals()
                     if (cachedDiscoveryPicks.isEmpty()) refreshDiscoverPicks(forceNetwork = false)
                     else renderDiscoverCards()
                 }
@@ -1022,7 +1026,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun renderAlbumGoals() {
-        lifecycleScope.launch {
+        renderAlbumGoalsJob?.cancel()
+        renderAlbumGoalsJob = lifecycleScope.launch {
             val goals = withContext(Dispatchers.IO) { db.getAlbumGoalsWithProgress() }
             if (isFinishing || isDestroyed) return@launch
             discoverAlbumGoalsContainer.removeAllViews()
@@ -1090,6 +1095,35 @@ class SettingsActivity : AppCompatActivity() {
                 actions.addView(doneBtn)
                 row.addView(actions)
                 discoverAlbumGoalsContainer.addView(row)
+            }
+        }
+    }
+
+    private fun suggestAlbumGoalsNow() {
+        if (suggestGoalsJob?.isActive == true) return
+        val dgToken = SecurePrefs.getSecret(this, "discogs_token")
+        if (dgToken.isBlank()) {
+            Toast.makeText(this, "Connect Discogs to auto-suggest landmark album goals", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, "Finding landmark albums for your taste...", Toast.LENGTH_SHORT).show()
+        suggestGoalsJob = lifecycleScope.launch {
+            val addedCount = withContext(Dispatchers.IO) {
+                val list = discoveryEngine.suggestAlbumGoalsFromTaste(dgToken)
+                var added = 0
+                for (rel in list) {
+                    val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
+                    val rowId = db.addAlbumGoal(rel.artist, rel.album, targetTracks = 8, reason = if (meta.isNotBlank()) meta else "Discogs Landmark")
+                    if (rowId > 0L) added += 1
+                }
+                added
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (addedCount > 0) {
+                renderAlbumGoals()
+                Toast.makeText(this@SettingsActivity, "Added $addedCount landmark album goal(s)", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@SettingsActivity, "Your suggested landmark albums are already in Album Goals", Toast.LENGTH_SHORT).show()
             }
         }
     }

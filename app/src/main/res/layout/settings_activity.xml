@@ -1126,6 +1126,15 @@
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="15sp" />
                             <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_suggest_album_goals"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="Suggest"
+                                android:textSize="12sp" />
+                            <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btn_add_album_goal"
                                 style="@style/Widget.Material3.Button.TextButton"
                                 android:layout_width="wrap_content"

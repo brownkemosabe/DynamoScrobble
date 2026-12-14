@@ -188,6 +188,15 @@ object TrendsCalculator {
         }
         if (risingGenres.isNotEmpty()) parts.add("Rising: ${risingGenres.joinToString(", ")}")
         if (surgingArtists.isNotEmpty()) parts.add("Surging: ${surgingArtists.joinToString(", ")}")
+        if (hasCoords) {
+            val spread = kotlin.math.hypot(dx, dy)
+            val label = when {
+                spread >= 0.15 -> "Big Shift"
+                spread >= 0.05 -> "Evolving"
+                else -> "Focused"
+            }
+            parts.add("Trajectory: $label")
+        }
         val summary = if (parts.isNotEmpty()) parts.joinToString(" • ") else "Steady sonic profile - tap Crate Dig to break new ground."
         return EvolutionSnapshot(dx, dy, risingGenres, surgingArtists, summary)
     }

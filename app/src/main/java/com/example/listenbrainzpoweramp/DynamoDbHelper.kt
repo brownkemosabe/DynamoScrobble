@@ -590,7 +590,7 @@ class DynamoDbHelper private constructor(context: Context) :
             put("added_at", System.currentTimeMillis() / 1000L)
             put("completed", 0)
         }
-        return writableDatabase.insertWithOnConflict("album_goals", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        return writableDatabase.insertWithOnConflict("album_goals", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
     fun getAlbumGoalsWithProgress(): List<AlbumGoalItem> {
@@ -603,13 +603,19 @@ class DynamoDbHelper private constructor(context: Context) :
             while (c.moveToNext()) {
                 val normA = c.getString(3)
                 val normAlb = c.getString(4)
-                var heard = 0
+                val matchedTitles = HashSet<String>()
                 db.rawQuery(
-                    "SELECT COUNT(DISTINCT norm_title) FROM scrobble_history WHERE norm_artist = ? AND LOWER(album) LIKE ?",
-                    arrayOf(normA, "%$normAlb%"),
+                    "SELECT DISTINCT norm_title, album FROM scrobble_history WHERE norm_artist = ? AND album != ''",
+                    arrayOf(normA),
                 ).use { hc ->
-                    if (hc.moveToFirst()) heard = hc.getInt(0)
+                    while (hc.moveToNext()) {
+                        val histAlb = hc.getString(1).trim().lowercase(java.util.Locale.US)
+                        val isMatch = histAlb == normAlb ||
+                            (normAlb.length >= 5 && (histAlb.startsWith("$normAlb (") || histAlb.startsWith("$normAlb [")))
+                        if (isMatch) matchedTitles.add(hc.getString(0))
+                    }
                 }
+                val heard = matchedTitles.size
                 val target = c.getInt(5).coerceAtLeast(1)
                 val isDone = c.getInt(8) == 1 || heard >= target
                 out.add(
