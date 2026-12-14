@@ -56,3 +56,11 @@ Requires **JDK 17** and **Android SDK (API 35)**. No Rust or NDK toolchain is ne
 ```
 
 The built APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+---
+
+## Credits & License (GPL-3.0)
+- **Original work:** Created by **Isaac Mills** ([`StratusFearMe21/listenbrainz-poweramp`](https://github.com/StratusFearMe21/listenbrainz-poweramp), 2023–2025).
+- **Modifications (2026-12-14, `brownkemosabe`):** Rewritten in pure Kotlin for Android 11–17 (`targetSdk 35`) with fixed SAF path resolution, ID3v2/MP4/FLAC/Ogg tag & MBID parsing, non-blocking ListenBrainz client & offline queue, Doze-resilient scrobble timing, auto-sleep/auto-wake via `NotificationListenerService`, and YouTube Music + TuneIn Radio support. See [`NOTICE`](NOTICE) for the full change summary.
+- **License:** Licensed under the **GNU General Public License v3.0 (GPL-3.0)** - see [`LICENSE`](LICENSE). In accordance with GPL-3.0, if you share the compiled `.apk` externally, include a copy of `LICENSE` and make the corresponding source code available under GPL-3.0.
+

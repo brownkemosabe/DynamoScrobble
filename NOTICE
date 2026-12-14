@@ -1,0 +1,18 @@
+ListenBrainz Scrobbler for Poweramp (+ YouTube Music & TuneIn Radio)
+Derivative work based on:
+  https://github.com/StratusFearMe21/listenbrainz-poweramp
+  Original author: Isaac Mills (StratusFearMe21), 2023-2025
+
+Modified by: brownkemosabe
+Modification date: 2026-12-14
+Summary of modifications:
+  - Rewrote the scrobbling engine, ListenBrainz HTTP client, offline queue,
+    and audio tag/MBID parser (ID3v2, MP4/M4A, FLAC, Ogg/Opus) in pure Kotlin
+    for Android 11-17 (API 30-35+).
+  - Fixed SAF document URI resolution, pause/resume timer handling, and
+    non-blocking API dispatch.
+  - Added auto-sleep/auto-wake via NotificationListenerService and support for
+    YouTube Music and TuneIn Radio MediaSession scrobbling.
+  - Added live diagnostics UI and universal nodpi APK packaging.
+
+License: GNU General Public License v3.0 (GPL-3.0). See LICENSE for full text.
