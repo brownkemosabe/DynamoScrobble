@@ -94,6 +94,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvKpiArtists: TextView
     private lateinit var tvKpiPeak: TextView
     private lateinit var trendsClockBars: LinearLayout
+    private lateinit var tvTrendsEvolution: TextView
     private lateinit var trendsPillarsContainer: LinearLayout
     private lateinit var tvTrendsPillars: TextView
     private lateinit var trendsGenresChips: ChipGroup
@@ -111,6 +112,9 @@ class SettingsActivity : AppCompatActivity() {
     private var cachedDiscoveryPicks: List<DiscoveryPick> = emptyList()
     private var selectedDiscoverFilter: String = "All"
     private var autoEnrichedTrendsOnce: Boolean = false
+    private var renderTrendsJob: kotlinx.coroutines.Job? = null
+    private var renderDiscoverJob: kotlinx.coroutines.Job? = null
+    private var suppressDiscoverChipListener: Boolean = false
 
     // Sheets state
     private var activeLogSheetTextView: TextView? = null
@@ -126,7 +130,7 @@ class SettingsActivity : AppCompatActivity() {
         db = DynamoDbHelper.get(this)
         tagEngine = TagEnrichmentEngine(this, db, lastFmClient, discogsClient)
         syncManager = HistorySyncManager(this, db)
-        discoveryEngine = DiscoveryEngine(this, db, lastFmClient)
+        discoveryEngine = DiscoveryEngine(this, db, lastFmClient, discogsClient, tagEngine)
 
         val root = findViewById<View>(R.id.root_container)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -203,6 +207,7 @@ class SettingsActivity : AppCompatActivity() {
         tvKpiArtists = findViewById(R.id.tv_kpi_artists)
         tvKpiPeak = findViewById(R.id.tv_kpi_peak)
         trendsClockBars = findViewById(R.id.trends_clock_bars)
+        tvTrendsEvolution = findViewById(R.id.tv_trends_evolution)
         trendsPillarsContainer = findViewById(R.id.trends_pillars_container)
         tvTrendsPillars = findViewById(R.id.tv_trends_pillars)
         trendsGenresChips = findViewById(R.id.trends_genres_chips)
@@ -255,8 +260,10 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         // Discover controls
+        findViewById<MaterialButton>(R.id.btn_crate_dig).setOnClickListener { triggerCrateDig() }
         findViewById<MaterialButton>(R.id.btn_discover_refresh).setOnClickListener { refreshDiscoverPicks(forceNetwork = true) }
         findViewById<ChipGroup>(R.id.chip_group_discover).setOnCheckedStateChangeListener { _, checkedIds ->
+            if (suppressDiscoverChipListener) return@setOnCheckedStateChangeListener
             selectedDiscoverFilter = when (checkedIds.firstOrNull()) {
                 R.id.chip_disc_list -> "Listening List"
                 R.id.chip_disc_foryou -> "Pathbreaking"
@@ -389,17 +396,24 @@ class SettingsActivity : AppCompatActivity() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun renderTrends() {
-        lifecycleScope.launch {
-            val (pair, throwbacks) = withContext(Dispatchers.IO) {
+        renderTrendsJob?.cancel()
+        renderTrendsJob = lifecycleScope.launch {
+            val (triple, throwbacks) = withContext(Dispatchers.IO) {
                 val now = System.currentTimeMillis() / 1000L
                 val since = if (selectedTrendsRangeDays > 0) now - (selectedTrendsRangeDays.toLong() * 86_400L) else 0L
                 val rows = db.queryHistorySince(since, limit = 50_000)
+                val rows7d = db.queryHistorySince(now - 7L * 86_400L, limit = 5_000)
+                val rows30d = db.queryHistorySince(now - 30L * 86_400L, limit = 15_000)
                 val tagsMap = db.getAllArtistTagsMap()
                 val pillars = db.getUserPillars()
-                val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) } to db.historyCount()
-                comp to discoveryEngine.generateLocalPicks()
+                val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+                val rep7 = TrendsCalculator.compute(rows7d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+                val rep30 = TrendsCalculator.compute(rows30d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+                val evo = TrendsCalculator.computeEvolution(rep7, rep30)
+                Triple(comp, db.historyCount(), evo) to discoveryEngine.generateLocalPicks()
             }
-            val (report, cacheCount) = pair
+            val (report, cacheCount, evolution) = triple
+            tvTrendsEvolution.text = evolution.summaryLine
 
             if (report.totalListens == 0) {
                 tvTrendsSyncStatus.text = "Independent Explore mode (0 personal listens cached). Tap any style/genre below or Sync History."
@@ -436,8 +450,10 @@ class SettingsActivity : AppCompatActivity() {
                 trendsPlayersLegend.removeAllViews()
                 trendsTopArtistsContainer.removeAllViews()
                 trendsTopTracksContainer.removeAllViews()
+                trendsThrowbacksContainer.removeAllViews()
                 return@launch
             }
+            if (isFinishing || isDestroyed) return@launch
 
             tvTrendsSyncStatus.text = "Local cache: $cacheCount listens • ${report.totalListens} in this range"
             tvKpiListens.text = report.totalListens.toString()
@@ -734,6 +750,104 @@ class SettingsActivity : AppCompatActivity() {
         return container
     }
 
+    private fun selectDiscoverAllFilterSilently() {
+        selectedDiscoverFilter = "All"
+        suppressDiscoverChipListener = true
+        findViewById<ChipGroup>(R.id.chip_group_discover).check(R.id.chip_disc_all)
+        suppressDiscoverChipListener = false
+    }
+
+    private fun triggerCrateDig() {
+        val lbToken = getEffectiveLbToken()
+        val dgToken = SecurePrefs.getSecret(this, "discogs_token")
+        if (lbToken.isBlank() && dgToken.isBlank()) {
+            Toast.makeText(this, "Connect ListenBrainz or Discogs to Crate Dig", Toast.LENGTH_SHORT).show()
+            return
+        }
+        selectDiscoverAllFilterSilently()
+        tvDiscoverStatus.text = "Digging rare crates & iconic labels..."
+        lifecycleScope.launch {
+            val picks = withContext(Dispatchers.IO) {
+                discoveryEngine.generateCrateDigPicks(lbToken, dgToken)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (picks.isNotEmpty()) {
+                cachedDiscoveryPicks = picks
+            } else {
+                Toast.makeText(this@SettingsActivity, "No crate picks returned - try again", Toast.LENGTH_SHORT).show()
+            }
+            renderDiscoverCards()
+        }
+    }
+
+    private fun showLinerNotesSheet(pick: DiscoveryPick) {
+        val dgToken = SecurePrefs.getSecret(this, "discogs_token")
+        val dialog = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(22))
+            setBackgroundColor(getColor(R.color.app_card))
+        }
+        val titleTv = TextView(this).apply {
+            text = pick.title
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val artistTv = TextView(this).apply {
+            text = pick.artist + if (pick.album.isNotBlank() && !pick.album.equals(pick.title, true)) " • ${pick.album}" else ""
+            setTextColor(getColor(R.color.app_accent))
+            textSize = 13f
+            setPadding(0, dp(2), 0, dp(8))
+        }
+        val reasonTv = TextView(this).apply {
+            text = "Why this pick: ${pick.reason}"
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 13f
+            setPadding(0, 0, 0, dp(10))
+        }
+        val bioTv = TextView(this).apply {
+            text = if (dgToken.isNotBlank()) "Loading Discogs liner notes..." else "Connect Discogs for artist liner notes."
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 12f
+            setPadding(0, 0, 0, dp(14))
+        }
+        if (dgToken.isNotBlank()) {
+            lifecycleScope.launch {
+                val bio = withContext(Dispatchers.IO) { discogsClient.fetchArtistBioSnippet(dgToken, pick.artist) }
+                if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                    bioTv.text = if (bio.isNotBlank()) bio else "No additional Discogs profile notes."
+                }
+            }
+        }
+        val playBtn = MaterialButton(this).apply {
+            text = "Play Now"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                bottomMargin = dp(8)
+            }
+            setOnClickListener {
+                dialog.dismiss()
+                launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri)
+            }
+        }
+        val moreBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Dive Deeper on ${pick.artist}"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+            setOnClickListener {
+                dialog.dismiss()
+                diveDeeperOnArtist(pick.artist)
+            }
+        }
+        root.addView(titleTv)
+        root.addView(artistTv)
+        root.addView(reasonTv)
+        root.addView(bioTv)
+        root.addView(playBtn)
+        root.addView(moreBtn)
+        dialog.setContentView(root)
+        dialog.show()
+    }
+
     private fun showSubgenreDeepDiveSheet(genreLabel: String) {
         val nearby = tagEngine.findNearbyEnaoGenres(genreLabel, limit = 4)
         val dialog = BottomSheetDialog(this)
@@ -815,11 +929,33 @@ class SettingsActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun diveDeeperOnArtist(artist: String) {
+        val lbToken = getEffectiveLbToken()
+        selectDiscoverAllFilterSilently()
+        bottomNav.selectedItemId = R.id.nav_discover
+        if (lbToken.isBlank()) {
+            Toast.makeText(this, "Connect ListenBrainz to dive deeper on $artist", Toast.LENGTH_SHORT).show()
+            return
+        }
+        tvDiscoverStatus.text = "Diving deeper from $artist..."
+        lifecycleScope.launch {
+            val picks = withContext(Dispatchers.IO) {
+                discoveryEngine.generateArtistDeepDivePicks(artist, lbToken)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (picks.isNotEmpty()) {
+                cachedDiscoveryPicks = picks
+            } else {
+                Toast.makeText(this@SettingsActivity, "No additional matches for $artist", Toast.LENGTH_SHORT).show()
+            }
+            renderDiscoverCards()
+        }
+    }
+
     private fun exploreTagInDiscover(tag: String, label: String) {
         val lbToken = getEffectiveLbToken()
         val dgToken = SecurePrefs.getSecret(this, "discogs_token")
-        selectedDiscoverFilter = "All"
-        findViewById<ChipGroup>(R.id.chip_group_discover).check(R.id.chip_disc_all)
+        selectDiscoverAllFilterSilently()
         bottomNav.selectedItemId = R.id.nav_discover
         if (lbToken.isBlank() && dgToken.isBlank()) {
             Toast.makeText(this, "Connect ListenBrainz or Discogs to explore $label", Toast.LENGTH_SHORT).show()
@@ -830,8 +966,11 @@ class SettingsActivity : AppCompatActivity() {
             val picks = withContext(Dispatchers.IO) {
                 discoveryEngine.generateIndependentGenrePicks(tag, lbToken, dgToken)
             }
+            if (isFinishing || isDestroyed) return@launch
             if (picks.isNotEmpty()) {
                 cachedDiscoveryPicks = picks
+            } else {
+                Toast.makeText(this@SettingsActivity, "No matches for $label right now", Toast.LENGTH_SHORT).show()
             }
             renderDiscoverCards()
         }
@@ -862,7 +1001,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun renderDiscoverCards() {
-        lifecycleScope.launch {
+        renderDiscoverJob?.cancel()
+        renderDiscoverJob = lifecycleScope.launch {
             val savedList = withContext(Dispatchers.IO) { db.getListeningList() }
             if (isFinishing || isDestroyed) return@launch
             val savedByKey = savedList.associateBy { TrackNormalizer.buildKey(it.artist, it.title) }
@@ -916,6 +1056,7 @@ class SettingsActivity : AppCompatActivity() {
                 card.findViewById<TextView>(R.id.tv_pick_reason).text = pick.reason
                 card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
                 card.findViewById<TextView>(R.id.tv_pick_artist).text = pick.artist
+                card.setOnClickListener { showLinerNotesSheet(pick) }
 
                 card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
                     launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri)

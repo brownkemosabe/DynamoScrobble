@@ -151,6 +151,87 @@ class DiscogsClient(
         }.getOrDefault(emptyList())
     }
 
+    suspend fun searchLandmarkReleasesByLabel(
+        rawToken: String,
+        label: String,
+        limit: Int = 3,
+    ): List<DiscogsMasterRelease> {
+        val token = rawToken.trim()
+        if (token.isEmpty() || label.isBlank()) return emptyList()
+        val url = "https://api.discogs.com/database/search?label=${URLEncoder.encode(label, "UTF-8")}" +
+            "&type=master&sort=have&sort_order=desc&per_page=$limit"
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Discogs token=$token")
+            .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
+            .get()
+            .build()
+        return runCatching {
+            executeCancellable(req) { resp ->
+                if (!resp.isSuccessful) return@executeCancellable emptyList()
+                val results = JSONObject(resp.body?.string().orEmpty()).optJSONArray("results")
+                    ?: return@executeCancellable emptyList()
+                val out = mutableListOf<DiscogsMasterRelease>()
+                for (i in 0 until results.length()) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val fullTitle = item.optString("title", "").trim()
+                    val splitIdx = fullTitle.indexOf(" - ")
+                    if (splitIdx <= 0) continue
+                    val artist = fullTitle.substring(0, splitIdx).trim()
+                    val album = fullTitle.substring(splitIdx + 3).trim()
+                    if (artist.isBlank() || album.isBlank()) continue
+                    val year = item.optString("year", "").trim()
+                    val lbl = item.optJSONArray("label")?.optString(0)?.trim().orEmpty().ifBlank { label }
+                    val styles = mutableListOf<String>()
+                    val stArr = item.optJSONArray("style")
+                    if (stArr != null) {
+                        for (s in 0 until stArr.length()) {
+                            stArr.optString(s).trim().takeIf { it.isNotBlank() }?.let { styles.add(it) }
+                        }
+                    }
+                    out.add(DiscogsMasterRelease(artist, album, year, lbl, styles))
+                }
+                out
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchArtistBioSnippet(rawToken: String, artist: String): String {
+        val token = rawToken.trim()
+        if (token.isEmpty() || artist.isBlank()) return ""
+        val searchUrl = "https://api.discogs.com/database/search?q=${URLEncoder.encode(artist, "UTF-8")}&type=artist&per_page=1"
+        val searchReq = Request.Builder()
+            .url(searchUrl)
+            .header("Authorization", "Discogs token=$token")
+            .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
+            .get()
+            .build()
+        val artistId = runCatching {
+            executeCancellable(searchReq) { resp ->
+                if (!resp.isSuccessful) 0L
+                else JSONObject(resp.body?.string().orEmpty()).optJSONArray("results")?.optJSONObject(0)?.optLong("id", 0L) ?: 0L
+            }
+        }.getOrDefault(0L)
+        if (artistId <= 0L) return ""
+
+        val detailReq = Request.Builder()
+            .url("https://api.discogs.com/artists/$artistId")
+            .header("Authorization", "Discogs token=$token")
+            .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
+            .get()
+            .build()
+        return runCatching {
+            executeCancellable(detailReq) { resp ->
+                if (!resp.isSuccessful) ""
+                else JSONObject(resp.body?.string().orEmpty()).optString("profile", "")
+                    .replace(Regex("\\[/?[^\\]]+\\]"), "")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .take(360)
+            }
+        }.getOrDefault("")
+    }
+
     private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =
         suspendCancellableCoroutine { cont ->
             val call = httpClient.newCall(req)

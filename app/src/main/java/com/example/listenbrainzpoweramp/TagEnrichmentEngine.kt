@@ -155,7 +155,11 @@ class TagEnrichmentEngine(
         val origin = findEnaoCoord(listOf(tag)) ?: return emptyList()
         val lowTag = tag.trim().lowercase(Locale.US)
         return enaoMap.entries
-            .filter { (k, _) -> k != lowTag }
+            .filter { (k, c) ->
+                val dx = c.x - origin.x
+                val dy = c.y - origin.y
+                k != lowTag && (dx * dx + dy * dy) > 0.0001
+            }
             .sortedBy { (_, c) ->
                 val dx = c.x - origin.x
                 val dy = c.y - origin.y
@@ -163,6 +167,18 @@ class TagEnrichmentEngine(
             }
             .take(limit)
             .map { (k, _) -> k.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() } }
+    }
+
+    fun findExtrapolatedGenre(targetX: Double, targetY: Double, excludeGenres: Set<String>): String? {
+        val cx = targetX.coerceIn(0.0, 1.0)
+        val cy = targetY.coerceIn(0.0, 1.0)
+        return enaoMap.entries
+            .filter { (k, _) -> k !in excludeGenres }
+            .minByOrNull { (_, c) ->
+                val dx = c.x - cx
+                val dy = c.y - cy
+                dx * dx + dy * dy
+            }?.key
     }
 
     companion object {

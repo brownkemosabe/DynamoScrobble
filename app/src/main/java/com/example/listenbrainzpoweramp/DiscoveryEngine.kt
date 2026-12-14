@@ -33,6 +33,7 @@ class DiscoveryEngine(
     private val db: DynamoDbHelper,
     private val lastFmClient: LastFmClient = LastFmClient(),
     private val discogsClient: DiscogsClient = DiscogsClient(),
+    private val tagEngine: TagEnrichmentEngine = TagEnrichmentEngine(context, db),
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -98,6 +99,87 @@ class DiscoveryEngine(
         return picks
     }
 
+    suspend fun generateCrateDigPicks(
+        lbToken: String,
+        discogsToken: String,
+    ): List<DiscoveryPick> {
+        val picks = mutableListOf<DiscoveryPick>()
+        val crateStyles = listOf(
+            "Spiritual Jazz", "Modal Jazz", "Soul-Jazz", "Post-Bop", "Afrobeat",
+            "Krautrock", "Dub", "Bossa Nova", "Shoegaze", "Trip Hop", "Desert Blues",
+        )
+        val iconicLabels = listOf(
+            "Blue Note", "Impulse!", "ECM Records", "Prestige", "Warp Records", "4AD", "Strut",
+        )
+        val chosenStyle = crateStyles.random()
+        val chosenLabel = iconicLabels.random()
+
+        if (discogsToken.isNotBlank()) {
+            discogsClient.searchLandmarkReleasesByStyle(discogsToken, chosenStyle, limit = 3).forEach { rel ->
+                val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
+                picks.add(
+                    DiscoveryPick(
+                        artist = rel.artist,
+                        title = rel.album,
+                        album = rel.album,
+                        lane = "Pathbreaking",
+                        reason = "Crate Dig ($chosenStyle)" + if (meta.isNotBlank()) " • $meta" else "",
+                    )
+                )
+            }
+            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 3).forEach { rel ->
+                val styleHint = rel.styles.take(2).joinToString(", ")
+                picks.add(
+                    DiscoveryPick(
+                        artist = rel.artist,
+                        title = rel.album,
+                        album = rel.album,
+                        lane = "Builds On",
+                        reason = buildString {
+                            append("Label Lineage: $chosenLabel")
+                            if (rel.year.isNotBlank()) append(" (${rel.year})")
+                            if (styleHint.isNotBlank()) append(" • $styleHint")
+                        },
+                    )
+                )
+            }
+        }
+        if (lbToken.isNotBlank()) {
+            picks.addAll(
+                fetchLbRadioPrompt(
+                    prompt = "tag:(${chosenStyle.lowercase(java.util.Locale.US)})",
+                    reason = "Deep Crate: $chosenStyle (obscure cuts)",
+                    lane = "Pathbreaking",
+                    mode = "hard",
+                    token = lbToken,
+                    excludeKeys = emptySet(),
+                    limit = 5,
+                )
+            )
+        }
+        val (verified, _) = DynamoQaGate.verifyRecommendations(picks, emptySet())
+        return verified
+    }
+
+    suspend fun generateArtistDeepDivePicks(
+        artist: String,
+        lbToken: String,
+    ): List<DiscoveryPick> {
+        val primary = TrackNormalizer.primaryArtist(artist)
+        if (primary.isBlank() || lbToken.isBlank()) return emptyList()
+        val picks = fetchLbRadioPrompt(
+            prompt = "artist:($primary)",
+            reason = "Deep dive from $primary",
+            lane = "Builds On",
+            mode = "hard",
+            token = lbToken,
+            excludeKeys = emptySet(),
+            limit = 8,
+        )
+        val (verified, _) = DynamoQaGate.verifyRecommendations(picks, emptySet())
+        return verified
+    }
+
     suspend fun generateIndependentGenrePicks(
         tag: String,
         lbToken: String,
@@ -148,12 +230,16 @@ class DiscoveryEngine(
         val now = System.currentTimeMillis() / 1000L
 
         val thirtyDaysAgo = now - 30L * 24L * 3600L
+        val sevenDaysAgo = now - 7L * 24L * 3600L
         val recentRows = db.queryHistorySince(thirtyDaysAgo, limit = 5_000)
+        val recent7dRows = recentRows.filter { it.listenedAt >= sevenDaysAgo }
         val allHistory = db.queryHistorySince(0L, limit = 30_000)
         val allPlayedKeys = allHistory.map { "${it.normArtist}|${it.normTitle}" }.toHashSet()
         val seedRows = if (recentRows.isNotEmpty()) recentRows else allHistory.take(500)
         val artistTagsMap = db.getAllArtistTagsMap()
-        val trends30d = TrendsCalculator.compute(seedRows, artistTagsMap, db.getUserPillars())
+        val enaoLookup: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
+        val trends30d = TrendsCalculator.compute(seedRows, artistTagsMap, db.getUserPillars(), enaoLookup)
+        val trends7d = TrendsCalculator.compute(recent7dRows, artistTagsMap, db.getUserPillars(), enaoLookup)
         val topGenreHint = trends30d.genres.firstOrNull { !it.name.equals("Unclassified", true) }?.name
 
         fun addIfNew(pick: DiscoveryPick) {
@@ -164,8 +250,23 @@ class DiscoveryEngine(
             }
         }
 
-        // 1. PATHBREAKING: Every Noise frontier leap + Discogs Landmark Album for that frontier
-        val frontierTag = pickEnaoFrontierGenre(trends30d.genres.map { it.name.lowercase(java.util.Locale.US) })
+        // 1. PATHBREAKING: Sonic Vector Extrapolation (7d -> 30d shift) + Every Noise frontier + Discogs Landmark Album
+        val knownGenreSet = trends30d.genres.map { it.name.lowercase(java.util.Locale.US) }.toSet()
+        val extrapolatedTag = if (trends7d.avgEnaoX != null && trends30d.avgEnaoX != null &&
+            trends7d.avgEnaoY != null && trends30d.avgEnaoY != null
+        ) {
+            val tx = trends7d.avgEnaoX + (trends7d.avgEnaoX - trends30d.avgEnaoX) * 1.5
+            val ty = trends7d.avgEnaoY + (trends7d.avgEnaoY - trends30d.avgEnaoY) * 1.5
+            tagEngine.findExtrapolatedGenre(tx, ty, knownGenreSet)
+        } else null
+        val frontierTag = extrapolatedTag ?: pickEnaoFrontierGenre(knownGenreSet.toList())
+        val frontierReason = if (extrapolatedTag != null) {
+            "Sonic Extrapolation (7d->30d shift) -> $frontierTag"
+        } else if (topGenreHint != null) {
+            "Frontier leap from $topGenreHint -> $frontierTag"
+        } else {
+            "Pathbreaking frontier: $frontierTag"
+        }
         if (discogsToken.isNotBlank()) {
             discogsClient.searchLandmarkReleasesByStyle(discogsToken, frontierTag, limit = 2).forEach { rel ->
                 val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
@@ -183,11 +284,7 @@ class DiscoveryEngine(
         if (lbToken.isNotBlank()) {
             fetchLbRadioPrompt(
                 prompt = "tag:($frontierTag)",
-                reason = if (topGenreHint != null) {
-                    "Frontier leap from $topGenreHint -> $frontierTag"
-                } else {
-                    "Pathbreaking frontier: $frontierTag"
-                },
+                reason = frontierReason,
                 lane = "Pathbreaking",
                 mode = "hard",
                 token = lbToken,
@@ -283,22 +380,23 @@ class DiscoveryEngine(
 
     private fun pickEnaoFrontierGenre(knownGenres: List<String>): String {
         val candidates = listOf(
+            "spiritual jazz" to listOf("jazz", "free jazz", "post bop"),
             "jazz fusion" to listOf("jazz", "hard bop", "blues"),
+            "afrobeat" to listOf("funk", "soul", "jazz"),
+            "krautrock" to listOf("progressive rock", "electronic", "psychedelic"),
             "post-rock" to listOf("rock", "indie rock", "ambient"),
             "trip-hop" to listOf("electronic", "hip-hop", "downtempo"),
+            "dub" to listOf("reggae", "electronic", "ambient"),
             "shoegaze" to listOf("alternative rock", "indie rock", "dream pop"),
             "idm" to listOf("electronic", "ambient", "techno"),
             "neo-soul" to listOf("soul", "funk", "r&b"),
-            "progressive rock" to listOf("classic rock", "hard rock", "rock"),
+            "bossa nova" to listOf("cool jazz", "jazz", "latin"),
         )
-        for ((frontier, triggers) in candidates) {
-            if (knownGenres.any { g -> triggers.any { t -> t in g } } &&
+        val matches = candidates.filter { (frontier, triggers) ->
+            knownGenres.any { g -> triggers.any { t -> t in g } } &&
                 knownGenres.none { g -> frontier in g }
-            ) {
-                return frontier
-            }
-        }
-        return "trip-hop"
+        }.map { it.first }
+        return if (matches.isNotEmpty()) matches.random() else candidates.random().first
     }
 
     private suspend fun fetchCreatedForPicks(username: String, token: String): List<DiscoveryPick> {
@@ -618,9 +716,12 @@ class DiscoveryEngine(
         fun hasLocalAudioMatch(context: Context, artist: String, title: String): Uri? {
             val normA = TrackNormalizer.normalizeArtist(artist)
             val normT = TrackNormalizer.normalizeTitle(title)
+            val token = normT.split(' ').firstOrNull { it.length >= 3 } ?: normT.take(12)
+            val safeToken = token.replace("%", "").replace("_", "")
+            if (safeToken.isBlank()) return null
             val proj = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.TITLE)
             val sel = "${MediaStore.Audio.Media.TITLE} LIKE ?"
-            val args = arrayOf("%${title.take(24)}%")
+            val args = arrayOf("%$safeToken%")
             return runCatching {
                 context.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, proj, sel, args, null)?.use { c ->
                     while (c.moveToNext()) {

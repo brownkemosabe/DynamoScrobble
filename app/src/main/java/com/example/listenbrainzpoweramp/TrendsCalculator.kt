@@ -30,6 +30,16 @@ data class TrendsReport(
     val topTracks: List<TopTrackSummary>,
     val peakHour: Int?,
     val hourlyCounts: List<Int> = List(24) { 0 },
+    val avgEnaoX: Double? = null,
+    val avgEnaoY: Double? = null,
+)
+
+data class EvolutionSnapshot(
+    val deltaElectricX: Double,
+    val deltaEnergyY: Double,
+    val risingGenres: List<String>,
+    val surgingArtists: List<String>,
+    val summaryLine: String,
 )
 
 object TrendsCalculator {
@@ -55,6 +65,9 @@ object TrendsCalculator {
         val themeCounts = mutableMapOf<String, Int>()
         val genreCounts = mutableMapOf<String, Int>()
         val hourCounts = IntArray(24)
+        var sumEnaoX = 0.0
+        var sumEnaoY = 0.0
+        var enaoSamples = 0
         val cal = Calendar.getInstance()
         val artistEnaoMemo = HashMap<String, EnaoCoord?>(256)
         val artistPillarMemo = HashMap<String, String>(256)
@@ -80,12 +93,18 @@ object TrendsCalculator {
             val cached = artistTags[r.normArtist]
             val combinedTags = ((cached?.tags ?: emptyList()) + r.genres).distinct()
             val memoKey = "${r.normArtist}|$src|${r.genres.joinToString(",")}"
-            val enao = artistEnaoMemo.getOrPut(r.normArtist) {
+            val enaoMemoKey = "${r.normArtist}|${r.genres.joinToString(",")}"
+            val enao = artistEnaoMemo.getOrPut(enaoMemoKey) {
                 if (cached?.enaoX != null && cached.enaoY != null) {
                     EnaoCoord(cached.enaoX, cached.enaoY, cached.enaoCluster.removeSuffix("|dg"))
                 } else {
                     enaoLookup(combinedTags)
                 }
+            }
+            if (enao != null) {
+                sumEnaoX += enao.x
+                sumEnaoY += enao.y
+                enaoSamples += 1
             }
 
             val pillar = artistPillarMemo.getOrPut(memoKey) {
@@ -136,7 +155,41 @@ object TrendsCalculator {
             topTracks = topTracks,
             peakHour = peakHour,
             hourlyCounts = hourCounts.toList(),
+            avgEnaoX = if (enaoSamples > 0) sumEnaoX / enaoSamples else null,
+            avgEnaoY = if (enaoSamples > 0) sumEnaoY / enaoSamples else null,
         )
+    }
+
+    fun computeEvolution(recent7d: TrendsReport, baseline30d: TrendsReport): EvolutionSnapshot {
+        val hasCoords = recent7d.avgEnaoX != null && baseline30d.avgEnaoX != null &&
+            recent7d.avgEnaoY != null && baseline30d.avgEnaoY != null
+        val dx = if (hasCoords) recent7d.avgEnaoX!! - baseline30d.avgEnaoX!! else 0.0
+        val dy = if (hasCoords) recent7d.avgEnaoY!! - baseline30d.avgEnaoY!! else 0.0
+        val baseGenrePct = baseline30d.genres.associate { it.name to it.percent }
+        val risingGenres = recent7d.genres
+            .filter { !it.name.equals("Unclassified", true) && it.percent > (baseGenrePct[it.name] ?: 0) }
+            .take(3)
+            .map { it.name }
+        val baseArtistMap = baseline30d.topArtists.associate { it.name to it.count }
+        val surgingArtists = recent7d.topArtists
+            .filter { a ->
+                val b = baseArtistMap[a.name]
+                (b == null && a.count >= 3) || (b != null && b > 0 && a.count >= (b * 0.4))
+            }
+            .take(3)
+            .map { it.name }
+
+        val parts = mutableListOf<String>()
+        if (hasCoords && kotlin.math.abs(dx) >= 0.02) {
+            parts.add(if (dx > 0) "More Electronic (+${String.format(Locale.US, "%.2f", dx)})" else "More Acoustic (${String.format(Locale.US, "%.2f", dx)})")
+        }
+        if (hasCoords && kotlin.math.abs(dy) >= 0.02) {
+            parts.add(if (dy > 0) "Higher Energy (+${String.format(Locale.US, "%.2f", dy)})" else "Deeper / Atmospheric (${String.format(Locale.US, "%.2f", dy)})")
+        }
+        if (risingGenres.isNotEmpty()) parts.add("Rising: ${risingGenres.joinToString(", ")}")
+        if (surgingArtists.isNotEmpty()) parts.add("Surging: ${surgingArtists.joinToString(", ")}")
+        val summary = if (parts.isNotEmpty()) parts.joinToString(" • ") else "Steady sonic profile - tap Crate Dig to break new ground."
+        return EvolutionSnapshot(dx, dy, risingGenres, surgingArtists, summary)
     }
 
     private fun normalizePlayerLabel(raw: String): String {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.0] - 2026-12-14
+### Added (Taste Evolution, Sonic Extrapolation, Crate Digging & Liner Notes)
+- **Taste Evolution & Sonic Extrapolation (`TrendsCalculator.computeEvolution` & `TagEnrichmentEngine.findExtrapolatedGenre`):** Tracks your 7-day vs 30-day Every Noise `(x, y)` acoustic/energy shift, rising genres, and surging artists in **Trends**, and extrapolates the next unexplored genre along your taste vector in **Discover**.
+- **Crate Dig Mode (`btn_crate_dig`):** One-tap serendipity digger pulling rare cuts (`mode=hard`) + Discogs landmark releases by style (`Spiritual Jazz`, `Modal Jazz`, `Afrobeat`, `Krautrock`, `Dub`, `Bossa Nova`, `Desert Blues`) and iconic record labels (`Blue Note`, `Impulse!`, `ECM Records`, `Prestige`, `Warp Records`, `4AD`, `Strut`).
+- **Liner Notes Sheet (`showLinerNotesSheet`):** Tapping any Discover card opens its full rationale, BBCode-cleaned Discogs artist profile/liner notes (`fetchArtistBioSnippet`), `Play Now`, and `Dive Deeper on <Artist>`.
+- **Expanded Subgenre Atlas & Strict `/qa` Fixes:** Added 20 aficionado subgenres (`spiritual jazz`, `modal jazz`, `soul jazz`, `post-bop`, `cool jazz`, `bebop`, `afrobeat`, `bossa nova`, `krautrock`, `dub`, `desert blues`, `qawwali`, `ghazal`, `dream pop`, `math rock`, `jungle`, `breakbeat`, `minimalism`), fixed `computeEvolution` null-coordinate guard, `findNearbyEnaoGenres` zero-distance exclusion, `generateCrateDigPicks` label-reason precedence, `hasLocalAudioMatch` remaster/wildcard matching, and job-cancelled UI rendering.
+
 ## [3.4.0] - 2026-12-14
 ### Added (Aficionado Deep-Dive & Discogs Landmark Albums)
 - **Subgenre Deep-Dive Sheet:** Tapping any **Top Genres & Styles** chip in **Trends** opens an interactive lineage sheet showing matching artists in your library, nearby Every Noise styles (`TagEnrichmentEngine.findNearbyEnaoGenres`), and 1-tap deep exploration.
