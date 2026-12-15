@@ -2,6 +2,15 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.411] - Unreleased
+- Dive Deeper now resolves a real page: Wikipedia article (checked to be about a musician) -> Discogs artist page (only if the profile is 120+ readable characters) -> MusicBrainz artist page -> open web search. Genres: Wikipedia, then web search. Toast names the destination.
+- Notification Access: plain-language disclosure dialog before Android's settings screen.
+- Refresh no longer overwrites good cached picks with an empty result.
+- ForegroundService: a refused background start now stops cleanly instead of crashing.
+- TextFix keeps ZWJ/ZWNJ (needed for emoji and Persian/Indic text).
+- Release signing reads RELEASE_STORE_* from ~/.gradle/gradle.properties; no secrets in repo.
+- README: Listening Palette wording. Removed the stale nested repo/ copy; old APKs moved to releases/archive/.
+
 ## [0.410] - 2026-12-15
 ### Pre-1.0 polish from on-phone review
 - **Uniform cards:** every carousel card has the same height; Play/Save row pinned. Buttons and sheet actions grow with their text (wrap_content + 48dp minimum) instead of fixed heights.

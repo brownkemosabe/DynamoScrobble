@@ -849,7 +849,13 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        } catch (e: Exception) {
+            // Android can refuse a background foreground-service start; stop cleanly instead of crashing.
+            android.util.Log.w("ForegroundService", "startForeground refused: ${e.javaClass.simpleName}")
+            stopSelf()
+        }
     }
 
     private fun notifyLbErrorOnce(message: String) {

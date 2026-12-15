@@ -282,6 +282,49 @@ class DiscogsClient(
         return cleanDiscogsProfileText(rawProfile, names)
     }
 
+    /**
+     * Returns the public Discogs artist page URL only when the artist has a substantial profile (120+ readable characters),
+     * so the user is never sent to an empty page. Null otherwise.
+     */
+    suspend fun findProfiledArtistPage(rawToken: String, artist: String): String? {
+        val token = rawToken.trim()
+        if (token.isEmpty() || artist.isBlank()) return null
+        val searchReq = Request.Builder()
+            .url("https://api.discogs.com/database/search?q=${URLEncoder.encode(artist, "UTF-8")}&type=artist&per_page=3")
+            .header("Authorization", "Discogs token=$token")
+            .header("User-Agent", "DynamoScrobble/0.410 +https://github.com/brownkemosabe/DynamoScrobble")
+            .get().build()
+        val hit = runCatching {
+            executeCancellable(searchReq) { resp ->
+                if (!resp.isSuccessful) null else {
+                    val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("results")
+                    val want = TrackNormalizer.normalizeArtist(artist)
+                    var found: Pair<Long, String>? = null
+                    if (arr != null) for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val title = o.optString("title", "").replace(Regex("\\s*\\(\\d+\\)$"), "")
+                        if (TrackNormalizer.normalizeArtist(title) == want) { found = o.optLong("id", 0L) to o.optString("uri", ""); break }
+                    }
+                    found
+                }
+            }
+        }.getOrNull() ?: return null
+        val (id, _) = hit
+        if (id <= 0L) return null
+        val detailReq = Request.Builder()
+            .url("https://api.discogs.com/artists/$id")
+            .header("Authorization", "Discogs token=$token")
+            .header("User-Agent", "DynamoScrobble/0.410 +https://github.com/brownkemosabe/DynamoScrobble")
+            .get().build()
+        val profile = runCatching {
+            executeCancellable(detailReq) { resp ->
+                if (!resp.isSuccessful) "" else JSONObject(resp.body?.string().orEmpty()).optString("profile", "")
+            }
+        }.getOrDefault("")
+        val readable = cleanDiscogsProfileText(profile)
+        return if (readable.length >= 120) "https://www.discogs.com/artist/$id" else null
+    }
+
     internal fun cleanDiscogsProfileText(raw: String, idNames: Map<String, String> = emptyMap()): String {
         if (raw.isBlank()) return ""
         var s = raw

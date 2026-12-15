@@ -42,4 +42,13 @@ class TextFixTest {
     @Test fun upperCaseEntityStaysUpper() {
         assertEquals("\u00C9cole", TextFix.clean("&Eacute;cole"))
     }
+    @Test fun diveResolverTitleMatching() {
+        assertTrue(DiveDeeperResolver.titleMatches("Miles Davis (trumpeter)", "Miles Davis"))
+        assertTrue(!DiveDeeperResolver.titleMatches("Miles Davis Jr.", "Miles Davis"))
+    }
+    @Test fun diveResolverRejectsNonMusicalAndDisambiguation() {
+        assertTrue(DiveDeeperResolver.looksMusical("standard", "American jazz trumpeter", ""))
+        assertTrue(!DiveDeeperResolver.looksMusical("standard", "American politician", "He served in the senate."))
+        assertTrue(!DiveDeeperResolver.looksMusical("disambiguation", "may refer to", "band or singer"))
+    }
 }

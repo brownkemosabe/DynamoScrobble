@@ -128,6 +128,11 @@
     <string name="ui_remove_from_listening_list">Remove from Listening List</string>
     <string name="ui_dive_deeper_on">Dive Deeper on %1$s</string>
     <string name="ui_dive_deeper_read">Dive deeper: read about %1$s</string>
+    <string name="ui_notif_access_title">Notification access</string>
+    <string name="ui_notif_access_body">To detect what you play, DynamoScrobble reads the media notification of the music apps you enable (title, artist, album and play state). It does not read other notifications. Track details are sent only to the ListenBrainz or Last.fm accounts you connect. Next you will see Android\'s Notification Access screen: switch DynamoScrobble on there.</string>
+    <string name="ui_continue">Continue</string>
+    <string name="ui_finding_a_page">Finding a page...</string>
+    <string name="ui_opening_on">Opening %1$s</string>
     <string name="ui_find_more_like">Find more like %1$s</string>
     <string name="ui_no_browser_found">No web browser found on this phone</string>
     <string name="ui_dive_deeper_into_landmark_albu">Landmark albums, deep cuts and related styles for %1$s</string>

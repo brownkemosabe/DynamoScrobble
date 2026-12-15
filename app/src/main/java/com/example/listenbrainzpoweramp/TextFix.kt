@@ -31,7 +31,7 @@ object TextFix {
         // Only real HTML tags; titles like "<Untitled>" must survive.
         s = s.replace(Regex("</?(?:b|i|u|em|strong|br|p|a|span|div|ul|ol|li|small|sup|sub)(?:\\s[^>]{0,60})?/?>", RegexOption.IGNORE_CASE), " ")
         s = s.replace("\uFFFD", "")
-            .replace(Regex("[\u200B-\u200F\u2060\uFEFF\u00AD]"), "")
+            .replace(Regex("[\u200B\u200E\u200F\u2060\uFEFF\u00AD]"), "")
             .replace(Regex("[\\p{Cc}&&[^\n\t]]"), "")
             .replace('\u00A0', ' ')
         s = s.replace(Regex("[ \t]{2,}"), " ")

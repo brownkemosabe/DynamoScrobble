@@ -318,9 +318,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         btnSetupToken.setOnClickListener { showConnectTokenSheet() }
-        btnSetupListener.setOnClickListener {
-            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        }
+        btnSetupListener.setOnClickListener { openNotificationAccessWithDisclosure() }
         btnSetupPermissions.setOnClickListener {
             if (!hasAudioAndNotificationPermissions()) {
                 requestNeededPermissions()
@@ -767,9 +765,7 @@ class SettingsActivity : AppCompatActivity() {
                 true
             }
             findPreference<Preference>("auto_wake")?.setOnPreferenceClickListener {
-                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.onFailure {
-                    Toast.makeText(requireContext(), getString(R.string.ui_open_notification_access_in_an), Toast.LENGTH_SHORT).show()
-                }
+                (activity as? SettingsActivity)?.openNotificationAccessWithDisclosure()
                 true
             }
             findPreference<Preference>("battery_opt")?.setOnPreferenceClickListener {

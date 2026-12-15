@@ -204,8 +204,19 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
         }
+        val idleText = text
         setOnClickListener {
-            openWebLink(wikipediaSearchUrl(TextFix.line(TrackNormalizer.primaryArtist(pick.artist))))
+            isEnabled = false
+            text = getString(R.string.ui_finding_a_page)
+            lifecycleScope.launch {
+                val link = DiveDeeperResolver.artistPage(pick.artist, discogsClient, dgToken)
+                isEnabled = true
+                text = idleText
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@showLinerNotesSheet, getString(R.string.ui_opening_on, link.label), Toast.LENGTH_SHORT).show()
+                    openWebLink(link.url)
+                }
+            }
         }
     }
     val similarBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -305,7 +316,20 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(10)
         }
-        setOnClickListener { openWebLink(wikipediaSearchUrl("$genreLabel music")) }
+        val idleText = text
+        setOnClickListener {
+            isEnabled = false
+            text = getString(R.string.ui_finding_a_page)
+            lifecycleScope.launch {
+                val link = DiveDeeperResolver.genrePage(genreLabel)
+                isEnabled = true
+                text = idleText
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@showSubgenreDeepDiveSheet, getString(R.string.ui_opening_on, link.label), Toast.LENGTH_SHORT).show()
+                    openWebLink(link.url)
+                }
+            }
+        }
     }
     root.addView(readBtn)
 
@@ -469,6 +493,11 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
             return@launch
         }
         val (picks, listSize) = result
+        if (picks.isEmpty() && hadPicks) {
+            // Never replace good cached picks with an empty result (offline or rate-limited refresh).
+            tvDiscoverStatus.text = getString(R.string.ui_couldn_t_refresh_picks)
+            return@launch
+        }
         cachedDiscoveryPicks = picks
         saveDiscoverPicks(picks)
         tvDiscoverStatus.text = getString(R.string.ui_new_picks_saved, picks.size, listSize)
@@ -949,9 +978,6 @@ internal fun SettingsActivity.currentAccentColor(): Int {
 }
 
 
-internal fun wikipediaSearchUrl(query: String): String =
-    "https://en.wikipedia.org/w/index.php?title=Special:Search&go=Go&search=" + java.net.URLEncoder.encode(query, "UTF-8")
-
 /** Opens an open-access page in the phone's default browser. Never throws. */
 internal fun SettingsActivity.openWebLink(url: String) {
     val uri = Uri.parse(url)
@@ -1029,4 +1055,19 @@ internal fun SettingsActivity.showCreditsSheet() {
     }
     root.addView(full)
     showScrollableSheet(dialog, root)
+}
+
+
+/** Prominent disclosure before sending the user to Android's Notification Access screen. */
+internal fun SettingsActivity.openNotificationAccessWithDisclosure() {
+    AlertDialog.Builder(this)
+        .setTitle(getString(R.string.ui_notif_access_title))
+        .setMessage(getString(R.string.ui_notif_access_body))
+        .setPositiveButton(getString(R.string.ui_continue)) { _, _ ->
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.onFailure {
+                Toast.makeText(this, getString(R.string.ui_open_notification_access_in_an), Toast.LENGTH_SHORT).show()
+            }
+        }
+        .setNegativeButton(android.R.string.cancel, null)
+        .show()
 }
