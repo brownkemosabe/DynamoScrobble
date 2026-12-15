@@ -180,24 +180,22 @@ object TrendsCalculator {
             .map { it.name }
 
         val parts = mutableListOf<String>()
-        if (hasCoords && kotlin.math.abs(dx) >= 0.02) {
-            parts.add(if (dx > 0) "More Electronic (+${String.format(Locale.US, "%.2f", dx)})" else "More Acoustic (${String.format(Locale.US, "%.2f", dx)})")
-        }
-        if (hasCoords && kotlin.math.abs(dy) >= 0.02) {
-            parts.add(if (dy > 0) "Higher Energy (+${String.format(Locale.US, "%.2f", dy)})" else "Deeper / Atmospheric (${String.format(Locale.US, "%.2f", dy)})")
-        }
-        if (risingGenres.isNotEmpty()) parts.add("Rising: ${risingGenres.joinToString(", ")}")
-        if (surgingArtists.isNotEmpty()) parts.add("Surging: ${surgingArtists.joinToString(", ")}")
+        val lean = mutableListOf<String>()
+        if (hasCoords && kotlin.math.abs(dx) >= 0.02) lean.add(if (dx > 0) "more electronic" else "more acoustic")
+        if (hasCoords && kotlin.math.abs(dy) >= 0.02) lean.add(if (dy > 0) "higher energy" else "calmer and more atmospheric")
+        if (lean.isNotEmpty()) parts.add("Lately you're leaning ${lean.joinToString(" and ")}")
+        if (risingGenres.isNotEmpty()) parts.add("Rising genres: ${risingGenres.joinToString(", ")}")
+        if (surgingArtists.isNotEmpty()) parts.add("On repeat this week: ${surgingArtists.joinToString(", ")}")
         if (hasCoords) {
             val spread = kotlin.math.hypot(dx, dy)
             val label = when {
-                spread >= 0.15 -> "Big Shift"
-                spread >= 0.05 -> "Evolving"
-                else -> "Focused"
+                spread >= 0.15 -> "a big change from your usual"
+                spread >= 0.05 -> "branching out"
+                else -> "sticking to what you know"
             }
-            parts.add("Trajectory: $label")
+            parts.add("Overall: $label")
         }
-        val summary = if (parts.isNotEmpty()) parts.joinToString(" • ") else "Steady sonic profile - tap Crate Dig to break new ground."
+        val summary = if (parts.isNotEmpty()) parts.joinToString("\n") else "Your taste is steady. Tap Deep Cuts in Discover to find something new."
         return EvolutionSnapshot(dx, dy, risingGenres, surgingArtists, summary)
     }
 

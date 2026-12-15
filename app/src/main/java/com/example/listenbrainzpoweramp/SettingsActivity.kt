@@ -331,6 +331,7 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.chip_disc_lateral -> "Fresh"
                 R.id.chip_disc_rediscover -> "Builds On"
                 R.id.chip_disc_radio -> "Weekly Gems"
+                R.id.chip_disc_cf -> "Listeners Like You"
                 else -> "All"
             }
             renderDiscoverCards()
@@ -850,7 +851,7 @@ class SettingsActivity : AppCompatActivity() {
         val lbToken = getEffectiveLbToken()
         val dgToken = SecurePrefs.getSecret(this, "discogs_token")
         if (lbToken.isBlank() && dgToken.isBlank()) {
-            Toast.makeText(this, "Connect ListenBrainz or Discogs to Crate Dig", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Connect ListenBrainz or Discogs to find deep cuts", Toast.LENGTH_SHORT).show()
             return
         }
         selectDiscoverAllFilterSilently()
@@ -1116,17 +1117,32 @@ class SettingsActivity : AppCompatActivity() {
         val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
         val dgToken = SecurePrefs.getSecret(this, "discogs_token")
 
-        tvDiscoverStatus.text = "Exploring what's new & pathbreaking..."
+        tvDiscoverStatus.text = "Finding music for you..."
+        if (cachedDiscoveryPicks.isEmpty()) {
+            discoverCardsContainer.removeAllViews()
+            addEmptyDiscoverNote("Finding music based on what you play. The first search can take up to a minute.")
+        }
         lifecycleScope.launch {
-            val (picks, listSize) = withContext(Dispatchers.IO) {
-                val p = discoveryEngine.generatePicks(
-                    lbUsername = lbUser,
-                    lbToken = lbToken,
-                    lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
-                    discogsToken = dgToken,
-                )
-                p to db.getListeningList().size
+            val result = withContext(Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(75_000L) {
+                    runCatching {
+                        val p = discoveryEngine.generatePicks(
+                            lbUsername = lbUser,
+                            lbToken = lbToken,
+                            lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
+                            discogsToken = dgToken,
+                        )
+                        p to db.getListeningList().size
+                    }.getOrNull()
+                }
             }
+            if (result == null) {
+                tvDiscoverStatus.text = "Couldn't load picks"
+                discoverCardsContainer.removeAllViews()
+                addEmptyDiscoverNote("We couldn't reach the music services. Check your connection and tap Refresh to try again.")
+                return@launch
+            }
+            val (picks, listSize) = result
             cachedDiscoveryPicks = picks
             tvDiscoverStatus.text = "${picks.size} new picks • $listSize saved"
             renderDiscoverCards()
@@ -1461,7 +1477,7 @@ class SettingsActivity : AppCompatActivity() {
                 cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter }
             }
             if (filtered.isEmpty()) {
-                addEmptyDiscoverNote("No picks in this lane yet. Tap Refresh or sync your history under Trends.")
+                addEmptyDiscoverNote("Nothing here yet. Tap Refresh, or sync your history under Trends so we know your taste.")
                 return@launch
             }
 
@@ -1529,10 +1545,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun bindLaneBadge(tv: TextView, lane: String) {
         val (label, bgColor) = when (lane) {
-            "Pathbreaking" -> "Pathbreaking" to 0xFF3E271E.toInt()
-            "Fresh" -> "What's New" to 0xFF1E3329.toInt()
-            "Builds On" -> "Builds On" to 0xFF1F2D3D.toInt()
-            "Weekly Gems" -> "Weekly Gems" to 0xFF2E223A.toInt()
+            "Pathbreaking" -> "Something Different" to 0xFF3E271E.toInt()
+            "Fresh" -> "New Releases" to 0xFF1E3329.toInt()
+            "Builds On" -> "Because You Listen" to 0xFF1F2D3D.toInt()
+            "Weekly Gems" -> "Weekly Picks" to 0xFF2E223A.toInt()
+            "Listeners Like You" -> "Listeners Like You" to 0xFF2A3A2E.toInt()
             else -> lane to 0xFF2A2F42.toInt()
         }
         tv.text = label
