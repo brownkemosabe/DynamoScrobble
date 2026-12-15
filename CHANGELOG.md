@@ -2,7 +2,7 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
-## [0.411] - Unreleased
+## [0.411] - 2026-12-15
 - Dive Deeper now resolves a real page: Wikipedia article (checked to be about a musician) -> Discogs artist page (only if the profile is 120+ readable characters) -> MusicBrainz artist page -> open web search. Genres: Wikipedia, then web search. Toast names the destination.
 - Notification Access: plain-language disclosure dialog before Android's settings screen.
 - Refresh no longer overwrites good cached picks with an empty result.

@@ -47,7 +47,7 @@ Spotify history: request your "Extended streaming history" from Spotify privacy 
 ---
 
 ## Quick Install (Universal no-dpi APK)
-1. Download [`releases/DynamoScrobble-v3.8.1-nodpi-universal.apk`](releases/DynamoScrobble-v3.8.1-nodpi-universal.apk) (or from the latest [GitHub Release](https://github.com/brownkemosabe/DynamoScrobble/releases/latest)).
+1. Download [`releases/DynamoScrobble-v0.411-debug-signed.apk`](releases/DynamoScrobble-v0.411-debug-signed.apk) (or from the latest [GitHub Release](https://github.com/brownkemosabe/DynamoScrobble/releases/latest)).
 2. Install on Android 11+ (`io.github.brownkemosabe.dynamoscrobble` installs cleanly alongside `ListenBrainz PowerAmp`).
 3. If both apps stay installed on the same phone, disable players on the older app before enabling them here to avoid duplicate phone scrobbles.
 
