@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.8.0] - 2026-12-15
+### Added & Improved (`⋮` Overflow, Real-Time Scrobble History, AMOLED Accent Themes & Discover Focus)
+- **Top-Right 3-Dots Menu (`btn_more_menu`):** Consolidated header utilities and imports into a single clean `⋮` menu (`Import Spotify ZIP/JSON`, `Import Apple Music CSV/ZIP`, `Full ListenBrainz Backfill`, `Theme & Accent Colour`, `Activity Log`, `Built-in QA Audit`, `How to Use`).
+- **Apple Music Play Activity Importer (`AppleMusicImportParser`):** Added RFC 4180 CSV/ZIP importer stripping UTF-8 BOM, filtering `PLAY_END` events (`>= 30s`), and falling back to `Container Artist Name`.
+- **Real-Time Live Scrobble History (`Now` tab):** Displays your latest 6 scrobbles (including **Instant Local Spotify Live Preview** via `Spotify (Live)` whenever direct Spotify scrobbling is OFF, plus real-time ListenBrainz sync every 15s and on resume without double-scrobbling), `Sync now`, `View all` (50 plays), and duration-aware cross-source deduplication (`DynamoDbHelper`).
+- **AMOLED Black + 5 Accent Themes:** Switched dark surfaces to true OLED black (`#000000` bg, `#0A0B0E` cards, `#242834` 1dp strokes) with 5 selectable `ThemeOverlay` accents (`Amber`, `Emerald`, `Cyan`, `Crimson`, `Violet`).
+- **Focused Discover Tab:** Removed manual Album Goals from Discover; recommendations keep `+ Save` / `Saved ✓` + Liner Notes `+ Add to Listening List`, and `listening_list` auto-clears matching tracks when scrobbled.
+
 ## [3.7.0] - 2026-12-14
 ### Added (Sonic Bridges & 1-Tap Suggested Album Goals)
 - **Sonic Bridges (`DiscoveryEngine.generatePicks`):** Computes the Every Noise `(x, y)` midpoint between your top distinct-genre artists (`Artist A × Artist B -> Bridge Genre`) and pulls bridging tracks into **Builds On**.

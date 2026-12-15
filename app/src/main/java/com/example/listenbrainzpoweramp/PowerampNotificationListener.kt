@@ -76,7 +76,7 @@ class PowerampNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val source = ScrobbleSource.fromPackage(sbn.packageName) ?: return
-        if (!isSourceEnabled(source)) return
+        if (!shouldObserve(source)) return
 
         sbn.notification.extras?.let { extras ->
             latestNotifExtras[sbn.packageName] = extras
@@ -113,7 +113,7 @@ class PowerampNotificationListener : NotificationListenerService() {
         if (sbn == null) return
         val source = ScrobbleSource.fromPackage(sbn.packageName) ?: return
         latestNotifExtras.remove(sbn.packageName)
-        if (source != ScrobbleSource.POWERAMP && isSourceEnabled(source)) {
+        if (source != ScrobbleSource.POWERAMP && shouldObserve(source)) {
             sendExternalPaused(source)
         }
     }
@@ -121,7 +121,7 @@ class PowerampNotificationListener : NotificationListenerService() {
     private fun syncControllers(controllers: List<MediaController>) {
         val allowedActive = controllers.filter { ctrl ->
             val src = ScrobbleSource.fromPackage(ctrl.packageName)
-            src != null && isSourceEnabled(src)
+            src != null && shouldObserve(src)
         }
         val activePkgs = allowedActive.map { it.packageName }.toSet()
 
@@ -206,8 +206,9 @@ class PowerampNotificationListener : NotificationListenerService() {
             return
         }
 
-        // Ignore remote Spotify Connect playback (PC / TV / speakers) when enabled
-        if (source == ScrobbleSource.SPOTIFY && prefs.getBoolean("ignore_spotify_connect", true)) {
+        // Ignore remote Spotify Connect playback (PC / TV / speakers) only when direct Spotify scrobbling is ON;
+        // when OFF (local live preview), let Connect playback show in Now Playing too.
+        if (source == ScrobbleSource.SPOTIFY && isSourceEnabled(source) && prefs.getBoolean("ignore_spotify_connect", true)) {
             val pbType = watchedControllers[pkg]?.first?.playbackInfo?.playbackType
             if (pbType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
                 return
@@ -217,7 +218,8 @@ class PowerampNotificationListener : NotificationListenerService() {
         val extras = latestNotifExtras[pkg]
         val parsed = MediaMetadataParser.fromAndroidMedia(source, metadata, extras) ?: return
         val posSec = ((pbState?.position ?: 0L).coerceAtLeast(0L) / 1000L).toInt()
-        val dedupKey = "${parsed.artist}|${parsed.title}|${parsed.durationMs}"
+        val localPreviewOnly = !isSourceEnabled(source)
+        val dedupKey = "${parsed.artist}|${parsed.title}|${parsed.durationMs}|$localPreviewOnly"
         if (lastDispatchedKey[source] == dedupKey && ForegroundService.isRunningNow) {
             return
         }
@@ -245,6 +247,7 @@ class PowerampNotificationListener : NotificationListenerService() {
                 putExtra(ForegroundService.EXTRA_EXT_POS_SEC, posSec)
                 putExtra(ForegroundService.EXTRA_EXT_LIVE, parsed.isLiveStream)
                 putExtra(ForegroundService.EXTRA_EXT_PLAYING, isPlaying)
+                putExtra(ForegroundService.EXTRA_EXT_LOCAL_PREVIEW, !isSourceEnabled(parsed.source))
             }
             ContextCompat.startForegroundService(this, intent)
         }.onFailure {
@@ -275,6 +278,9 @@ class PowerampNotificationListener : NotificationListenerService() {
             Log.w(TAG, "Failed to wake ForegroundService: ${it.message}")
         }
     }
+
+    private fun shouldObserve(source: ScrobbleSource): Boolean =
+        isSourceEnabled(source) || source == ScrobbleSource.SPOTIFY
 
     private fun isSourceEnabled(source: ScrobbleSource): Boolean = when (source) {
         ScrobbleSource.POWERAMP -> prefs.getBoolean("scrobble_poweramp", true)

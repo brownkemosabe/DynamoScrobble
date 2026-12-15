@@ -35,7 +35,7 @@ data class ListenPayload(
         val additionalInfo = JSONObject().apply {
             put("media_player", mediaPlayer)
             put("submission_client", "DynamoScrobble")
-            put("submission_client_version", "3.7.0")
+            put("submission_client_version", "3.8.0")
             if (durationMs > 0L) {
                 put("duration_ms", durationMs)
             }

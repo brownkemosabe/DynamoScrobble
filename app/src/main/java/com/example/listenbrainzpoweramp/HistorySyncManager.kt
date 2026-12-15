@@ -20,6 +20,13 @@ data class HistorySyncResult(
     val message: String,
 )
 
+data class LiveLbSnapshot(
+    val nowPlayingArtist: String,
+    val nowPlayingTrack: String,
+    val nowPlayingSource: String,
+    val insertedCount: Int,
+)
+
 class HistorySyncManager(
     private val context: Context,
     private val db: DynamoDbHelper,
@@ -33,6 +40,94 @@ class HistorySyncManager(
      * Pulls raw scrobbles directly from ListenBrainz `/1/user/{user}/listens?count=1000`.
      * Uses a dedicated `lb_last_synced_ts` cursor so Spotify ZIP imports never block LB incremental pulls.
      */
+    suspend fun syncLiveRecent(
+        lbUsername: String,
+        lbToken: String,
+    ): LiveLbSnapshot {
+        val user = lbUsername.trim()
+        if (user.isBlank()) return LiveLbSnapshot("", "", "", 0)
+
+        var npArtist = ""
+        var npTrack = ""
+        var npSource = ""
+        val npReq = Request.Builder()
+            .url("https://api.listenbrainz.org/1/user/$user/playing-now")
+            .apply {
+                if (lbToken.isNotBlank()) header("Authorization", "Token $lbToken")
+                header("User-Agent", "DynamoScrobble/3.8")
+            }.get().build()
+        runCatching {
+            executeCancellable(npReq) { resp -> if (resp.isSuccessful) resp.body?.string().orEmpty() else "" }
+        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { body ->
+            runCatching {
+                val arr = JSONObject(body).optJSONObject("payload")?.optJSONArray("listens")
+                val meta = arr?.optJSONObject(0)?.optJSONObject("track_metadata")
+                if (meta != null) {
+                    npArtist = meta.optString("artist_name", "").trim()
+                    npTrack = meta.optString("track_name", "").trim()
+                    val info = meta.optJSONObject("additional_info")
+                    npSource = info?.optString("media_player", "")?.takeIf { it.isNotBlank() }
+                        ?: info?.optString("music_service", "")?.takeIf { it.isNotBlank() }
+                        ?: "ListenBrainz"
+                }
+            }
+        }
+
+        val req = Request.Builder()
+            .url("https://api.listenbrainz.org/1/user/$user/listens?count=30")
+            .apply {
+                if (lbToken.isNotBlank()) header("Authorization", "Token $lbToken")
+                header("User-Agent", "DynamoScrobble/3.8")
+            }.get().build()
+        val bodyStr = runCatching {
+            executeCancellable(req) { resp -> if (resp.isSuccessful) resp.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        if (bodyStr.isBlank()) return LiveLbSnapshot(npArtist, npTrack, npSource, 0)
+
+        val arr = runCatching { JSONObject(bodyStr).getJSONObject("payload").optJSONArray("listens") }.getOrNull()
+            ?: return LiveLbSnapshot(npArtist, npTrack, npSource, 0)
+        val rows = mutableListOf<HistoryListenRow>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val ts = item.optLong("listened_at", 0L)
+            if (ts <= 0L) continue
+            val meta = item.optJSONObject("track_metadata") ?: continue
+            val artist = meta.optString("artist_name", "").trim()
+            val title = meta.optString("track_name", "").trim()
+            if (artist.isBlank() || title.isBlank()) continue
+            val album = meta.optString("release_name", "").trim()
+            val info = meta.optJSONObject("additional_info")
+            val mbidMap = meta.optJSONObject("mbid_mapping")
+            val player = info?.optString("media_player", "")?.takeIf { it.isNotBlank() }
+                ?: info?.optString("music_service", "")?.takeIf { it.isNotBlank() }
+                ?: "ListenBrainz"
+            rows.add(
+                HistoryListenRow(
+                    id = 0L,
+                    source = player,
+                    artist = artist,
+                    title = title,
+                    album = album,
+                    normArtist = TrackNormalizer.normalizeArtist(artist),
+                    normTitle = TrackNormalizer.normalizeTitle(title),
+                    durationMs = info?.optLong("duration_ms", 0L) ?: 0L,
+                    listenedAt = ts,
+                    recordingMbid = info?.optString("recording_mbid", "")?.takeIf { it.isNotBlank() }
+                        ?: mbidMap?.optString("recording_mbid", "").orEmpty(),
+                    releaseMbid = info?.optString("release_mbid", "")?.takeIf { it.isNotBlank() }
+                        ?: mbidMap?.optString("release_mbid", "").orEmpty(),
+                    spotifyUri = info?.optString("spotify_id", "").orEmpty(),
+                    genres = emptyList(),
+                    pillar = "",
+                    theme = "",
+                    loved = false,
+                )
+            )
+        }
+        val inserted = if (rows.isNotEmpty()) db.insertHistoryBatch(rows, dedupWindowSec = 120L) else 0
+        return LiveLbSnapshot(npArtist, npTrack, npSource, inserted)
+    }
+
     suspend fun syncListenBrainz(
         username: String,
         token: String,

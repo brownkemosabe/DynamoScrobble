@@ -51,6 +51,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
     private lateinit var spotifyZipPicker: ActivityResultLauncher<Array<String>>
+    private lateinit var appleMusicPicker: ActivityResultLauncher<Array<String>>
 
     private lateinit var db: DynamoDbHelper
     private lateinit var tagEngine: TagEnrichmentEngine
@@ -74,6 +75,10 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvNowPlayingSub: TextView
     private lateinit var tvLastScrobble: TextView
     private lateinit var tvQueueBadge: TextView
+    private lateinit var tvNowLbLive: TextView
+    private lateinit var nowLiveHistoryContainer: LinearLayout
+    private var liveHistorySyncJob: kotlinx.coroutines.Job? = null
+    private var lastObservedScrobbleSummary: String = ""
 
     private lateinit var cardSetup: MaterialCardView
     private lateinit var tvSetupSubtitle: TextView
@@ -108,15 +113,12 @@ class SettingsActivity : AppCompatActivity() {
     // Discover Tab Views
     private lateinit var tvDiscoverStatus: TextView
     private lateinit var btnDefaultStreamer: MaterialButton
-    private lateinit var discoverAlbumGoalsContainer: LinearLayout
     private lateinit var discoverCardsContainer: LinearLayout
     private var cachedDiscoveryPicks: List<DiscoveryPick> = emptyList()
     private var selectedDiscoverFilter: String = "All"
     private var autoEnrichedTrendsOnce: Boolean = false
     private var renderTrendsJob: kotlinx.coroutines.Job? = null
     private var renderDiscoverJob: kotlinx.coroutines.Job? = null
-    private var renderAlbumGoalsJob: kotlinx.coroutines.Job? = null
-    private var suggestGoalsJob: kotlinx.coroutines.Job? = null
     private var suppressDiscoverChipListener: Boolean = false
 
     // Sheets state
@@ -127,6 +129,10 @@ class SettingsActivity : AppCompatActivity() {
     private var pendingLastFmAuthToken: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES)
+        val accentKey = PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber").orEmpty()
+        setTheme(R.style.Theme_ListenBrainzPowerAmp)
+        theme.applyStyle(accentOverlayStyleFor(accentKey), true)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.settings_activity)
 
@@ -164,6 +170,13 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
 
+        appleMusicPicker =
+            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    runAppleMusicImport(uri)
+                }
+            }
+
         requestNeededPermissions()
         startScrobblerServiceIfNeeded()
 
@@ -171,6 +184,22 @@ class SettingsActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ServiceStatusStore.state.collect { s ->
                     renderStatus(s)
+                    if (s.lastScrobbleSummary != lastObservedScrobbleSummary) {
+                        lastObservedScrobbleSummary = s.lastScrobbleSummary
+                        renderNowLiveHistory()
+                    }
+                }
+            }
+        }
+
+        // Real-time ListenBrainz + local feed ticker while app is active
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    if (tabNow.visibility == View.VISIBLE) {
+                        syncNowLive(showToast = false)
+                    }
+                    delay(15_000L)
                 }
             }
         }
@@ -220,17 +249,24 @@ class SettingsActivity : AppCompatActivity() {
         trendsTopTracksContainer = findViewById(R.id.trends_top_tracks_container)
         trendsThrowbacksContainer = findViewById(R.id.trends_throwbacks_container)
 
+        tvNowLbLive = findViewById(R.id.tv_now_lb_live)
+        nowLiveHistoryContainer = findViewById(R.id.now_live_history_container)
+        findViewById<MaterialButton>(R.id.btn_now_sync_live).setOnClickListener { syncNowLive(showToast = true) }
+        findViewById<MaterialButton>(R.id.btn_now_view_all_history).setOnClickListener { showAllHistorySheet() }
+
         tvDiscoverStatus = findViewById(R.id.tv_discover_status)
         btnDefaultStreamer = findViewById(R.id.btn_default_streamer)
-        discoverAlbumGoalsContainer = findViewById(R.id.discover_album_goals_container)
         discoverCardsContainer = findViewById(R.id.discover_cards_container)
-        findViewById<MaterialButton>(R.id.btn_suggest_album_goals).setOnClickListener { suggestAlbumGoalsNow() }
-        findViewById<MaterialButton>(R.id.btn_add_album_goal).setOnClickListener { showAddAlbumGoalDialog() }
         updateDefaultStreamerLabel()
         btnDefaultStreamer.setOnClickListener { showDefaultStreamerPicker() }
 
-        findViewById<ImageButton>(R.id.btn_how_to_use).setOnClickListener { showHowToUseSheet() }
-        findViewById<ImageButton>(R.id.btn_activity_log).setOnClickListener { showActivityLogSheet() }
+        val moreBtn = findViewById<ImageButton>(R.id.btn_more_menu)
+        moreBtn.setOnClickListener { showMoreMenu(moreBtn) }
+        val accent = currentAccentColor()
+        tvKpiListens.setTextColor(accent)
+        bottomNav.itemIconTintList = ColorStateList.valueOf(accent)
+        findViewById<ImageView>(R.id.iv_header_glyph)?.imageTintList = null
+        renderNowLiveHistory()
         pillAccount.setOnClickListener { showConnectTokenSheet() }
         tvQueueBadge.setOnClickListener {
             if (ServiceStatusStore.state.value.queuedCount > 0) {
@@ -281,15 +317,34 @@ class SettingsActivity : AppCompatActivity() {
             renderDiscoverCards()
         }
 
-        // Bottom Navigation
+        // Bottom Navigation with Poweramp-inspired smooth fade/slide transition
         bottomNav.setOnItemSelectedListener { item ->
-            tabNow.visibility = if (item.itemId == R.id.nav_now) View.VISIBLE else View.GONE
-            tabTrends.visibility = if (item.itemId == R.id.nav_trends) View.VISIBLE else View.GONE
-            tabDiscover.visibility = if (item.itemId == R.id.nav_discover) View.VISIBLE else View.GONE
+            val targetView = when (item.itemId) {
+                R.id.nav_trends -> tabTrends
+                R.id.nav_discover -> tabDiscover
+                else -> tabNow
+            }
+            listOf(tabNow, tabTrends, tabDiscover).forEach { v ->
+                if (v !== targetView) {
+                    v.animate().cancel()
+                    v.visibility = View.GONE
+                }
+            }
+            if (targetView.visibility != View.VISIBLE) {
+                targetView.alpha = 0f
+                targetView.translationY = dp(8).toFloat()
+                targetView.visibility = View.VISIBLE
+                targetView.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(190L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            }
             when (item.itemId) {
+                R.id.nav_now -> renderNowLiveHistory()
                 R.id.nav_trends -> renderTrends()
                 R.id.nav_discover -> {
-                    renderAlbumGoals()
                     if (cachedDiscoveryPicks.isEmpty()) refreshDiscoverPicks(forceNetwork = false)
                     else renderDiscoverCards()
                 }
@@ -314,6 +369,7 @@ class SettingsActivity : AppCompatActivity() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         PulseWakeReceiver.schedulePulse(this, prefs.getBoolean("battery_safe_pulse", true))
         (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+        syncNowLive(showToast = false)
     }
 
     fun launchSpotifyZipPicker() {
@@ -483,7 +539,7 @@ class SettingsActivity : AppCompatActivity() {
                 val isPeak = h == report.peakHour && c > 0
                 val bg = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = dp(3).toFloat()
-                    setColor(if (isPeak) 0xFFF0834B.toInt() else if (c > 0) 0xFF4C5673.toInt() else 0xFF232838.toInt())
+                    setColor(if (isPeak) currentAccentColor() else if (c > 0) 0xFF3E4458.toInt() else 0xFF181A22.toInt())
                 }
                 bar.background = bg
                 trendsClockBars.addView(bar)
@@ -837,20 +893,46 @@ class SettingsActivity : AppCompatActivity() {
                 launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri)
             }
         }
-        val goalBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            val targetAlbum = pick.album.ifBlank { pick.title }
-            text = "Set Album Goal: $targetAlbum"
+        val listBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "+ Add to Listening List"
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
                 bottomMargin = dp(8)
             }
+            lifecycleScope.launch {
+                val saved = withContext(Dispatchers.IO) { db.isInListeningList(pick.artist, pick.title) }
+                if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                    text = if (saved) "Remove from Listening List" else "+ Add to Listening List"
+                }
+            }
             setOnClickListener {
+                val k = TrackNormalizer.buildKey(pick.artist, pick.title)
                 lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        db.addAlbumGoal(pick.artist, targetAlbum, targetTracks = 8, reason = pick.reason)
+                    val nowSaved = withContext(Dispatchers.IO) {
+                        val existing = db.getListeningList().firstOrNull {
+                            TrackNormalizer.buildKey(it.artist, it.title) == k
+                        }
+                        if (existing != null) {
+                            db.removeFromListeningList(existing.id)
+                            false
+                        } else {
+                            db.addToListeningList(
+                                artist = pick.artist,
+                                title = pick.title,
+                                album = pick.album,
+                                sourceHint = pick.reason,
+                                recordingMbid = pick.recordingMbid,
+                                spotifyUri = pick.spotifyUri,
+                            )
+                            true
+                        }
                     }
                     dialog.dismiss()
-                    renderAlbumGoals()
-                    Toast.makeText(this@SettingsActivity, "Added Album Goal: $targetAlbum", Toast.LENGTH_SHORT).show()
+                    renderDiscoverCards()
+                    Toast.makeText(
+                        this@SettingsActivity,
+                        if (nowSaved) "Added to Listening List" else "Removed from Listening List",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
         }
@@ -867,7 +949,7 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(reasonTv)
         root.addView(bioTv)
         root.addView(playBtn)
-        root.addView(goalBtn)
+        root.addView(listBtn)
         root.addView(moreBtn)
         dialog.setContentView(root)
         dialog.show()
@@ -1025,145 +1107,285 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderAlbumGoals() {
-        renderAlbumGoalsJob?.cancel()
-        renderAlbumGoalsJob = lifecycleScope.launch {
-            val goals = withContext(Dispatchers.IO) { db.getAlbumGoalsWithProgress() }
+    private fun accentOverlayStyleFor(key: String): Int = when (key) {
+        "emerald" -> R.style.ThemeOverlay_Dynamo_Emerald
+        "cyan" -> R.style.ThemeOverlay_Dynamo_Cyan
+        "crimson" -> R.style.ThemeOverlay_Dynamo_Crimson
+        "violet" -> R.style.ThemeOverlay_Dynamo_Violet
+        else -> R.style.ThemeOverlay_Dynamo_Amber
+    }
+
+    private fun currentAccentColor(): Int {
+        val key = PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber").orEmpty()
+        return when (key) {
+            "emerald" -> 0xFF1DB954.toInt()
+            "cyan" -> 0xFF38BDF8.toInt()
+            "crimson" -> 0xFFFB7185.toInt()
+            "violet" -> 0xFFA78BFA.toInt()
+            else -> 0xFFF0834B.toInt()
+        }
+    }
+
+    private fun showMoreMenu(anchor: View) {
+        val popup = android.widget.PopupMenu(this, anchor)
+        val menu = popup.menu
+        menu.add(0, 1, 0, "Import Spotify History (ZIP/JSON)")
+        menu.add(0, 2, 1, "Import Apple Music (CSV/ZIP)")
+        menu.add(0, 3, 2, "Full ListenBrainz Backfill")
+        menu.add(0, 4, 3, "Theme & Accent Colour (AMOLED)")
+        menu.add(0, 5, 4, "Activity Log")
+        menu.add(0, 6, 5, "Built-in QA Audit")
+        menu.add(0, 7, 6, "How to Use")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> launchSpotifyZipPicker()
+                2 -> appleMusicPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/zip", "*/*"))
+                3 -> runFullBackfillSync()
+                4 -> showAccentThemeSheet()
+                5 -> showActivityLogSheet()
+                6 -> showQaAuditDialog()
+                7 -> showHowToUseSheet()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showAccentThemeSheet() {
+        val options = listOf(
+            "amber" to "Dynamo Amber (#F0834B)",
+            "emerald" to "Vinyl Emerald (#1DB954)",
+            "cyan" to "Electric Cyan (#38BDF8)",
+            "crimson" to "Studio Crimson (#FB7185)",
+            "violet" to "Midnight Violet (#A78BFA)",
+        )
+        val current = PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber").orEmpty()
+        val labels = options.map { (k, label) -> if (k == current) "$label ✓" else label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("AMOLED Accent Theme")
+            .setItems(labels) { _, idx ->
+                val chosen = options[idx].first
+                PreferenceManager.getDefaultSharedPreferences(this).edit().putString("accent_theme", chosen).apply()
+                recreate()
+            }
+            .show()
+    }
+
+    private fun runAppleMusicImport(uri: Uri) {
+        bottomNav.selectedItemId = R.id.nav_trends
+        tvTrendsSyncStatus.text = "Importing Apple Music play activity..."
+        lifecycleScope.launch {
+            val stats = withContext(Dispatchers.IO) {
+                val res = AppleMusicImportParser.importFromUri(this@SettingsActivity, uri, db) { msg ->
+                    runOnUiThread { tvTrendsSyncStatus.text = msg }
+                }
+                val topArtists = db.queryHistorySince(0L, limit = 3_000)
+                    .groupBy { it.normArtist }
+                    .entries.sortedByDescending { it.value.size }
+                    .take(25)
+                    .map { it.value.first().artist }
+                tagEngine.enrichTopArtists(
+                    lastFmApiKey = SecurePrefs.getSecret(this@SettingsActivity, "lfm_api_key"),
+                    artists = topArtists,
+                    maxToFetch = 25,
+                    discogsToken = SecurePrefs.getSecret(this@SettingsActivity, "discogs_token"),
+                )
+                res
+            }
             if (isFinishing || isDestroyed) return@launch
-            discoverAlbumGoalsContainer.removeAllViews()
-            if (goals.isEmpty()) {
-                discoverAlbumGoalsContainer.addView(
+            tvTrendsSyncStatus.text =
+                "Apple Music: +${stats.insertedRows} listens added (${stats.parsedRows} plays, ${stats.skippedShortOrPodcast} skipped)."
+            renderTrends()
+            renderNowLiveHistory()
+        }
+    }
+
+    private fun runFullBackfillSync() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
+        val lbToken = getEffectiveLbToken()
+        if (lbUser.isBlank()) {
+            Toast.makeText(this, "Connect ListenBrainz first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        bottomNav.selectedItemId = R.id.nav_trends
+        tvTrendsSyncStatus.text = "Starting full ListenBrainz backfill..."
+        lifecycleScope.launch {
+            val (res, total) = withContext(Dispatchers.IO) {
+                val syncRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 50, fullBackfill = true) { msg ->
+                    runOnUiThread { tvTrendsSyncStatus.text = msg }
+                }
+                syncRes.inserted to db.historyCount()
+            }
+            if (isFinishing || isDestroyed) return@launch
+            tvTrendsSyncStatus.text = "Full backfill: +$res added. Total cache: $total listens."
+            renderTrends()
+            renderNowLiveHistory()
+        }
+    }
+
+    private fun syncNowLive(showToast: Boolean) {
+        if (liveHistorySyncJob?.isActive == true) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
+        val lbToken = getEffectiveLbToken()
+        if (lbUser.isBlank()) {
+            renderNowLiveHistory()
+            return
+        }
+        liveHistorySyncJob = lifecycleScope.launch {
+            val (snap, total) = withContext(Dispatchers.IO) {
+                syncManager.syncLiveRecent(lbUser, lbToken) to db.historyCount()
+            }
+            if (isFinishing || isDestroyed) return@launch
+            tvNowLbLive.text = when {
+                snap.nowPlayingArtist.isNotBlank() && snap.nowPlayingTrack.isNotBlank() ->
+                    "Live (${snap.nowPlayingSource}): ${snap.nowPlayingArtist} - ${snap.nowPlayingTrack}"
+                snap.insertedCount > 0 ->
+                    "Synced +${snap.insertedCount} from ListenBrainz • $total plays cached"
+                else ->
+                    "Real-time ListenBrainz sync active • $total plays cached"
+            }
+            renderNowLiveHistory()
+            if (showToast) {
+                Toast.makeText(
+                    this@SettingsActivity,
+                    if (snap.insertedCount > 0) "Synced +${snap.insertedCount} play(s) from LB" else "Up to date",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    private fun collapseCrossSourceDuplicates(rawRecent: List<HistoryListenRow>, maxItems: Int): List<HistoryListenRow> {
+        val recent = mutableListOf<HistoryListenRow>()
+        for (r in rawRecent) {
+            val dup = recent.any {
+                it.normArtist == r.normArtist && it.normTitle == r.normTitle &&
+                    kotlin.math.abs(it.listenedAt - r.listenedAt) <= 600L &&
+                    !it.source.equals(r.source, ignoreCase = true)
+            }
+            if (!dup) recent.add(r)
+            if (recent.size >= maxItems) break
+        }
+        return recent
+    }
+
+    private fun renderNowLiveHistory() {
+        lifecycleScope.launch {
+            val rawRecent = withContext(Dispatchers.IO) { db.queryHistorySince(0L, limit = 18) }
+            if (isFinishing || isDestroyed) return@launch
+            val recent = collapseCrossSourceDuplicates(rawRecent, maxItems = 6)
+            nowLiveHistoryContainer.removeAllViews()
+            if (recent.isEmpty()) {
+                nowLiveHistoryContainer.addView(
                     TextView(this@SettingsActivity).apply {
-                        text = "No album goals yet. Tap + Add Goal or tap any Discover card to set an album goal."
+                        text = "No recent scrobbles yet. Play a track or tap Sync now."
                         setTextColor(getColor(R.color.app_text_secondary))
                         textSize = 12f
                     }
                 )
                 return@launch
             }
-            for (g in goals) {
-                val pct = ((g.heardTracks * 100.0) / g.targetTracks.coerceAtLeast(1)).toInt().coerceIn(0, 100)
-                val barColor = if (g.completed) 0xFF6FCF97.toInt() else 0xFFF0834B.toInt()
-                val statusLabel = if (g.completed) "Done ✓" else "${g.heardTracks}/${g.targetTracks} tracks"
-                val row = LinearLayout(this@SettingsActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(0, dp(4), 0, dp(6))
-                }
-                row.addView(
-                    buildProportionRow("${g.artist} - ${g.album}", pct.coerceAtLeast(6), g.heardTracks, barColor, showPercent = false)
-                )
-                val actions = LinearLayout(this@SettingsActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                }
-                actions.addView(
-                    TextView(this@SettingsActivity).apply {
-                        text = statusLabel + if (g.reason.isNotBlank()) " • ${g.reason}" else ""
-                        setTextColor(getColor(R.color.app_text_secondary))
-                        textSize = 11f
-                        maxLines = 1
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    }
-                )
-                val playBtn = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    text = "Play"
-                    textSize = 11f
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { marginEnd = dp(6) }
-                    insetTop = 0
-                    insetBottom = 0
-                    setPadding(dp(10), 0, dp(10), 0)
-                    setOnClickListener { launchTrackWithPreference(g.artist, g.album, g.album, "") }
-                }
-                val doneBtn = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    text = if (g.completed) "Remove" else "✓"
-                    textSize = 11f
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30))
-                    insetTop = 0
-                    insetBottom = 0
-                    setPadding(dp(8), 0, dp(8), 0)
-                    setOnClickListener {
-                        lifecycleScope.launch {
-                            withContext(Dispatchers.IO) {
-                                if (g.completed) db.removeAlbumGoal(g.id) else db.setAlbumGoalCompleted(g.id, true)
-                            }
-                            renderAlbumGoals()
-                        }
-                    }
-                }
-                actions.addView(playBtn)
-                actions.addView(doneBtn)
-                row.addView(actions)
-                discoverAlbumGoalsContainer.addView(row)
+            val nowSec = System.currentTimeMillis() / 1000L
+            for (row in recent) {
+                nowLiveHistoryContainer.addView(buildHistoryFeedRow(row, nowSec))
             }
         }
     }
 
-    private fun suggestAlbumGoalsNow() {
-        if (suggestGoalsJob?.isActive == true) return
-        val dgToken = SecurePrefs.getSecret(this, "discogs_token")
-        if (dgToken.isBlank()) {
-            Toast.makeText(this, "Connect Discogs to auto-suggest landmark album goals", Toast.LENGTH_SHORT).show()
-            return
+    private fun buildHistoryFeedRow(r: HistoryListenRow, nowSec: Long): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { launchTrackWithPreference(r.artist, r.title, r.album, r.spotifyUri) }
         }
-        Toast.makeText(this, "Finding landmark albums for your taste...", Toast.LENGTH_SHORT).show()
-        suggestGoalsJob = lifecycleScope.launch {
-            val addedCount = withContext(Dispatchers.IO) {
-                val list = discoveryEngine.suggestAlbumGoalsFromTaste(dgToken)
-                var added = 0
-                for (rel in list) {
-                    val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
-                    val rowId = db.addAlbumGoal(rel.artist, rel.album, targetTracks = 8, reason = if (meta.isNotBlank()) meta else "Discogs Landmark")
-                    if (rowId > 0L) added += 1
-                }
-                added
-            }
-            if (isFinishing || isDestroyed) return@launch
-            if (addedCount > 0) {
-                renderAlbumGoals()
-                Toast.makeText(this@SettingsActivity, "Added $addedCount landmark album goal(s)", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this@SettingsActivity, "Your suggested landmark albums are already in Album Goals", Toast.LENGTH_SHORT).show()
+        val badgeColor = when {
+            r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
+            r.source.contains("Poweramp", true) -> 0xFFF0834B.toInt()
+            r.source.contains("YouTube", true) -> 0xFFFF4B4B.toInt()
+            r.source.contains("TuneIn", true) -> 0xFFA78BFA.toInt()
+            else -> currentAccentColor()
+        }
+        val dot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(badgeColor)
             }
         }
-    }
-
-    private fun showAddAlbumGoalDialog() {
-        val layout = LinearLayout(this).apply {
+        val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val etArtist = android.widget.EditText(this).apply { hint = "Artist (e.g. Bill Evans)" }
-        val etAlbum = android.widget.EditText(this).apply { hint = "Album (e.g. Waltz for Debby)" }
-        val etTracks = android.widget.EditText(this).apply {
-            hint = "Target tracks (default 8)"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        col.addView(TextView(this).apply {
+            text = r.title
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 13f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        col.addView(TextView(this).apply {
+            text = "${r.artist} • ${r.source.ifBlank { "ListenBrainz" }}"
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 11f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        val agoSec = (nowSec - r.listenedAt).coerceAtLeast(0L)
+        val timeText = when {
+            agoSec < 60L -> "Just now"
+            agoSec < 3600L -> "${agoSec / 60L}m ago"
+            agoSec < 86_400L -> "${agoSec / 3600L}h ago"
+            else -> "${agoSec / 86_400L}d ago"
         }
-        layout.addView(etArtist)
-        layout.addView(etAlbum)
-        layout.addView(etTracks)
-        AlertDialog.Builder(this)
-            .setTitle("New Album Goal")
-            .setView(layout)
-            .setPositiveButton("Save") { _, _ ->
-                val a = etArtist.text.toString().trim()
-                val alb = etAlbum.text.toString().trim()
-                val t = etTracks.text.toString().trim().toIntOrNull() ?: 8
-                if (a.isNotEmpty() && alb.isNotEmpty()) {
-                    lifecycleScope.launch {
-                        withContext(Dispatchers.IO) { db.addAlbumGoal(a, alb, t, "Personal Goal") }
-                        renderAlbumGoals()
-                    }
-                } else {
-                    Toast.makeText(this, "Enter both artist and album", Toast.LENGTH_SHORT).show()
-                }
+        val timeTv = TextView(this).apply {
+            text = timeText
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 11f
+            setPadding(dp(8), 0, 0, 0)
+        }
+        row.addView(dot)
+        row.addView(col)
+        row.addView(timeTv)
+        return row
+    }
+
+    private fun showAllHistorySheet() {
+        val dialog = BottomSheetDialog(this)
+        val scroll = android.widget.ScrollView(this).apply {
+            setBackgroundColor(getColor(R.color.app_card))
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(22))
+        }
+        val title = TextView(this).apply {
+            text = "Real-Time Scrobble History"
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(title)
+        lifecycleScope.launch {
+            val rows = withContext(Dispatchers.IO) { db.queryHistorySince(0L, limit = 80) }
+            if (!dialog.isShowing || isFinishing || isDestroyed) return@launch
+            val deduped = collapseCrossSourceDuplicates(rows, maxItems = 50)
+            val nowSec = System.currentTimeMillis() / 1000L
+            for (r in deduped) {
+                root.addView(buildHistoryFeedRow(r, nowSec))
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
+        scroll.addView(root)
+        dialog.setContentView(scroll)
+        dialog.show()
     }
 
     private fun renderDiscoverCards() {
-        renderAlbumGoals()
         renderDiscoverJob?.cancel()
         renderDiscoverJob = lifecycleScope.launch {
             val savedList = withContext(Dispatchers.IO) { db.getListeningList() }

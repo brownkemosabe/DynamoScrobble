@@ -288,30 +288,38 @@ class DynamoDbHelper private constructor(context: Context) :
         db.beginTransaction()
         try {
             for (item in items) {
-                val minTs = item.listenedAt - dedupWindowSec
-                val maxTs = item.listenedAt + dedupWindowSec
+                val crossWindow = maxOf(dedupWindowSec, (item.durationMs / 1000L) + 60L, 180L)
+                val minTs = item.listenedAt - crossWindow
+                val maxTs = item.listenedAt + crossWindow
                 var exists = false
                 db.rawQuery(
-                    "SELECT id, recording_mbid, spotify_uri FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at BETWEEN ? AND ? LIMIT 1",
+                    "SELECT id, source, listened_at, recording_mbid, spotify_uri FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at BETWEEN ? AND ?",
                     arrayOf(item.normArtist, item.normTitle, minTs.toString(), maxTs.toString()),
                 ).use { c ->
-                    if (c.moveToFirst()) {
-                        exists = true
+                    while (c.moveToNext()) {
                         val existingId = c.getLong(0)
-                        val existingMbid = c.getString(1)
-                        val existingUri = c.getString(2)
-                        if ((existingMbid.isEmpty() && item.recordingMbid.isNotEmpty()) ||
-                            (existingUri.isEmpty() && item.spotifyUri.isNotEmpty())
-                        ) {
-                            val upd = ContentValues().apply {
-                                if (existingMbid.isEmpty() && item.recordingMbid.isNotEmpty()) {
-                                    put("recording_mbid", item.recordingMbid)
+                        val existingSource = c.getString(1)
+                        val existingTs = c.getLong(2)
+                        val sameSource = existingSource.equals(item.source, ignoreCase = true)
+                        val applicableWindow = if (sameSource) dedupWindowSec else maxOf(180L, (item.durationMs / 1000L) + 30L)
+                        if (kotlin.math.abs(existingTs - item.listenedAt) <= applicableWindow) {
+                            exists = true
+                            val existingMbid = c.getString(3)
+                            val existingUri = c.getString(4)
+                            if ((existingMbid.isEmpty() && item.recordingMbid.isNotEmpty()) ||
+                                (existingUri.isEmpty() && item.spotifyUri.isNotEmpty())
+                            ) {
+                                val upd = ContentValues().apply {
+                                    if (existingMbid.isEmpty() && item.recordingMbid.isNotEmpty()) {
+                                        put("recording_mbid", item.recordingMbid)
+                                    }
+                                    if (existingUri.isEmpty() && item.spotifyUri.isNotEmpty()) {
+                                        put("spotify_uri", item.spotifyUri)
+                                    }
                                 }
-                                if (existingUri.isEmpty() && item.spotifyUri.isNotEmpty()) {
-                                    put("spotify_uri", item.spotifyUri)
-                                }
+                                db.update("scrobble_history", upd, "id = ?", arrayOf(existingId.toString()))
                             }
-                            db.update("scrobble_history", upd, "id = ?", arrayOf(existingId.toString()))
+                            break
                         }
                     }
                 }
@@ -334,8 +342,15 @@ class DynamoDbHelper private constructor(context: Context) :
                         put("theme", item.theme)
                         put("loved", if (item.loved) 1 else 0)
                     }
-                    db.insert("scrobble_history", null, cv)
-                    inserted += 1
+                    val rowId = db.insert("scrobble_history", null, cv)
+                    if (rowId > 0L) {
+                        inserted += 1
+                        db.delete(
+                            "listening_list",
+                            "norm_artist = ? AND norm_title = ? AND added_at <= ?",
+                            arrayOf(item.normArtist, item.normTitle, item.listenedAt.toString()),
+                        )
+                    }
                 }
             }
             db.setTransactionSuccessful()

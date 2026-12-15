@@ -12,7 +12,53 @@
         <item name="colorOnSurfaceVariant">@color/text_secondary_dark</item>
         <item name="colorOutlineVariant">@color/stroke_subtle_dark</item>
         <item name="android:statusBarColor">@color/surface_bg_dark</item>
+        <item name="android:navigationBarColor">@color/surface_bg_dark</item>
         <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="ThemeOverlay.Dynamo.Amber" parent="">
+        <item name="colorPrimary">@color/lb_orange_dark</item>
+        <item name="colorOnPrimary">@color/lb_on_orange_dark</item>
+        <item name="colorPrimaryContainer">@color/lb_orange_container_dark</item>
+        <item name="colorOnPrimaryContainer">@color/lb_on_orange_container_dark</item>
+        <item name="colorSecondaryContainer">@color/lb_orange_container_dark</item>
+        <item name="colorOnSecondaryContainer">@color/lb_on_orange_container_dark</item>
+    </style>
+
+    <style name="ThemeOverlay.Dynamo.Emerald" parent="">
+        <item name="colorPrimary">@color/accent_emerald_dark</item>
+        <item name="colorOnPrimary">#04210F</item>
+        <item name="colorPrimaryContainer">@color/accent_emerald_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_emerald_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_emerald_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_emerald_on_container</item>
+    </style>
+
+    <style name="ThemeOverlay.Dynamo.Cyan" parent="">
+        <item name="colorPrimary">@color/accent_cyan_dark</item>
+        <item name="colorOnPrimary">#06202E</item>
+        <item name="colorPrimaryContainer">@color/accent_cyan_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_cyan_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_cyan_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_cyan_on_container</item>
+    </style>
+
+    <style name="ThemeOverlay.Dynamo.Crimson" parent="">
+        <item name="colorPrimary">@color/accent_crimson_dark</item>
+        <item name="colorOnPrimary">#2D0711</item>
+        <item name="colorPrimaryContainer">@color/accent_crimson_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_crimson_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_crimson_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_crimson_on_container</item>
+    </style>
+
+    <style name="ThemeOverlay.Dynamo.Violet" parent="">
+        <item name="colorPrimary">@color/accent_violet_dark</item>
+        <item name="colorOnPrimary">#1A0E33</item>
+        <item name="colorPrimaryContainer">@color/accent_violet_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_violet_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_violet_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_violet_on_container</item>
     </style>
 
     <color name="app_bg">@color/surface_bg_dark</color>

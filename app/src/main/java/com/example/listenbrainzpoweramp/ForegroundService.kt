@@ -65,6 +65,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         const val EXTRA_EXT_POS_SEC = "ext_pos_sec"
         const val EXTRA_EXT_LIVE = "ext_live"
         const val EXTRA_EXT_PLAYING = "ext_playing"
+        const val EXTRA_EXT_LOCAL_PREVIEW = "ext_local_preview"
 
         const val ACTION_TRACK_CHANGED = "com.maxmpz.audioplayer.TRACK_CHANGED"
         const val ACTION_STATUS_CHANGED = "com.maxmpz.audioplayer.STATUS_CHANGED"
@@ -81,6 +82,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     private val engineMutex = Mutex()
     private val lastFmFlushMutex = Mutex()
     private val stateMachines = mutableMapOf<ScrobbleSource, ScrobbleStateMachine>()
+    private val localPreviewSources = java.util.concurrent.ConcurrentHashMap.newKeySet<ScrobbleSource>()
     private var activeSource: ScrobbleSource = ScrobbleSource.POWERAMP
 
     private fun machineFor(source: ScrobbleSource): ScrobbleStateMachine =
@@ -105,14 +107,17 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     private var lbAuthErrorNotified = false
     @Volatile
     private var lfmAuthErrorNotified = false
+    @Volatile
+    private var powerampLastExplicitPlaying: Boolean? = null
 
     private val trackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!prefs.getBoolean("scrobble_poweramp", true)) return
+            val isSticky = isInitialStickyBroadcast
             val pendingResult = goAsync()
             serviceScope.launch {
                 try {
-                    handleTrackChangedIntent(intent)
+                    handleTrackChangedIntent(intent, isSticky)
                 } finally {
                     pendingResult.finish()
                 }
@@ -123,10 +128,11 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!prefs.getBoolean("scrobble_poweramp", true)) return
+            val isSticky = isInitialStickyBroadcast
             val pendingResult = goAsync()
             serviceScope.launch {
                 try {
-                    handleStatusChangedIntent(intent)
+                    handleStatusChangedIntent(intent, isSticky)
                 } finally {
                     pendingResult.finish()
                 }
@@ -276,20 +282,28 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         val isPlaying = intent.getBooleanExtra(EXTRA_EXT_PLAYING, false)
 
         if (!isPlaying) {
-            val (actions, snap) = engineMutex.withLock {
+            val (actions, _) = engineMutex.withLock {
                 val sm = machineFor(source)
                 val acts = sm.onStateChanged(PlaybackState.PAUSED)
                 acts to sm.snapshot()
             }
-            ServiceStatusStore.log("${source.displayName}: Paused/stopped")
+            val label = if (source in localPreviewSources) "${source.displayName} (Live)" else source.displayName
+            ServiceStatusStore.log("$label: Paused/stopped")
             if (activeSource == source) {
-                ServiceStatusStore.update { it.copy(playbackState = "${source.displayName} PAUSED") }
+                ServiceStatusStore.update { it.copy(playbackState = "$label PAUSED") }
+                scheduleIdleShutdownIfAutoWakeEnabled()
+                executeActions(actions)
+                updateForegroundNotification(activeSnapshot())
+            } else {
+                val curPlaying = engineMutex.withLock { activeSnapshot().playbackState == PlaybackState.PLAYING }
+                if (!curPlaying) scheduleIdleShutdownIfAutoWakeEnabled()
             }
-            scheduleIdleShutdownIfAutoWakeEnabled()
-            executeActions(actions)
-            updateForegroundNotification(activeSnapshot())
             return
         }
+
+        val localPreviewOnly = intent.getBooleanExtra(EXTRA_EXT_LOCAL_PREVIEW, false)
+        if (localPreviewOnly) localPreviewSources.add(source) else localPreviewSources.remove(source)
+        val effectivePlayerName = if (localPreviewOnly) "${source.displayName} (Live)" else source.displayName
 
         val artist = intent.getStringExtra(EXTRA_EXT_ARTIST).orEmpty().trim()
         val title = intent.getStringExtra(EXTRA_EXT_TITLE).orEmpty().trim()
@@ -306,7 +320,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             title = title,
             album = album,
             durationMs = durMs,
-            mediaPlayer = source.displayName,
+            mediaPlayer = effectivePlayerName,
             isLiveStream = isLive,
             hasLocalFile = false,
         )
@@ -330,13 +344,13 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         idleShutdownJob?.cancel()
         idleShutdownJob = null
 
-        val tagDesc = "${source.displayName}${if (isLive) " (live stream)" else ""} | dur=${durMs}ms"
-        ServiceStatusStore.log("Track (${source.displayName}): $artist - $title | $tagDesc")
+        val tagDesc = "$effectivePlayerName${if (isLive) " (live stream)" else ""} | dur=${durMs}ms"
+        ServiceStatusStore.log("Track ($effectivePlayerName): $artist - $title | $tagDesc")
         ServiceStatusStore.update {
             it.copy(
-                currentTrackSummary = "[${source.displayName}] $artist - $title",
+                currentTrackSummary = "[$effectivePlayerName] $artist - $title",
                 currentMbidSummary = tagDesc,
-                playbackState = "${source.displayName} PLAYING",
+                playbackState = "$effectivePlayerName PLAYING",
             )
         }
 
@@ -344,7 +358,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         updateForegroundNotification(snap)
     }
 
-    private suspend fun handleStatusChangedIntent(intent: Intent) {
+    private suspend fun handleStatusChangedIntent(intent: Intent, isSticky: Boolean = false) {
         val stateInt = intent.getIntExtra("state", -1)
         val hasPaused = intent.hasExtra("paused")
         val pausedExtra = intent.getBooleanExtra("paused", false)
@@ -360,29 +374,42 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                 if (am.isMusicActive) PlaybackState.PLAYING else PlaybackState.PAUSED
             }
         }
+        powerampLastExplicitPlaying = (newState == PlaybackState.PLAYING)
 
-        val (actions, snap) = engineMutex.withLock {
-            if (newState == PlaybackState.PLAYING) activeSource = ScrobbleSource.POWERAMP
+        val (otherPlaying, actions, snap) = engineMutex.withLock {
+            val curActive = activeSnapshot()
+            val otherActivePlaying = curActive.track != null &&
+                activeSource != ScrobbleSource.POWERAMP &&
+                curActive.playbackState == PlaybackState.PLAYING
+            if (newState == PlaybackState.PLAYING && !(isSticky && otherActivePlaying)) {
+                activeSource = ScrobbleSource.POWERAMP
+            }
             val sm = machineFor(ScrobbleSource.POWERAMP)
             val acts = sm.onStateChanged(newState)
-            acts to sm.snapshot()
+            Triple(otherActivePlaying, acts, sm.snapshot())
         }
-        Log.i(TAG, "STATUS_CHANGED state=$stateInt paused=$pausedExtra -> $newState")
+        Log.i(TAG, "STATUS_CHANGED state=$stateInt paused=$pausedExtra -> $newState (sticky=$isSticky)")
         ServiceStatusStore.log("Status (Poweramp): $newState (state=$stateInt, paused=$pausedExtra)")
-        ServiceStatusStore.update { it.copy(playbackState = "Poweramp ${newState.name}") }
 
-        if (newState == PlaybackState.PLAYING) {
-            idleShutdownJob?.cancel()
-            idleShutdownJob = null
-        } else {
+        if (activeSource == ScrobbleSource.POWERAMP) {
+            ServiceStatusStore.update { it.copy(playbackState = "Poweramp ${newState.name}") }
+            if (newState == PlaybackState.PLAYING) {
+                idleShutdownJob?.cancel()
+                idleShutdownJob = null
+            } else {
+                scheduleIdleShutdownIfAutoWakeEnabled()
+            }
+        } else if (!otherPlaying && newState != PlaybackState.PLAYING) {
             scheduleIdleShutdownIfAutoWakeEnabled()
         }
 
-        executeActions(actions)
-        updateForegroundNotification(snap)
+        if (activeSource == ScrobbleSource.POWERAMP || newState == PlaybackState.PLAYING) {
+            executeActions(actions)
+        }
+        updateForegroundNotification(if (activeSource == ScrobbleSource.POWERAMP) snap else activeSnapshot())
     }
 
-    private suspend fun handleTrackChangedIntent(intent: Intent) {
+    private suspend fun handleTrackChangedIntent(intent: Intent, isSticky: Boolean = false) {
         val trackBundle: Bundle? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getBundleExtra("track")
         } else {
@@ -408,19 +435,25 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
 
         val posSec = intent.getIntExtra("pos", 0)
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val (otherSourcePlaying, powerampStatePlaying) = engineMutex.withLock {
+            val snap = activeSnapshot()
+            val otherPlaying = snap.track != null &&
+                activeSource != ScrobbleSource.POWERAMP &&
+                snap.playbackState == PlaybackState.PLAYING
+            val pwrPlaying = machineFor(ScrobbleSource.POWERAMP).snapshot().playbackState == PlaybackState.PLAYING
+            otherPlaying to pwrPlaying
+        }
         val isPlayingNow: Boolean? = when {
             intent.hasExtra("paused") -> !intent.getBooleanExtra("paused", false)
             intent.hasExtra("state") -> intent.getIntExtra("state", -1) == 1
+            otherSourcePlaying -> if (powerampStatePlaying || powerampLastExplicitPlaying == true) true else false
+            powerampLastExplicitPlaying == false -> false
             am.isMusicActive -> true
             else -> null
         }
 
         // Ignore stale Poweramp sticky TRACK_CHANGED if another source is currently playing
-        val curSnap = engineMutex.withLock { activeSnapshot() }
-        if (isPlayingNow != true && curSnap.track != null &&
-            curSnap.track.mediaPlayer != ScrobbleSource.POWERAMP.displayName &&
-            curSnap.playbackState == PlaybackState.PLAYING
-        ) {
+        if ((isSticky || isPlayingNow != true) && otherSourcePlaying && isPlayingNow != true) {
             return
         }
 
@@ -545,33 +578,40 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                     ServiceStatusStore.log("Scrobble timer set for ${action.delayMs / 1000}s")
                 }
                 is EngineAction.SendPlayingNow -> {
-                    networkScope.launch {
-                        withShortWakeLock("dynamo:playing_now") {
-                            if (prefs.getBoolean("enable_listenbrainz", true)) {
-                                val token = getToken()
-                                when (val res = lbClient.submitPlayingNow(token, action.payload)) {
-                                    is SubmitResult.Success ->
-                                        ServiceStatusStore.log("playing_now OK (LB / ${action.payload.mediaPlayer}): ${action.payload.artistName} - ${action.payload.trackName}")
-                                    is SubmitResult.AuthError -> {
-                                        ServiceStatusStore.log("playing_now LB AUTH ERROR (${res.code}): ${res.message}")
-                                        notifyLbErrorOnce("Invalid ListenBrainz token: ${res.message}")
+                    val isLocalPreview = action.payload.mediaPlayer.endsWith(" (Live)")
+                    if (isLocalPreview) {
+                        ServiceStatusStore.log(
+                            "Live preview (${action.payload.mediaPlayer}): ${action.payload.artistName} - ${action.payload.trackName} [LB direct sync active]",
+                        )
+                    } else {
+                        networkScope.launch {
+                            withShortWakeLock("dynamo:playing_now") {
+                                if (prefs.getBoolean("enable_listenbrainz", true)) {
+                                    val token = getToken()
+                                    when (val res = lbClient.submitPlayingNow(token, action.payload)) {
+                                        is SubmitResult.Success ->
+                                            ServiceStatusStore.log("playing_now OK (LB / ${action.payload.mediaPlayer}): ${action.payload.artistName} - ${action.payload.trackName}")
+                                        is SubmitResult.AuthError -> {
+                                            ServiceStatusStore.log("playing_now LB AUTH ERROR (${res.code}): ${res.message}")
+                                            notifyLbErrorOnce("Invalid ListenBrainz token: ${res.message}")
+                                        }
+                                        is SubmitResult.ClientRejected ->
+                                            ServiceStatusStore.log("playing_now LB rejected (${res.code}): ${res.message}")
+                                        is SubmitResult.RetryableError ->
+                                            ServiceStatusStore.log("playing_now LB offline/error: ${res.message}")
                                     }
-                                    is SubmitResult.ClientRejected ->
-                                        ServiceStatusStore.log("playing_now LB rejected (${res.code}): ${res.message}")
-                                    is SubmitResult.RetryableError ->
-                                        ServiceStatusStore.log("playing_now LB offline/error: ${res.message}")
                                 }
-                            }
-                            val lfmCreds = getLastFmCreds()
-                            if (prefs.getBoolean("enable_lastfm", false) && lfmCreds.canWrite) {
-                                when (val res = lastFmClient.updateNowPlaying(lfmCreds, action.payload)) {
-                                    is SubmitResult.Success ->
-                                        ServiceStatusStore.log("playing_now OK (Last.fm / ${action.payload.mediaPlayer})")
-                                    is SubmitResult.AuthError -> {
-                                        ServiceStatusStore.log("playing_now Last.fm AUTH ERROR: ${res.message}")
-                                        notifyLfmErrorOnce("Last.fm auth error: ${res.message}")
+                                val lfmCreds = getLastFmCreds()
+                                if (prefs.getBoolean("enable_lastfm", false) && lfmCreds.canWrite) {
+                                    when (val res = lastFmClient.updateNowPlaying(lfmCreds, action.payload)) {
+                                        is SubmitResult.Success ->
+                                            ServiceStatusStore.log("playing_now OK (Last.fm / ${action.payload.mediaPlayer})")
+                                        is SubmitResult.AuthError -> {
+                                            ServiceStatusStore.log("playing_now Last.fm AUTH ERROR: ${res.message}")
+                                            notifyLfmErrorOnce("Last.fm auth error: ${res.message}")
+                                        }
+                                        else -> Unit
                                     }
-                                    else -> Unit
                                 }
                             }
                         }
@@ -606,58 +646,69 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                             )
                         )
                     }
-                    networkScope.launch {
-                        withContext(NonCancellable) {
-                            withShortWakeLock("dynamo:submit_scrobble") {
-                                val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-                                val trackLabel = "[${p.mediaPlayer}] ${p.artistName} - ${p.trackName}"
-                                var summarySuffix = "OK"
-                                if (prefs.getBoolean("enable_listenbrainz", true)) {
-                                    val token = getToken()
-                                    when (val res = lbClient.submitSingleAndFlushQueue(token, p)) {
-                                        is SubmitResult.Success -> ServiceStatusStore.log("SCROBBLED OK (LB): $trackLabel")
-                                        is SubmitResult.AuthError -> {
-                                            summarySuffix = "LB Auth error - queued"
-                                            ServiceStatusStore.log("LB queued (Auth ${res.code}): $trackLabel")
-                                            notifyLbErrorOnce("Invalid ListenBrainz token: ${res.message}")
-                                        }
-                                        is SubmitResult.ClientRejected -> {
-                                            summarySuffix = "LB Rejected ${res.code}"
-                                            ServiceStatusStore.log("LB rejected (${res.code}): ${res.message}")
-                                        }
-                                        is SubmitResult.RetryableError -> {
-                                            summarySuffix = "Queued offline"
-                                            ServiceStatusStore.log("LB queued offline (${res.message}): $trackLabel")
-                                        }
-                                    }
-                                }
-
-                                val lfmCreds = getLastFmCreds()
-                                if (prefs.getBoolean("enable_lastfm", false) && lfmCreds.canWrite) {
-                                    when (val res = lastFmClient.scrobbleBatch(lfmCreds, listOf(p))) {
-                                        is SubmitResult.Success -> {
-                                            ServiceStatusStore.log("SCROBBLED OK (Last.fm): $trackLabel")
-                                            flushLastFmPending(lfmCreds)
-                                        }
-                                        is SubmitResult.AuthError -> {
-                                            db.enqueuePending("LASTFM", p.toJsonObject().toString(), ts)
-                                            ServiceStatusStore.log("Last.fm queued (Auth): $trackLabel")
-                                            notifyLfmErrorOnce("Last.fm auth error: ${res.message}")
-                                        }
-                                        is SubmitResult.ClientRejected ->
-                                            ServiceStatusStore.log("Last.fm rejected (${res.code}): ${res.message}")
-                                        is SubmitResult.RetryableError -> {
-                                            db.enqueuePending("LASTFM", p.toJsonObject().toString(), ts)
-                                            ServiceStatusStore.log("Last.fm queued offline: $trackLabel")
+                    val isLocalPreview = p.mediaPlayer.endsWith(" (Live)")
+                    val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+                    val trackLabel = "[${p.mediaPlayer}] ${p.artistName} - ${p.trackName}"
+                    if (isLocalPreview) {
+                        ServiceStatusStore.log("LIVE CAPTURED (${p.mediaPlayer}): $trackLabel (LB direct sync active - not double-sending)")
+                        ServiceStatusStore.update {
+                            it.copy(
+                                lastScrobbleSummary = "$trackLabel @ $stamp (Local live • no LB dup)",
+                                queuedCount = totalQueuedCount(),
+                            )
+                        }
+                    } else {
+                        networkScope.launch {
+                            withContext(NonCancellable) {
+                                withShortWakeLock("dynamo:submit_scrobble") {
+                                    var summarySuffix = "OK"
+                                    if (prefs.getBoolean("enable_listenbrainz", true)) {
+                                        val token = getToken()
+                                        when (val res = lbClient.submitSingleAndFlushQueue(token, p)) {
+                                            is SubmitResult.Success -> ServiceStatusStore.log("SCROBBLED OK (LB): $trackLabel")
+                                            is SubmitResult.AuthError -> {
+                                                summarySuffix = "LB Auth error - queued"
+                                                ServiceStatusStore.log("LB queued (Auth ${res.code}): $trackLabel")
+                                                notifyLbErrorOnce("Invalid ListenBrainz token: ${res.message}")
+                                            }
+                                            is SubmitResult.ClientRejected -> {
+                                                summarySuffix = "LB Rejected ${res.code}"
+                                                ServiceStatusStore.log("LB rejected (${res.code}): ${res.message}")
+                                            }
+                                            is SubmitResult.RetryableError -> {
+                                                summarySuffix = "Queued offline"
+                                                ServiceStatusStore.log("LB queued offline (${res.message}): $trackLabel")
+                                            }
                                         }
                                     }
-                                }
 
-                                ServiceStatusStore.update {
-                                    it.copy(
-                                        lastScrobbleSummary = "$trackLabel @ $stamp ($summarySuffix)",
-                                        queuedCount = totalQueuedCount(),
-                                    )
+                                    val lfmCreds = getLastFmCreds()
+                                    if (prefs.getBoolean("enable_lastfm", false) && lfmCreds.canWrite) {
+                                        when (val res = lastFmClient.scrobbleBatch(lfmCreds, listOf(p))) {
+                                            is SubmitResult.Success -> {
+                                                ServiceStatusStore.log("SCROBBLED OK (Last.fm): $trackLabel")
+                                                flushLastFmPending(lfmCreds)
+                                            }
+                                            is SubmitResult.AuthError -> {
+                                                db.enqueuePending("LASTFM", p.toJsonObject().toString(), ts)
+                                                ServiceStatusStore.log("Last.fm queued (Auth): $trackLabel")
+                                                notifyLfmErrorOnce("Last.fm auth error: ${res.message}")
+                                            }
+                                            is SubmitResult.ClientRejected ->
+                                                ServiceStatusStore.log("Last.fm rejected (${res.code}): ${res.message}")
+                                            is SubmitResult.RetryableError -> {
+                                                db.enqueuePending("LASTFM", p.toJsonObject().toString(), ts)
+                                                ServiceStatusStore.log("Last.fm queued offline: $trackLabel")
+                                            }
+                                        }
+                                    }
+
+                                    ServiceStatusStore.update {
+                                        it.copy(
+                                            lastScrobbleSummary = "$trackLabel @ $stamp ($summarySuffix)",
+                                            queuedCount = totalQueuedCount(),
+                                        )
+                                    }
                                 }
                             }
                         }

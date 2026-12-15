@@ -17,6 +17,40 @@
 
     <style name="Theme.ListenBrainzPowerAmp" parent="Base.Theme.ListenBrainzPowerAmp" />
 
+    <style name="ThemeOverlay.Dynamo.Amber" parent="" />
+    <style name="ThemeOverlay.Dynamo.Emerald" parent="">
+        <item name="colorPrimary">#15803D</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_emerald_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_emerald_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_emerald_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_emerald_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.Cyan" parent="">
+        <item name="colorPrimary">#0284C7</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_cyan_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_cyan_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_cyan_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_cyan_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.Crimson" parent="">
+        <item name="colorPrimary">#E11D48</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_crimson_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_crimson_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_crimson_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_crimson_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.Violet" parent="">
+        <item name="colorPrimary">#7C3AED</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_violet_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_violet_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_violet_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_violet_on_container</item>
+    </style>
+
     <!-- Exposed semantic theme attributes / color aliases resolved cleanly by night qualifier -->
     <color name="app_bg">@color/surface_bg_light</color>
     <color name="app_card">@color/surface_card_light</color>
