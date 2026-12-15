@@ -81,10 +81,10 @@ internal fun SettingsActivity.renderTrends() {
             trendsPillarsContainer.removeAllViews()
             tvTrendsPillars.visibility = View.GONE
             val exploreThemes = listOf(
-                "Groove & Soul" to "jazz",
-                "Atmospheric & Late Night" to "ambient",
-                "High-Energy & Anthemic" to "hard rock",
-                "Acoustic & Intimate" to "folk",
+                "Jazz, Soul & Blues" to "jazz",
+                "Electronic & Ambient" to "ambient",
+                "Rock & Alt" to "rock",
+                "Acoustic & Singer-Songwriter" to "folk",
             )
             val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt())
             exploreThemes.forEachIndexed { idx, (label, tag) ->
@@ -142,14 +142,18 @@ internal fun SettingsActivity.renderTrends() {
         trendsPillarsContainer.removeAllViews()
         tvTrendsPillars.visibility = View.GONE
         val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt(), 0xFFF2C94C.toInt())
-        val mixItems = (report.pillars.take(4) + report.themes.take(2))
+        // Only real genre groups (the user's pillars). Mood labels and Every Noise cluster names are not shown.
+        val genreGroups = db.getUserPillars().map { it.name }.toSet()
+        val mixItems = report.pillars.filter { it.name in genreGroups }.take(5)
         mixItems.forEachIndexed { idx, item ->
             trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size]) {
-                val tag = when {
-                    item.name.contains("Groove", true) -> "jazz"
-                    item.name.contains("Atmospheric", true) -> "ambient"
-                    item.name.contains("High-Energy", true) -> "hard rock"
-                    item.name.contains("Acoustic", true) -> "folk"
+                val tag = when (item.name) {
+                    "Rock & Alt" -> "rock"
+                    "Acoustic & Singer-Songwriter" -> "folk"
+                    "Electronic & Ambient" -> "electronic"
+                    "Jazz, Soul & Blues" -> "jazz"
+                    "Indian & World" -> "world"
+                    "Pop & Hip-Hop" -> "pop"
                     else -> item.name
                 }
                 exploreTagInDiscover(tag, item.name)

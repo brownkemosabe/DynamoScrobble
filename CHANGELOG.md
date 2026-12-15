@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.8.6] - 2026-12-15
+### Changed
+- **Genres stay plain:** Trends "Your Music Mix" shows only real genre groups (Rock & Alt, Jazz, Soul & Blues, Electronic & Ambient, Acoustic & Singer-Songwriter, Indian & World, Pop & Hip-Hop). Mood labels such as "High-Energy & Anthemic" and Every Noise cluster names no longer appear. Discover's "Because you love ..." reason also uses these names.
+- Taste-shift text says "more upbeat / more mellow" instead of "higher energy / calmer and more atmospheric".
+
 ## [3.8.5] - 2026-12-15
 ### Changed (code health; no behaviour change intended)
 - **Strings:** all layout text and Activity UI strings moved to `strings.xml` (format arguments typed, lint clean).

@@ -30,6 +30,16 @@ data class DiscoveryPick(
     val spotifyUri: String = "",
 )
 
+/** Plain genre groups (the Trends "Music Mix" names) and the tag used to find more of them. */
+private val GENRE_GROUP_TAGS = mapOf(
+    "Rock & Alt" to "alternative rock",
+    "Acoustic & Singer-Songwriter" to "indie folk",
+    "Electronic & Ambient" to "electronic",
+    "Jazz, Soul & Blues" to "jazz fusion",
+    "Indian & World" to "world",
+    "Pop & Hip-Hop" to "indie pop",
+)
+
 class DiscoveryEngine(
     private val context: Context,
     private val db: DynamoDbHelper,
@@ -350,13 +360,11 @@ class DiscoveryEngine(
                 }
             }
         } else if (lbToken.isNotBlank()) {
-            val topTheme = trends30d.themes.firstOrNull()
-            val themeTag = when {
-                topTheme?.name?.contains("Groove", true) == true -> "jazz fusion"
-                topTheme?.name?.contains("Atmospheric", true) == true -> "post-rock"
-                topTheme?.name?.contains("High-Energy", true) == true -> "progressive rock"
-                topTheme?.name?.contains("Acoustic", true) == true -> "indie folk"
-                else -> topGenreHint?.lowercase(java.util.Locale.US) ?: "electronic"
+            // Base the radio prompt on the top genre group (plain names), never on mood labels.
+            val topTheme = trends30d.pillars.firstOrNull { it.name != "Unclassified" && it.name in GENRE_GROUP_TAGS }
+            val themeTag = when (topTheme?.name) {
+                null -> topGenreHint?.lowercase(java.util.Locale.US) ?: "electronic"
+                else -> GENRE_GROUP_TAGS.getValue(topTheme.name)
             }
             delay(250L)
             fetchLbRadioPrompt(

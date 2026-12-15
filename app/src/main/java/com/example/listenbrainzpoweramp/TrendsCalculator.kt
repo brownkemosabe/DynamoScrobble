@@ -182,7 +182,7 @@ object TrendsCalculator {
         val parts = mutableListOf<String>()
         val lean = mutableListOf<String>()
         if (hasCoords && kotlin.math.abs(dx) >= 0.02) lean.add(if (dx > 0) "more electronic" else "more acoustic")
-        if (hasCoords && kotlin.math.abs(dy) >= 0.02) lean.add(if (dy > 0) "higher energy" else "calmer and more atmospheric")
+        if (hasCoords && kotlin.math.abs(dy) >= 0.02) lean.add(if (dy > 0) "more upbeat" else "more mellow")
         if (lean.isNotEmpty()) parts.add("Lately you're leaning ${lean.joinToString(" and ")}")
         if (risingGenres.isNotEmpty()) parts.add("Rising genres: ${risingGenres.joinToString(", ")}")
         if (surgingArtists.isNotEmpty()) parts.add("On repeat this week: ${surgingArtists.joinToString(", ")}")
