@@ -151,17 +151,32 @@ object AppleMusicImportParser {
         return SpotifyImportStats(1, parsed, inserted, skipped)
     }
 
-    private fun parseIsoTimestamp(raw: String): Long =
-        runCatching { Instant.parse(raw).epochSecond }.getOrDefault(0L)
+    private const val MAX_ROW_CONTINUATION_LINES = 50
+    private const val MAX_LOGICAL_ROW_CHARS = 64 * 1024
+
+    private fun parseIsoTimestamp(raw: String): Long {
+        runCatching { return Instant.parse(raw).epochSecond }
+        runCatching { return java.time.OffsetDateTime.parse(raw).toEpochSecond() }
+        runCatching {
+            return java.time.LocalDateTime.parse(raw.trim().replace(' ', 'T')).toEpochSecond(java.time.ZoneOffset.UTC)
+        }
+        return raw.trim().toLongOrNull()?.let { if (it > 10_000_000_000L) it / 1000L else it } ?: 0L
+    }
 
     private fun readLogicalCsvRow(reader: BufferedReader): String? {
         val first = reader.readLine() ?: return null
         val sb = StringBuilder(first)
         var quoteCount = first.count { it == '"' }
+        var extraLines = 0
         while (quoteCount % 2 == 1) {
             val next = reader.readLine() ?: break
             sb.append('\n').append(next)
             quoteCount += next.count { it == '"' }
+            extraLines += 1
+            if (extraLines > MAX_ROW_CONTINUATION_LINES || sb.length > MAX_LOGICAL_ROW_CHARS) {
+                // Runaway quote: drop this row rather than swallow the rest of the file.
+                return ""
+            }
         }
         return sb.toString()
     }

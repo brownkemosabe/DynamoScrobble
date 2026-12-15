@@ -53,6 +53,8 @@ object ServiceStatusStore {
 
     fun log(message: String) {
         Log.i("LBPowerampService", message)
+        // Internal validation chatter stays in logcat only; users see plain-language activity.
+        if (message.startsWith("[QA-") || message.startsWith("[QA ")) return
         val stamp = synchronized(timeFmt) { timeFmt.format(Date()) }
         val line = "[$stamp] $message"
         var snapshotLogs: List<String> = emptyList()

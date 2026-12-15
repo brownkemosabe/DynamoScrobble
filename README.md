@@ -1,6 +1,32 @@
 # DynamoScrobble
 
-Multi-source Android scrobbler, on-device listening analytics, and lateral music discovery app (forked from `brownkemosabe/listenbrainz-poweramp-brownkemosabe` and `StratusFearMe21/listenbrainz-poweramp`, Android 11–17 / API 30–35+).
+**Your listening, tracked.** DynamoScrobble logs what you play on Poweramp, YouTube Music, TuneIn (and optionally Spotify and Apple Music) to your ListenBrainz and Last.fm profiles, then shows your listening trends and suggests new music based on what you already love. "Scrobbling" simply means saving each play to an online profile.
+
+Android 11+ only. Forked from `brownkemosabe/listenbrainz-poweramp-brownkemosabe` and `StratusFearMe21/listenbrainz-poweramp` (see Credits).
+
+## First 5 minutes
+1. Install the APK (see Quick Install). Android may warn about an unknown app: allow install from your file manager or browser.
+2. Create a free account at [listenbrainz.org](https://listenbrainz.org). Open Settings there and copy your **User Token**.
+3. In DynamoScrobble, tap **Connect ListenBrainz** and paste the token. (Last.fm is optional and needs a free API key from last.fm/api/account/create.)
+4. Allow **Notification access** when asked. This is how the app sees which song is playing. Also allow it to ignore battery optimisation so your phone does not stop it.
+5. Play a song for about half its length. It appears under **Recently played** on the **Now** tab.
+
+Nothing showing up? Check notification access, battery optimisation, and that the right player is switched on in Settings.
+
+## Glossary
+- **Now**: what is playing and your latest plays.
+- **Trends**: your top artists, genres and listening hours.
+- **Discover**: music you have not played yet. *Pathbreaking* = a big step away from your usual taste. *Builds On* = close to what you already like. *Crate Dig* = rare finds. *Weekly Gems* = ListenBrainz picks.
+- **Listening List**: songs you saved to play later. They clear themselves once you play them.
+
+## Which players should I switch on?
+| Player | Default | Notes |
+|---|---|---|
+| Poweramp, YouTube Music, TuneIn | On | Plays are sent to ListenBrainz and Last.fm. |
+| Spotify | Off | Leave off if Spotify is already connected to ListenBrainz or Last.fm, otherwise plays are counted twice. You still see a live preview. |
+| Apple Music | Off | Scrobbling works. To bring in old history, import your Apple Play Activity CSV/ZIP from the menu. |
+
+Spotify history: request your "Extended streaming history" from Spotify privacy settings (it can take days to arrive), then import the ZIP or JSON from the menu.
 
 ---
 
@@ -38,4 +64,4 @@ Requires **JDK 17** and **Android SDK (API 35)**.
 ## Credits & License (GPL-3.0)
 - **Original upstream project:** [`StratusFearMe21/listenbrainz-poweramp`](https://github.com/StratusFearMe21/listenbrainz-poweramp) by **Isaac Mills (`StratusFearMe21`)**.
 - **Intermediate fork:** [`brownkemosabe/listenbrainz-poweramp-brownkemosabe`](https://github.com/brownkemosabe/listenbrainz-poweramp-brownkemosabe).
-- **License:** Licensed under the **GNU General Public License v3.0 (`GPL-3.0`)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+- **License:** Licensed under the **GNU General Public License v3.0 (`GPL-3.0`)**. If you share the APK, you must also offer the matching source code (a link to this repository or a zip of the source). — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).

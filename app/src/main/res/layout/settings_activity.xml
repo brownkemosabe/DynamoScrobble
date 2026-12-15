@@ -45,7 +45,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Poweramp, YT Music, TuneIn, Spotify &amp; Apple"
+                android:text="Your listening, tracked"
                 android:textColor="@color/app_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -203,7 +203,7 @@
                                     android:ellipsize="end"
                                     android:fontFamily="sans-serif-medium"
                                     android:maxLines="2"
-                                    android:text="Ready to scrobble"
+                                    android:text="Tracking your plays"
                                     android:textColor="@color/app_text_primary"
                                     android:textSize="17sp" />
 
@@ -306,7 +306,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="Live Scrobble History"
+                                android:text="Recently played"
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="15sp" />
 

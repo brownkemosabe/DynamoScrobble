@@ -72,6 +72,7 @@ class ScrobbleStateMachine(
     private var activeSegmentStartMs: Long? = null
     private var playingNowSent: Boolean = false
     private var scrobbled: Boolean = false
+    private var startedAtEpochSec: Long = 0L
 
     fun snapshot(): EngineSnapshot = EngineSnapshot(
         track = currentTrack,
@@ -132,6 +133,7 @@ class ScrobbleStateMachine(
                 }
                 if (!scrobbled) {
                     if (activeSegmentStartMs == null) activeSegmentStartMs = now
+                    markStarted()
                     val remaining = (thresholdMs - accumulatedPlayMs).coerceAtLeast(1L)
                     actions.add(EngineAction.ScheduleScrobble(generation, remaining))
                 }
@@ -140,12 +142,13 @@ class ScrobbleStateMachine(
         }
 
         val actions = mutableListOf<EngineAction>(EngineAction.CancelScheduledScrobble)
-        generation += 1L
+        generation = NEXT_GENERATION.incrementAndGet()
         currentTrack = track
         thresholdMs = computeThresholdMs(track.durationMs, track.isLiveStream)
         currentEligible = reqs.isSatisfiedBy(track) && thresholdMs > 0L
         playingNowSent = false
         scrobbled = false
+        startedAtEpochSec = 0L
 
         val initialPosMs = initialPosSec.coerceAtLeast(0).toLong() * 1000L
         // If attached mid-track past threshold, require at least 10s of active listening before scrobbling
@@ -168,6 +171,7 @@ class ScrobbleStateMachine(
             }
             if (!scrobbled) {
                 activeSegmentStartMs = now
+                markStarted()
                 val remaining = (thresholdMs - accumulatedPlayMs).coerceAtLeast(1L)
                 actions.add(EngineAction.ScheduleScrobble(generation, remaining))
             }
@@ -197,6 +201,7 @@ class ScrobbleStateMachine(
                         if (activeSegmentStartMs == null) {
                             activeSegmentStartMs = now
                         }
+                        markStarted()
                         val remaining = (thresholdMs - accumulatedPlayMs).coerceAtLeast(1L)
                         actions.add(EngineAction.ScheduleScrobble(generation, remaining))
                     }
@@ -232,7 +237,8 @@ class ScrobbleStateMachine(
             return listOf(EngineAction.ScheduleScrobble(generation, remaining))
         }
 
-        val payload = toPayload(track, epochSec())
+        // ListenBrainz / Last.fm expect the time playback STARTED, not the time the threshold was reached.
+        val payload = toPayload(track, if (startedAtEpochSec > 0L) startedAtEpochSec else epochSec())
         val (qaOk, _) = DynamoQaGate.verifyScrobble(payload)
         if (!qaOk) {
             scrobbled = true // Do not keep re-firing on filtered/invalid metadata
@@ -240,6 +246,10 @@ class ScrobbleStateMachine(
         }
         scrobbled = true
         return listOf(EngineAction.SubmitScrobble(payload))
+    }
+
+    private fun markStarted() {
+        if (startedAtEpochSec == 0L) startedAtEpochSec = epochSec() - (accumulatedPlayMs / 1000L)
     }
 
     private fun toPayload(track: TrackInfo, listenedAt: Long?): ListenPayload = ListenPayload(
@@ -257,10 +267,12 @@ class ScrobbleStateMachine(
 
     companion object {
         const val LIVE_STREAM_THRESHOLD_MS = 30_000L
+        private val NEXT_GENERATION = java.util.concurrent.atomic.AtomicLong(0L)
 
         fun computeThresholdMs(durationMs: Long, isLiveStream: Boolean = false): Long {
             if (isLiveStream && durationMs <= 0L) return LIVE_STREAM_THRESHOLD_MS
-            if (durationMs < 10_000L) return 0L
+            // Scrobble rule: the track must be longer than 30 seconds.
+            if (durationMs <= 30_000L) return 0L
             return if (durationMs <= 40_000L) {
                 (durationMs - 1_000L).coerceAtLeast(1_000L)
             } else {

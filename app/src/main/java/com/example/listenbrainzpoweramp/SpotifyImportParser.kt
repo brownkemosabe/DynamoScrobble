@@ -89,6 +89,11 @@ object SpotifyImportParser {
         runCatching {
             reader.beginArray()
             while (reader.hasNext()) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    reader.skipValue()
+                    skipped += 1
+                    continue
+                }
                 val row = runCatching { readSingleObject(reader) }.getOrNull()
                 if (row == null) {
                     skipped += 1
@@ -130,19 +135,32 @@ object SpotifyImportParser {
                 reader.nextNull()
                 continue
             }
+            // Type-tolerant reads keep the reader aligned even when a field has an unexpected type.
+            fun str(): String = when (reader.peek()) {
+                JsonToken.STRING, JsonToken.NUMBER -> reader.nextString()
+                else -> { reader.skipValue(); "" }
+            }
+            fun lng(): Long = when (reader.peek()) {
+                JsonToken.NUMBER, JsonToken.STRING -> reader.nextString().toDoubleOrNull()?.toLong() ?: 0L
+                else -> { reader.skipValue(); 0L }
+            }
+            fun bool(): Boolean = when (reader.peek()) {
+                JsonToken.BOOLEAN -> reader.nextBoolean()
+                else -> { reader.skipValue(); false }
+            }
             when (key) {
-                "ts" -> tsStr = reader.nextString()
-                "endTime" -> endTimeStr = reader.nextString()
-                "ms_played", "msPlayed" -> msPlayed = reader.nextLong()
-                "offline_timestamp" -> offlineTs = reader.nextLong()
-                "master_metadata_track_name", "trackName" -> trackName = reader.nextString()
-                "master_metadata_album_artist_name", "artistName" -> artistName = reader.nextString()
-                "master_metadata_album_album_name" -> albumName = reader.nextString()
-                "spotify_track_uri" -> spotifyUri = reader.nextString()
-                "episode_name" -> episodeName = reader.nextString()
-                "audiobook_title" -> audiobookTitle = reader.nextString()
-                "incognito_mode" -> incognito = reader.nextBoolean()
-                "skipped" -> skippedFlag = reader.nextBoolean()
+                "ts" -> tsStr = str()
+                "endTime" -> endTimeStr = str()
+                "ms_played", "msPlayed" -> msPlayed = lng()
+                "offline_timestamp" -> offlineTs = lng()
+                "master_metadata_track_name", "trackName" -> trackName = str()
+                "master_metadata_album_artist_name", "artistName" -> artistName = str()
+                "master_metadata_album_album_name" -> albumName = str()
+                "spotify_track_uri" -> spotifyUri = str()
+                "episode_name" -> episodeName = str()
+                "audiobook_title" -> audiobookTitle = str()
+                "incognito_mode" -> incognito = bool()
+                "skipped" -> skippedFlag = bool()
                 else -> reader.skipValue()
             }
         }

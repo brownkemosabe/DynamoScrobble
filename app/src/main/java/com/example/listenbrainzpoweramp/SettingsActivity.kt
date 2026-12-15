@@ -128,6 +128,11 @@ class SettingsActivity : AppCompatActivity() {
     private var awaitingTokenVerify: Boolean = false
     private var pendingLastFmAuthToken: String = ""
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::bottomNav.isInitialized) outState.putInt("selected_tab", bottomNav.selectedItemId)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES)
         val accentKey = PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber").orEmpty()
@@ -143,12 +148,26 @@ class SettingsActivity : AppCompatActivity() {
 
         val root = findViewById<View>(R.id.root_container)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            )
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
 
         bindViews()
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (bottomNav.selectedItemId != R.id.nav_now) {
+                    bottomNav.selectedItemId = R.id.nav_now
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+        savedInstanceState?.getInt("selected_tab", 0)?.takeIf { it != 0 }?.let { bottomNav.selectedItemId = it }
 
         if (savedInstanceState == null) {
             supportFragmentManager
@@ -330,7 +349,14 @@ class SettingsActivity : AppCompatActivity() {
                     v.visibility = View.GONE
                 }
             }
-            if (targetView.visibility != View.VISIBLE) {
+            val animationsOn = android.provider.Settings.Global.getFloat(
+                contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+            ) > 0f
+            if (!animationsOn) {
+                targetView.alpha = 1f
+                targetView.translationY = 0f
+                targetView.visibility = View.VISIBLE
+            } else if (targetView.visibility != View.VISIBLE) {
                 targetView.alpha = 0f
                 targetView.translationY = dp(8).toFloat()
                 targetView.visibility = View.VISIBLE
@@ -1254,7 +1280,7 @@ class SettingsActivity : AppCompatActivity() {
             if (showToast) {
                 Toast.makeText(
                     this@SettingsActivity,
-                    if (snap.insertedCount > 0) "Synced +${snap.insertedCount} play(s) from LB" else "Up to date",
+                    if (snap.insertedCount > 0) "Added ${snap.insertedCount} new play${if (snap.insertedCount == 1) "" else "s"}" else "Up to date",
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -1731,7 +1757,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         } else {
             tvPlaybackSource.text = if (autoWakeEnabled) "Auto-sleep ready" else "Waiting for playback"
-            tvNowPlaying.text = if (hasToken) "Ready to scrobble" else "Connect ListenBrainz to start"
+            tvNowPlaying.text = if (hasToken) "Tracking your plays" else "Connect ListenBrainz to start"
             tvNowPlayingSub.text = if (hasToken) {
                 "Play a song in any enabled player."
             } else {
@@ -1784,7 +1810,7 @@ class SettingsActivity : AppCompatActivity() {
                     tokenMsg.contains("HTTP ", ignoreCase = true)
                 ) {
                     feedback.setTextColor(ContextCompat.getColor(this, R.color.app_warn_fg))
-                    feedback.text = "$tokenMsg - check your User Token on listenbrainz.org/settings."
+                    feedback.text = "Couldn't sign in. Check that your User Token is copied in full from listenbrainz.org/settings."
                     awaitingTokenVerify = false
                 } else {
                     feedback.setTextColor(ContextCompat.getColor(this, R.color.app_text_secondary))
@@ -1884,7 +1910,12 @@ class SettingsActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val current = getEffectiveLbToken()
-            SecurePrefs.putSecret(this, "lb_token", entered)
+            if (!SecurePrefs.putSecret(this, "lb_token", entered)) {
+                tvFeedback.visibility = View.VISIBLE
+                tvFeedback.setTextColor(ContextCompat.getColor(this, R.color.app_warn_fg))
+                tvFeedback.text = "Couldn't save your token securely on this device. Try again after restarting your phone."
+                return@setOnClickListener
+            }
             val edit = prefs.edit().putString("token", entered)
             if (current != entered) edit.remove("verified_username")
             edit.apply()

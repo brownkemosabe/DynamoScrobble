@@ -551,6 +551,22 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         return -1L
     }
 
+    /**
+     * A genuine replay can only be scrobbled after the track has played again in full, so two scrobbles of the same
+     * track closer together than its duration mean the service restarted mid-track and re-attached. The last-scrobbled
+     * key lives in SharedPreferences so it survives auto-sleep / process death.
+     */
+    private fun isRecentDuplicateScrobble(p: ListenPayload): Boolean {
+        val key = "${p.mediaPlayer}|${TrackNormalizer.normalizeArtist(p.artistName)}|${TrackNormalizer.normalizeTitle(p.trackName)}"
+        val nowSec = System.currentTimeMillis() / 1000L
+        val lastKey = prefs.getString("last_scrobble_key", "").orEmpty()
+        val lastAt = prefs.getLong("last_scrobble_wall_sec", 0L)
+        val minGapSec = (p.durationMs / 1000L * 9L / 10L).coerceAtLeast(0L)
+        val dup = p.durationMs > 0L && key == lastKey && (nowSec - lastAt) in 0 until minGapSec
+        if (!dup) prefs.edit().putString("last_scrobble_key", key).putLong("last_scrobble_wall_sec", nowSec).apply()
+        return dup
+    }
+
     private suspend fun executeActions(actions: List<EngineAction>) {
         for (action in actions) {
             when (action) {
@@ -621,6 +637,10 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                 is EngineAction.SubmitScrobble -> {
                     cancelAlarm()
                     val p = action.payload
+                    if (isRecentDuplicateScrobble(p)) {
+                        ServiceStatusStore.log("Skipped a repeat of ${p.artistName} - ${p.trackName} (already counted)")
+                        continue
+                    }
                     val ts = p.listenedAt ?: (System.currentTimeMillis() / 1000L)
                     // Persist locally immediately before async network calls so stopSelf() cannot drop it
                     runCatching {
@@ -917,10 +937,37 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                 db.deletePendingIds(batch.map { it.id })
                 continue
             }
-            when (lastFmClient.scrobbleBatch(creds, payloads)) {
-                is SubmitResult.Success, is SubmitResult.ClientRejected -> {
+            when (val batchResult = lastFmClient.scrobbleBatch(creds, payloads)) {
+                is SubmitResult.Success -> {
                     db.deletePendingIds(batch.map { it.id })
                     lfmAuthErrorNotified = false
+                }
+                is SubmitResult.ClientRejected -> {
+                    // One bad row must not discard the whole batch: resubmit individually.
+                    if (payloads.size <= 1) {
+                        db.deletePendingIds(batch.map { it.id })
+                    } else {
+                        var stop = false
+                        for (row in batch) {
+                            val single = payloads.firstOrNull { it.listenedAt == row.listenedAt } ?: run {
+                                db.deletePendingIds(listOf(row.id)); null
+                            } ?: continue
+                            when (lastFmClient.scrobbleBatch(creds, listOf(single))) {
+                                is SubmitResult.Success, is SubmitResult.ClientRejected ->
+                                    db.deletePendingIds(listOf(row.id))
+                                is SubmitResult.AuthError -> {
+                                    notifyLfmErrorOnce("Last.fm session expired - reconnect in settings")
+                                    stop = true
+                                }
+                                is SubmitResult.RetryableError -> {
+                                    db.incrementPendingRetry(listOf(row.id))
+                                    stop = true
+                                }
+                            }
+                            if (stop) break
+                        }
+                        if (stop) break
+                    }
                 }
                 is SubmitResult.AuthError -> {
                     notifyLfmErrorOnce("Last.fm session expired - reconnect in settings")

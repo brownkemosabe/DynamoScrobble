@@ -355,7 +355,11 @@ class LastFmClient(
                     SubmitResult.Success
                 } else if (errCode in listOf(4, 9, 10, 14, 26)) {
                     SubmitResult.AuthError(errCode, json?.optString("message", "Last.fm auth error") ?: "HTTP ${resp.code}")
-                } else if (resp.code in 400..499 && errCode != 29) {
+                } else if (errCode in listOf(11, 16, 29) || resp.code >= 500 || resp.code == 429) {
+                    // Temporary service error / rate limit: keep queued and retry later.
+                    SubmitResult.RetryableError(resp.code, json?.optString("message", body.take(120)) ?: "HTTP ${resp.code}")
+                } else if (errCode != 0 || resp.code in 400..499) {
+                    // Any other Last.fm error (invalid params, bad signature, ...) will never succeed on retry.
                     SubmitResult.ClientRejected(resp.code, json?.optString("message", body.take(120)) ?: "HTTP ${resp.code}")
                 } else {
                     SubmitResult.RetryableError(resp.code, json?.optString("message", body.take(120)) ?: "HTTP ${resp.code}")
@@ -406,6 +410,7 @@ class LastFmClient(
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .build()
     }
