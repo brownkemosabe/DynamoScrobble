@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:fontFamily="sans-serif-medium"
-        android:text="Connect ListenBrainz"
+        android:text="@string/token_connect_listenbrainz"
         android:textColor="@color/app_text_primary"
         android:textSize="20sp" />
 
@@ -20,7 +20,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:lineSpacingExtra="3dp"
-        android:text="Your User Token links this app to your ListenBrainz profile. Follow these 3 steps:"
+        android:text="@string/token_your_user_token_links_this_app_to"
         android:textColor="@color/app_text_secondary"
         android:textSize="14sp" />
 
@@ -29,7 +29,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:lineSpacingExtra="4dp"
-        android:text="1. Tap Open ListenBrainz Settings below and log in.\n2. Copy your User Token from the page.\n3. Paste it below and tap Save &amp; Verify."
+        android:text="@string/token_1_tap_open_listenbrainz_settings_b"
         android:textColor="@color/app_text_primary"
         android:textSize="13sp" />
 
@@ -39,7 +39,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
-        android:text="Open listenbrainz.org/settings"
+        android:text="@string/token_open_listenbrainz_org_settings"
         app:icon="@drawable/ic_open_in_new"
         app:iconGravity="textStart" />
 
@@ -49,7 +49,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
-        android:hint="ListenBrainz User Token"
+        android:hint="@string/token_listenbrainz_user_token"
         app:endIconMode="clear_text">
 
         <com.google.android.material.textfield.TextInputEditText
@@ -84,12 +84,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:text="Paste" />
+            android:text="@string/discogs_paste" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_save_token"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Save &amp; Verify" />
+            android:text="@string/discogs_save_verify" />
     </LinearLayout>
 </LinearLayout>

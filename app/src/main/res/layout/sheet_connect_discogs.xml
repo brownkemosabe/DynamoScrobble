@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:fontFamily="sans-serif-medium"
-        android:text="Connect Discogs"
+        android:text="@string/discogs_connect_discogs"
         android:textColor="@color/app_text_primary"
         android:textSize="20sp" />
 
@@ -20,7 +20,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:lineSpacingExtra="2dp"
-        android:text="Cross-references official Discogs genres &amp; styles for sharper Trends and Lateral discovery."
+        android:text="@string/discogs_cross_references_official_discogs"
         android:textColor="@color/app_text_secondary"
         android:textSize="13sp" />
 
@@ -30,7 +30,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:text="Open discogs.com/settings/developers"
+        android:text="@string/discogs_open_discogs_com_settings_develope"
         app:icon="@drawable/ic_open_in_new"
         app:iconGravity="textStart" />
 
@@ -39,7 +39,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:hint="Discogs Personal Access Token"
+        android:hint="@string/discogs_discogs_personal_access_token"
         app:endIconMode="clear_text">
 
         <com.google.android.material.textfield.TextInputEditText
@@ -73,12 +73,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:text="Paste" />
+            android:text="@string/discogs_paste" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_save_discogs"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Save &amp; Verify" />
+            android:text="@string/discogs_save_verify" />
     </LinearLayout>
 </LinearLayout>

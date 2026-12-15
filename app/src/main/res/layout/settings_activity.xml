@@ -37,7 +37,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
-                android:text="DynamoScrobble"
+                android:text="@string/title_activity_settings"
                 android:textColor="@color/app_text_primary"
                 android:textSize="20sp" />
 
@@ -45,7 +45,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Your listening, tracked"
+                android:text="@string/main_your_listening_tracked"
                 android:textColor="@color/app_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -55,7 +55,7 @@
             android:layout_width="44dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="More options"
+            android:contentDescription="@string/main_more_options"
             android:padding="10dp"
             android:src="@drawable/ic_more_vert"
             app:tint="@color/app_text_secondary" />
@@ -116,7 +116,7 @@
                                 android:paddingTop="4dp"
                                 android:paddingEnd="10dp"
                                 android:paddingBottom="4dp"
-                                android:text="Auto-sleep ready"
+                                android:text="@string/main_auto_sleep_ready"
                                 android:textColor="@color/app_idle_fg"
                                 android:textSize="12sp" />
 
@@ -156,7 +156,7 @@
                                     android:ellipsize="end"
                                     android:fontFamily="sans-serif-medium"
                                     android:maxLines="1"
-                                    android:text="Connect account"
+                                    android:text="@string/main_connect_account"
                                     android:textColor="@color/app_idle_fg"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -191,7 +191,7 @@
                                     android:id="@+id/tv_playback_source"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:text="Waiting for music"
+                                    android:text="@string/main_waiting_for_music"
                                     android:textColor="@color/app_text_secondary"
                                     android:textSize="12sp" />
 
@@ -203,7 +203,7 @@
                                     android:ellipsize="end"
                                     android:fontFamily="sans-serif-medium"
                                     android:maxLines="2"
-                                    android:text="Tracking your plays"
+                                    android:text="@string/main_tracking_your_plays"
                                     android:textColor="@color/app_text_primary"
                                     android:textSize="17sp" />
 
@@ -214,7 +214,7 @@
                                     android:layout_marginTop="2dp"
                                     android:ellipsize="end"
                                     android:maxLines="2"
-                                    android:text="Play a song in any enabled player."
+                                    android:text="@string/main_play_a_song_in_any_enabled_player"
                                     android:textColor="@color/app_text_secondary"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -242,7 +242,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Last scrobble"
+                                    android:text="@string/main_last_scrobble"
                                     android:textColor="@color/app_text_secondary"
                                     android:textSize="11sp" />
 
@@ -253,7 +253,7 @@
                                     android:layout_marginTop="1dp"
                                     android:ellipsize="end"
                                     android:maxLines="1"
-                                    android:text="None yet"
+                                    android:text="@string/main_none_yet"
                                     android:textColor="@color/app_text_primary"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -269,7 +269,7 @@
                                 android:paddingTop="4dp"
                                 android:paddingEnd="10dp"
                                 android:paddingBottom="4dp"
-                                android:text="All synced"
+                                android:text="@string/main_all_synced"
                                 android:textColor="@color/app_idle_fg"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -306,7 +306,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="Recently played"
+                                android:text="@string/main_recently_played"
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="15sp" />
 
@@ -317,7 +317,7 @@
                                 android:layout_height="48dp"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:text="Sync now"
+                                android:text="@string/main_sync_now"
                                 android:textSize="12sp" />
 
                             <com.google.android.material.button.MaterialButton
@@ -327,7 +327,7 @@
                                 android:layout_height="48dp"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:text="View all"
+                                android:text="@string/main_view_all"
                                 android:textSize="12sp" />
                         </LinearLayout>
 
@@ -336,7 +336,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Local plays &amp; real-time ListenBrainz sync"
+                            android:text="@string/main_local_plays_real_time_listenbrainz"
                             android:textColor="@color/app_text_secondary"
                             android:textSize="11sp" />
 
@@ -374,7 +374,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="Quick Setup"
+                            android:text="@string/main_quick_setup"
                             android:textColor="@color/app_text_primary"
                             android:textSize="16sp" />
 
@@ -384,7 +384,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:layout_marginBottom="12dp"
-                            android:text="Complete these steps once to start scrobbling."
+                            android:text="@string/main_complete_these_steps_once_to_start"
                             android:textColor="@color/app_text_secondary"
                             android:textSize="13sp" />
 
@@ -416,7 +416,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="sans-serif-medium"
-                                    android:text="1. Connect ListenBrainz"
+                                    android:text="@string/main_1_connect_listenbrainz"
                                     android:textColor="@color/app_text_primary"
                                     android:textSize="14sp" />
 
@@ -424,7 +424,7 @@
                                     android:id="@+id/tv_setup_token_desc"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Sign in with your User Token"
+                                    android:text="@string/main_sign_in_with_your_user_token"
                                     android:textColor="@color/app_text_secondary"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -437,7 +437,7 @@
                                 android:layout_marginStart="8dp"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:text="Connect"
+                                android:text="@string/main_connect"
                                 android:textSize="12sp" />
                         </LinearLayout>
 
@@ -469,7 +469,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="sans-serif-medium"
-                                    android:text="2. Auto-wake &amp; Streaming"
+                                    android:text="@string/main_2_auto_wake_streaming"
                                     android:textColor="@color/app_text_primary"
                                     android:textSize="14sp" />
 
@@ -477,7 +477,7 @@
                                     android:id="@+id/tv_setup_listener_desc"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Needed for auto-sleep &amp; streaming players"
+                                    android:text="@string/main_needed_for_auto_sleep_streaming_pl"
                                     android:textColor="@color/app_text_secondary"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -490,7 +490,7 @@
                                 android:layout_marginStart="8dp"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:text="Enable"
+                                android:text="@string/main_enable"
                                 android:textSize="12sp" />
                         </LinearLayout>
 
@@ -522,7 +522,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="sans-serif-medium"
-                                    android:text="3. Audio &amp; Battery"
+                                    android:text="@string/main_3_audio_battery"
                                     android:textColor="@color/app_text_primary"
                                     android:textSize="14sp" />
 
@@ -530,7 +530,7 @@
                                     android:id="@+id/tv_setup_permissions_desc"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Allows background scrobbling &amp; tag reading"
+                                    android:text="@string/main_allows_background_scrobbling_tag_r"
                                     android:textColor="@color/app_text_secondary"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -543,7 +543,7 @@
                                 android:layout_marginStart="8dp"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:text="Allow"
+                                android:text="@string/main_allow"
                                 android:textSize="12sp" />
                         </LinearLayout>
                     </LinearLayout>
@@ -589,28 +589,28 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="7 Days" />
+                            android:text="@string/main_7_days" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_30d"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="30 Days" />
+                            android:text="@string/main_30_days" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_1y"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="1 Year" />
+                            android:text="@string/main_1_year" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_all"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="All Time" />
+                            android:text="@string/main_all_time" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
                 <LinearLayout
@@ -625,7 +625,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Computed locally from synced scrobbles."
+                        android:text="@string/main_computed_locally_from_synced_scrob"
                         android:textColor="@color/app_text_secondary"
                         android:textSize="12sp" />
 
@@ -634,7 +634,7 @@
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="48dp"
-                        android:text="Sync"
+                        android:text="@string/main_sync"
                         app:icon="@drawable/ic_sync" />
                 </LinearLayout>
 
@@ -671,7 +671,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Plays"
+                                android:text="@string/main_plays"
                                 android:textColor="@color/app_text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
@@ -697,13 +697,13 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="0.0h"
+                                android:text="@string/main_0_0h"
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="22sp" />
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Listening Time"
+                                android:text="@string/main_listening_time"
                                 android:textColor="@color/app_text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
@@ -742,7 +742,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Unique Artists"
+                                android:text="@string/main_unique_artists"
                                 android:textColor="@color/app_text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
@@ -774,7 +774,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Peak Hour"
+                                android:text="@string/main_peak_hour"
                                 android:textColor="@color/app_text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
@@ -800,7 +800,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="Listening Clock (24h)"
+                            android:text="@string/main_listening_clock_24h"
                             android:textColor="@color/app_text_primary"
                             android:textSize="14sp" />
                         <LinearLayout
@@ -815,10 +815,10 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:orientation="horizontal">
-                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="12a" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
-                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="6a" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
-                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="12p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="6p - 11p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_12a" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_6a" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_12p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/main_6p_11p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -842,7 +842,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="How your taste is shifting"
+                            android:text="@string/main_how_your_taste_is_shifting"
                             android:textColor="@color/app_text_primary"
                             android:textSize="14sp" />
                         <TextView
@@ -850,7 +850,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Computing your sonic trajectory..."
+                            android:text="@string/main_computing_your_sonic_trajectory"
                             android:textColor="@color/app_text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
@@ -884,7 +884,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="Your Music Mix"
+                                android:text="@string/main_your_music_mix"
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="15sp" />
 
@@ -895,14 +895,14 @@
                                 android:layout_height="48dp"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:text="Customize"
+                                android:text="@string/main_customize"
                                 android:textSize="12sp" />
                         </LinearLayout>
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Tap any style below to explore matching picks"
+                            android:text="@string/main_tap_any_style_below_to_explore_mat"
                             android:textColor="@color/app_text_secondary"
                             android:textSize="11sp" />
 
@@ -918,7 +918,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="Sync history to see your style mix."
+                            android:text="@string/main_sync_history_to_see_your_style_mix"
                             android:textColor="@color/app_text_secondary"
                             android:textSize="12sp"
                             android:visibility="gone" />
@@ -944,7 +944,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="Top Genres &amp; Styles"
+                            android:text="@string/main_top_genres_styles"
                             android:textColor="@color/app_text_primary"
                             android:textSize="14sp" />
                         <com.google.android.material.chip.ChipGroup
@@ -976,7 +976,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="Players"
+                            android:text="@string/main_players"
                             android:textColor="@color/app_text_primary"
                             android:textSize="14sp" />
                         <LinearLayout
@@ -1013,7 +1013,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="Top Artists"
+                            android:text="@string/main_top_artists"
                             android:textColor="@color/app_text_primary"
                             android:textSize="14sp" />
                         <LinearLayout
@@ -1044,7 +1044,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="Top Tracks"
+                            android:text="@string/main_top_tracks"
                             android:textColor="@color/app_text_primary"
                             android:textSize="14sp" />
                         <LinearLayout
@@ -1075,7 +1075,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="Throwbacks &amp; Radio Catch"
+                            android:text="@string/main_throwbacks_radio_catch"
                             android:textColor="@color/app_text_primary"
                             android:textSize="14sp" />
                         <LinearLayout
@@ -1106,7 +1106,7 @@
                     android:id="@+id/tv_discover_status"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Recommendations &amp; Listening List"
+                    android:text="@string/main_recommendations_listening_list"
                     android:textColor="@color/app_text_secondary"
                     android:textSize="13sp" />
 
@@ -1126,7 +1126,7 @@
                         android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:text="Deep Cuts"
+                        android:text="@string/main_deep_cuts"
                         android:textSize="13sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -1137,7 +1137,7 @@
                         android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:text="Refresh"
+                        android:text="@string/main_refresh"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -1160,49 +1160,49 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="All" />
+                            android:text="@string/main_all" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_list"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Listening List" />
+                            android:text="@string/main_listening_list" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_foryou"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Something Different" />
+                            android:text="@string/main_something_different" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_lateral"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="New Releases" />
+                            android:text="@string/main_new_releases" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_rediscover"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Because You Listen" />
+                            android:text="@string/main_because_you_listen" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_radio"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Weekly Picks" />
+                            android:text="@string/main_weekly_picks" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_cf"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Listeners Like You" />
+                            android:text="@string/main_listeners_like_you" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
 

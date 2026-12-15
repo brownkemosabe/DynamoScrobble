@@ -1,0 +1,516 @@
+package com.example.listenbrainzpoweramp
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.util.Log
+import android.view.View
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.NestedScrollView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.preference.Preference
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceManager
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import com.example.listenbrainzpoweramp.SettingsActivity.SettingsFragment
+
+// Extension functions of SettingsActivity (split out of the original 2.4k-line class).
+// Trends tab: stats, listening clock, taste shift, Music Mix, Spotify/Apple imports, history sync and backfill.
+// Members they use are `internal` in SettingsActivity.kt.
+
+internal fun SettingsActivity.renderTrends() {
+    renderTrendsJob?.cancel()
+    renderTrendsJob = lifecycleScope.launch {
+        val (triple, throwbacks) = withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis() / 1000L
+            val since = if (selectedTrendsRangeDays > 0) now - (selectedTrendsRangeDays.toLong() * 86_400L) else 0L
+            val rows = db.queryHistorySince(since, limit = 50_000)
+            val rows7d = db.queryHistorySince(now - 7L * 86_400L, limit = 5_000)
+            val rows30d = db.queryHistorySince(now - 30L * 86_400L, limit = 15_000)
+            val tagsMap = db.getAllArtistTagsMap()
+            val pillars = db.getUserPillars()
+            val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+            val rep7 = TrendsCalculator.compute(rows7d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+            val rep30 = TrendsCalculator.compute(rows30d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+            val evo = TrendsCalculator.computeEvolution(rep7, rep30)
+            Triple(comp, db.historyCount(), evo) to discoveryEngine.generateLocalPicks()
+        }
+        val (report, cacheCount, evolution) = triple
+        tvTrendsEvolution.text = evolution.summaryLine
+
+        if (report.totalListens == 0) {
+            tvTrendsSyncStatus.text = getString(R.string.ui_independent_explore_mode_0_per)
+            tvKpiListens.text = "0"
+            tvKpiHours.text = "0.0h"
+            tvKpiArtists.text = "0"
+            tvKpiPeak.text = "-"
+            trendsClockBars.removeAllViews()
+            trendsPillarsContainer.removeAllViews()
+            tvTrendsPillars.visibility = View.GONE
+            val exploreThemes = listOf(
+                "Groove & Soul" to "jazz",
+                "Atmospheric & Late Night" to "ambient",
+                "High-Energy & Anthemic" to "hard rock",
+                "Acoustic & Intimate" to "folk",
+            )
+            val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt())
+            exploreThemes.forEachIndexed { idx, (label, tag) ->
+                trendsPillarsContainer.addView(buildProportionRow(label, 25, 0, mixPalette[idx % mixPalette.size], showPercent = false) {
+                    exploreTagInDiscover(tag, label)
+                })
+            }
+            trendsGenresChips.removeAllViews()
+            listOf("jazz", "rock", "electronic", "ambient", "folk", "hip-hop", "classical", "blues").forEach { g ->
+                val chip = com.google.android.material.chip.Chip(this@renderTrends).apply {
+                    text = g.replaceFirstChar { it.titlecase(Locale.US) }
+                    isCheckable = false
+                    textSize = 12f
+                    setOnClickListener { exploreTagInDiscover(g, g) }
+                }
+                trendsGenresChips.addView(chip)
+            }
+            trendsPlayersBar.removeAllViews()
+            trendsPlayersLegend.removeAllViews()
+            trendsTopArtistsContainer.removeAllViews()
+            trendsTopTracksContainer.removeAllViews()
+            trendsThrowbacksContainer.removeAllViews()
+            return@launch
+        }
+        if (isFinishing || isDestroyed) return@launch
+
+        tvTrendsSyncStatus.text = getString(R.string.ui_local_cache_listens_in_this_ra, cacheCount, report.totalListens)
+        tvKpiListens.text = report.totalListens.toString()
+        tvKpiHours.text = String.format(Locale.US, getString(R.string.ui_1fh), report.totalHours)
+        tvKpiArtists.text = report.uniqueArtists.toString()
+        tvKpiPeak.text = report.peakHour?.let { String.format(Locale.US, "%02d:00", it) } ?: "-"
+
+        // 1. 24-Hour Listening Clock
+        trendsClockBars.removeAllViews()
+        val maxHourCount = (report.hourlyCounts.maxOrNull() ?: 1).coerceAtLeast(1)
+        for (h in 0 until 24) {
+            val c = report.hourlyCounts.getOrElse(h) { 0 }
+            val bar = View(this@renderTrends)
+            val hDp = if (c == 0) 4 else (8 + (52 * c / maxHourCount))
+            val lp = LinearLayout.LayoutParams(0, dp(hDp), 1f).apply {
+                marginStart = dp(1)
+                marginEnd = dp(1)
+            }
+            bar.layoutParams = lp
+            val isPeak = h == report.peakHour && c > 0
+            val bg = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(3).toFloat()
+                setColor(if (isPeak) currentAccentColor() else if (c > 0) 0xFF3E4458.toInt() else 0xFF181A22.toInt())
+            }
+            bar.background = bg
+            trendsClockBars.addView(bar)
+        }
+
+        // 2. Your Music Mix (Pillars & Moods with colored proportion bars)
+        trendsPillarsContainer.removeAllViews()
+        tvTrendsPillars.visibility = View.GONE
+        val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt(), 0xFFF2C94C.toInt())
+        val mixItems = (report.pillars.take(4) + report.themes.take(2))
+        mixItems.forEachIndexed { idx, item ->
+            trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size]) {
+                val tag = when {
+                    item.name.contains("Groove", true) -> "jazz"
+                    item.name.contains("Atmospheric", true) -> "ambient"
+                    item.name.contains("High-Energy", true) -> "hard rock"
+                    item.name.contains("Acoustic", true) -> "folk"
+                    else -> item.name
+                }
+                exploreTagInDiscover(tag, item.name)
+            })
+        }
+
+        // 3. Top Genres Chip Cloud (tapping opens Subgenre Lineage Deep-Dive!)
+        trendsGenresChips.removeAllViews()
+        report.genres.take(8).forEach { g ->
+            val chip = com.google.android.material.chip.Chip(this@renderTrends).apply {
+                text = "${g.name} (${g.count})"
+                isCheckable = false
+                textSize = 12f
+                setOnClickListener {
+                    showSubgenreDeepDiveSheet(g.name)
+                }
+            }
+            trendsGenresChips.addView(chip)
+        }
+
+        // Auto-classify untagged active-range artists once per session
+        if (!autoEnrichedTrendsOnce && report.topArtists.isNotEmpty()) {
+            autoEnrichedTrendsOnce = true
+            lifecycleScope.launch {
+                val didEnrich = withContext(Dispatchers.IO) {
+                    val lfmKey = SecurePrefs.getSecret(this@renderTrends, "lfm_api_key")
+                    val dgToken = SecurePrefs.getSecret(this@renderTrends, "discogs_token")
+                    val topNames = report.topArtists.take(15).map { it.name }
+                    tagEngine.enrichTopArtists(lfmKey, topNames, maxToFetch = 12, discogsToken = dgToken) > 0
+                }
+                if (didEnrich && !isFinishing && !isDestroyed) renderTrends()
+            }
+        }
+
+        // 4. Players Stacked Horizontal Bar + Legend
+        trendsPlayersBar.removeAllViews()
+        trendsPlayersLegend.removeAllViews()
+        val playerPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF1DB954.toInt(), 0xFFFF4B4B.toInt(), 0xFF5B9BD5.toInt(), 0xFFBB6BD9.toInt())
+        report.players.take(5).forEachIndexed { idx, pl ->
+            val color = playerPalette[idx % playerPalette.size]
+            val seg = View(this@renderTrends).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, pl.count.coerceAtLeast(1).toFloat()).apply {
+                    if (idx > 0) marginStart = dp(2)
+                }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(4).toFloat()
+                    setColor(color)
+                }
+            }
+            trendsPlayersBar.addView(seg)
+
+            val row = LinearLayout(this@renderTrends).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            val dot = View(this@renderTrends).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(color)
+                }
+            }
+            val lbl = TextView(this@renderTrends).apply {
+                text = pl.name
+                setTextColor(getColor(R.color.app_text_primary))
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val valTxt = TextView(this@renderTrends).apply {
+                text = "${pl.percent}% (${pl.count})"
+                setTextColor(getColor(R.color.app_text_secondary))
+                textSize = 12f
+            }
+            row.addView(dot)
+            row.addView(lbl)
+            row.addView(valTxt)
+            trendsPlayersLegend.addView(row)
+        }
+
+        // 5. Top Artists (ranked bars)
+        trendsTopArtistsContainer.removeAllViews()
+        val maxArt = (report.topArtists.firstOrNull()?.count ?: 1).coerceAtLeast(1)
+        report.topArtists.take(5).forEachIndexed { idx, a ->
+            val pct = ((a.count * 100.0) / maxArt).toInt().coerceIn(8, 100)
+            trendsTopArtistsContainer.addView(
+                buildProportionRow("#${idx + 1}  ${a.name}", pct, a.count, 0xFF5B9BD5.toInt(), showPercent = false)
+            )
+        }
+
+        // 6. Top Tracks (1-Tap Play)
+        trendsTopTracksContainer.removeAllViews()
+        report.topTracks.take(5).forEachIndexed { idx, t ->
+            val row = LinearLayout(this@renderTrends).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5), 0, dp(5))
+            }
+            val col = LinearLayout(this@renderTrends).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val titleTv = TextView(this@renderTrends).apply {
+                text = "#${idx + 1}  ${t.title}"
+                setTextColor(getColor(R.color.app_text_primary))
+                textSize = 13f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val subTv = TextView(this@renderTrends).apply {
+                text = getString(R.string.ui_plays, t.artist, t.count)
+                setTextColor(getColor(R.color.app_text_secondary))
+                textSize = 11f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            col.addView(titleTv)
+            col.addView(subTv)
+            val playBtn = MaterialButton(this@renderTrends, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = getString(R.string.card_play)
+                textSize = 11f
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48))
+                insetTop = 0
+                insetBottom = 0
+                setPadding(dp(10), 0, dp(10), 0)
+                setOnClickListener { launchTrackWithPreference(t.artist, t.title, "", t.spotifyUri) }
+            }
+            row.addView(col)
+            row.addView(playBtn)
+            trendsTopTracksContainer.addView(row)
+        }
+
+        // 7. Throwbacks & Radio Catch (historical plays & TuneIn catches)
+        trendsThrowbacksContainer.removeAllViews()
+        if (throwbacks.isEmpty()) {
+            trendsThrowbacksContainer.addView(
+                TextView(this@renderTrends).apply {
+                    text = getString(R.string.ui_no_90_day_throwbacks_or_tunein)
+                    setTextColor(getColor(R.color.app_text_secondary))
+                    textSize = 12f
+                }
+            )
+        } else {
+            throwbacks.take(6).forEach { tb ->
+                val row = LinearLayout(this@renderTrends).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(5), 0, dp(5))
+                }
+                val col = LinearLayout(this@renderTrends).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                col.addView(TextView(this@renderTrends).apply {
+                    text = tb.title
+                    setTextColor(getColor(R.color.app_text_primary))
+                    textSize = 13f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                col.addView(TextView(this@renderTrends).apply {
+                    text = "${tb.artist} • ${tb.reason}"
+                    setTextColor(getColor(R.color.app_text_secondary))
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                val playBtn = MaterialButton(this@renderTrends, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = getString(R.string.card_play)
+                    textSize = 11f
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48))
+                    insetTop = 0
+                    insetBottom = 0
+                    setPadding(dp(10), 0, dp(10), 0)
+                    setOnClickListener { launchTrackWithPreference(tb.artist, tb.title, tb.album, tb.spotifyUri) }
+                }
+                row.addView(col)
+                row.addView(playBtn)
+                trendsThrowbacksContainer.addView(row)
+            }
+        }
+    }
+}
+
+internal fun SettingsActivity.buildProportionRow(
+    label: String,
+    percent: Int,
+    count: Int,
+    barColor: Int,
+    showPercent: Boolean = true,
+    onClick: (() -> Unit)? = null,
+): LinearLayout {
+    val container = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(5), 0, dp(5))
+        if (onClick != null) {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+    }
+    val topRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+    }
+    val lbl = TextView(this).apply {
+        text = label
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 13f
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    val right = TextView(this).apply {
+        text = if (showPercent) "$percent% ($count)" else getString(R.string.ui_plays_2, count)
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 12f
+    }
+    topRow.addView(lbl)
+    topRow.addView(right)
+
+    val track = android.widget.FrameLayout(this).apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
+            topMargin = dp(4)
+        }
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(3).toFloat()
+            setColor(0xFF232838.toInt())
+        }
+    }
+    val fillRow = LinearLayout(this).apply {
+        layoutParams = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+        )
+        orientation = LinearLayout.HORIZONTAL
+    }
+    val fill = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, percent.coerceIn(4, 100).toFloat())
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(3).toFloat()
+            setColor(barColor)
+        }
+    }
+    val rest = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, (100 - percent.coerceIn(4, 100)).toFloat())
+    }
+    fillRow.addView(fill)
+    fillRow.addView(rest)
+    track.addView(fillRow)
+
+    container.addView(topRow)
+    container.addView(track)
+    return container
+}
+
+internal fun SettingsActivity.showEditPillarsDialog() {
+    val current = db.getUserPillars()
+    val layout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(48, 24, 48, 8)
+    }
+    val etName = EditText(this).apply { hint = "Pillar name (e.g., Post-Rock & Chill)" }
+    val etKw = EditText(this).apply { hint = "Comma-separated tags (e.g., post-rock,ambient,shoegaze)" }
+    layout.addView(TextView(this).apply {
+        text = getString(R.string.ui_current, current.joinToString(", ") { it.name })
+        textSize = 12f
+    })
+    layout.addView(etName)
+    layout.addView(etKw)
+    AlertDialog.Builder(this)
+        .setTitle(getString(R.string.ui_add_update_pillar))
+        .setView(layout)
+        .setPositiveButton(getString(R.string.ui_save_2)) { _, _ ->
+            val n = etName.text.toString().trim()
+            val k = etKw.text.toString().trim()
+            if (n.isNotEmpty() && k.isNotEmpty()) {
+                db.upsertUserPillar(n, k)
+                renderTrends()
+            }
+        }
+        .setNegativeButton(getString(R.string.ui_cancel), null)
+        .show()
+}
+
+internal fun SettingsActivity.runSpotifyImport(uri: Uri) {
+    bottomNav.selectedItemId = R.id.nav_trends
+    tvTrendsSyncStatus.text = getString(R.string.ui_importing_spotify_streaming_hi)
+    lifecycleScope.launch {
+        val stats = withContext(Dispatchers.IO) {
+            val res = SpotifyImportParser.importFromUri(this@runSpotifyImport, uri, db) { msg ->
+                runOnUiThread { tvTrendsSyncStatus.text = msg }
+            }
+            val topArtists = db.queryHistorySince(0L, limit = 3_000)
+                .groupBy { it.normArtist }
+                .entries.sortedByDescending { it.value.size }
+                .take(25)
+                .map { it.value.first().artist }
+            tagEngine.enrichTopArtists(
+                lastFmApiKey = SecurePrefs.getSecret(this@runSpotifyImport, "lfm_api_key"),
+                artists = topArtists,
+                maxToFetch = 25,
+                discogsToken = SecurePrefs.getSecret(this@runSpotifyImport, "discogs_token"),
+            )
+            res
+        }
+        tvTrendsSyncStatus.text =
+            "Spotify import: +${stats.insertedRows} listens added (${stats.parsedRows} music plays, ${stats.skippedShortOrPodcast} skipped)."
+        renderTrends()
+    }
+}
+
+internal fun SettingsActivity.runAppleMusicImport(uri: Uri) {
+    bottomNav.selectedItemId = R.id.nav_trends
+    tvTrendsSyncStatus.text = getString(R.string.ui_importing_apple_music_play_act)
+    lifecycleScope.launch {
+        val stats = withContext(Dispatchers.IO) {
+            val res = AppleMusicImportParser.importFromUri(this@runAppleMusicImport, uri, db) { msg ->
+                runOnUiThread { tvTrendsSyncStatus.text = msg }
+            }
+            val topArtists = db.queryHistorySince(0L, limit = 3_000)
+                .groupBy { it.normArtist }
+                .entries.sortedByDescending { it.value.size }
+                .take(25)
+                .map { it.value.first().artist }
+            tagEngine.enrichTopArtists(
+                lastFmApiKey = SecurePrefs.getSecret(this@runAppleMusicImport, "lfm_api_key"),
+                artists = topArtists,
+                maxToFetch = 25,
+                discogsToken = SecurePrefs.getSecret(this@runAppleMusicImport, "discogs_token"),
+            )
+            res
+        }
+        if (isFinishing || isDestroyed) return@launch
+        tvTrendsSyncStatus.text =
+            "Apple Music: +${stats.insertedRows} listens added (${stats.parsedRows} plays, ${stats.skippedShortOrPodcast} skipped)."
+        renderTrends()
+        renderNowLiveHistory()
+    }
+}
+
+internal fun SettingsActivity.runFullBackfillSync() {
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
+    val lbToken = getEffectiveLbToken()
+    if (lbUser.isBlank()) {
+        Toast.makeText(this, getString(R.string.ui_connect_listenbrainz_first), Toast.LENGTH_SHORT).show()
+        return
+    }
+    bottomNav.selectedItemId = R.id.nav_trends
+    tvTrendsSyncStatus.text = getString(R.string.ui_starting_full_listenbrainz_bac)
+    lifecycleScope.launch {
+        val (res, total) = withContext(Dispatchers.IO) {
+            val syncRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 50, fullBackfill = true) { msg ->
+                runOnUiThread { tvTrendsSyncStatus.text = msg }
+            }
+            syncRes.inserted to db.historyCount()
+        }
+        if (isFinishing || isDestroyed) return@launch
+        tvTrendsSyncStatus.text = getString(R.string.ui_full_backfill_added_total_cach, res, total)
+        renderTrends()
+        renderNowLiveHistory()
+    }
+}

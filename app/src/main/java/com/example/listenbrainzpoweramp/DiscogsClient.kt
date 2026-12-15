@@ -34,6 +34,10 @@ class DiscogsClient(
         .callTimeout(45, TimeUnit.SECONDS)
         .build(),
 ) {
+    /** Discogs marks name variants with "*" and duplicates with "(2)"; neither belongs in the UI. */
+    private fun cleanDiscogsName(raw: String): String =
+        raw.replace(Regex("\\s*\\(\\d+\\)$"), "").replace("*", "").replace(Regex("\\s+"), " ").trim()
+
     private companion object {
         const val MAX_STYLES_FOR_STYLE_MATCH = 3
     }
@@ -138,7 +142,7 @@ class DiscogsClient(
                     val fullTitle = item.optString("title", "").trim()
                     val splitIdx = fullTitle.indexOf(" - ")
                     if (splitIdx <= 0) continue
-                    val artist = fullTitle.substring(0, splitIdx).trim()
+                    val artist = cleanDiscogsName(fullTitle.substring(0, splitIdx))
                     val album = fullTitle.substring(splitIdx + 3).trim()
                     if (artist.isBlank() || album.isBlank()) continue
                     val year = item.optString("year", "").trim()
@@ -188,7 +192,7 @@ class DiscogsClient(
                     val fullTitle = item.optString("title", "").trim()
                     val splitIdx = fullTitle.indexOf(" - ")
                     if (splitIdx <= 0) continue
-                    val artist = fullTitle.substring(0, splitIdx).trim()
+                    val artist = cleanDiscogsName(fullTitle.substring(0, splitIdx))
                     val album = fullTitle.substring(splitIdx + 3).trim()
                     if (artist.isBlank() || album.isBlank()) continue
                     val year = item.optString("year", "").trim()

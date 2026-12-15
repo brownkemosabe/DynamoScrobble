@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.8.5] - 2026-12-15
+### Changed (code health; no behaviour change intended)
+- **Strings:** all layout text and Activity UI strings moved to `strings.xml` (format arguments typed, lint clean).
+- **SettingsActivity split** from ~2.4k to ~630 lines; Now, Trends, Discover and sheet/menu code now lives in `SettingsNow.kt`, `SettingsTrends.kt`, `SettingsDiscover.kt`, `SettingsSheets.kt`.
+- **How to Use** rewritten in plain language (no "Pillars/Themes/Lateral neighbors").
+- **Discogs** artist names no longer show `*` or `(2)` markers.
+
 ## [3.8.4] - 2026-12-15
 ### Fixed / Changed
 - **Discover accuracy:** a Discogs style search now keeps only releases focused on that style, so crossover albums (e.g. Graceland as "afrobeat") no longer appear.
