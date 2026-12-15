@@ -128,6 +128,11 @@ class SettingsActivity : AppCompatActivity() {
     private var awaitingTokenVerify: Boolean = false
     private var pendingLastFmAuthToken: String = ""
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::bottomNav.isInitialized) outState.putInt("selected_tab", bottomNav.selectedItemId)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES)
         val accentKey = PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber").orEmpty()
@@ -143,12 +148,26 @@ class SettingsActivity : AppCompatActivity() {
 
         val root = findViewById<View>(R.id.root_container)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            )
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
 
         bindViews()
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (bottomNav.selectedItemId != R.id.nav_now) {
+                    bottomNav.selectedItemId = R.id.nav_now
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+        savedInstanceState?.getInt("selected_tab", 0)?.takeIf { it != 0 }?.let { bottomNav.selectedItemId = it }
 
         if (savedInstanceState == null) {
             supportFragmentManager
@@ -289,7 +308,6 @@ class SettingsActivity : AppCompatActivity() {
 
         // Trends controls
         findViewById<MaterialButton>(R.id.btn_trends_sync).setOnClickListener { triggerHistorySync() }
-        findViewById<MaterialButton>(R.id.btn_trends_import_spotify).setOnClickListener { launchSpotifyZipPicker() }
         findViewById<MaterialButton>(R.id.btn_edit_pillars).setOnClickListener { showEditPillarsDialog() }
         findViewById<ChipGroup>(R.id.chip_group_range).setOnCheckedStateChangeListener { _, checkedIds ->
             selectedTrendsRangeDays = when (checkedIds.firstOrNull()) {
@@ -312,6 +330,7 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.chip_disc_lateral -> "Fresh"
                 R.id.chip_disc_rediscover -> "Builds On"
                 R.id.chip_disc_radio -> "Weekly Gems"
+                R.id.chip_disc_cf -> "Listeners Like You"
                 else -> "All"
             }
             renderDiscoverCards()
@@ -330,7 +349,14 @@ class SettingsActivity : AppCompatActivity() {
                     v.visibility = View.GONE
                 }
             }
-            if (targetView.visibility != View.VISIBLE) {
+            val animationsOn = android.provider.Settings.Global.getFloat(
+                contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+            ) > 0f
+            if (!animationsOn) {
+                targetView.alpha = 1f
+                targetView.translationY = 0f
+                targetView.visibility = View.VISIBLE
+            } else if (targetView.visibility != View.VISIBLE) {
                 targetView.alpha = 0f
                 targetView.translationY = dp(8).toFloat()
                 targetView.visibility = View.VISIBLE
@@ -345,8 +371,17 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.nav_now -> renderNowLiveHistory()
                 R.id.nav_trends -> renderTrends()
                 R.id.nav_discover -> {
-                    if (cachedDiscoveryPicks.isEmpty()) refreshDiscoverPicks(forceNetwork = false)
-                    else renderDiscoverCards()
+                    if (cachedDiscoveryPicks.isEmpty()) {
+                        // Show the last picks instantly, then refresh quietly if they are stale.
+                        val (saved, savedAt) = loadSavedDiscoverPicks()
+                        if (saved.isNotEmpty()) {
+                            cachedDiscoveryPicks = saved
+                            renderDiscoverCards()
+                            if (System.currentTimeMillis() - savedAt > 30 * 60 * 1000L) refreshDiscoverPicks(forceNetwork = false)
+                        } else {
+                            refreshDiscoverPicks(forceNetwork = false)
+                        }
+                    } else renderDiscoverCards()
                 }
             }
             true
@@ -479,7 +514,7 @@ class SettingsActivity : AppCompatActivity() {
             tvTrendsEvolution.text = evolution.summaryLine
 
             if (report.totalListens == 0) {
-                tvTrendsSyncStatus.text = "Independent Explore mode (0 personal listens cached). Tap any style/genre below or Sync History."
+                tvTrendsSyncStatus.text = "Independent Explore mode (0 personal listens cached). Tap any style or genre below, or tap Sync."
                 tvKpiListens.text = "0"
                 tvKpiHours.text = "0.0h"
                 tvKpiArtists.text = "0"
@@ -824,7 +859,7 @@ class SettingsActivity : AppCompatActivity() {
         val lbToken = getEffectiveLbToken()
         val dgToken = SecurePrefs.getSecret(this, "discogs_token")
         if (lbToken.isBlank() && dgToken.isBlank()) {
-            Toast.makeText(this, "Connect ListenBrainz or Discogs to Crate Dig", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Connect ListenBrainz or Discogs to find deep cuts", Toast.LENGTH_SHORT).show()
             return
         }
         selectDiscoverAllFilterSilently()
@@ -1083,6 +1118,38 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveDiscoverPicks(picks: List<DiscoveryPick>) {
+        val arr = org.json.JSONArray()
+        picks.forEach {
+            arr.put(
+                org.json.JSONObject()
+                    .put("a", it.artist).put("t", it.title).put("al", it.album).put("l", it.lane)
+                    .put("r", it.reason).put("m", it.recordingMbid).put("s", it.spotifyUri)
+            )
+        }
+        PreferenceManager.getDefaultSharedPreferences(this).edit()
+            .putString("discover_cache", arr.toString())
+            .putLong("discover_cache_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>, Long> {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val raw = prefs.getString("discover_cache", null) ?: return emptyList<DiscoveryPick>() to 0L
+        val picks = runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                DiscoveryPick(
+                    artist = o.optString("a"), title = o.optString("t"), album = o.optString("al"),
+                    lane = o.optString("l"), reason = o.optString("r"),
+                    recordingMbid = o.optString("m"), spotifyUri = o.optString("s"),
+                ).takeIf { it.artist.isNotBlank() && it.title.isNotBlank() }
+            }
+        }.getOrDefault(emptyList())
+        return picks to prefs.getLong("discover_cache_at", 0L)
+    }
+
     private fun refreshDiscoverPicks(forceNetwork: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
@@ -1090,18 +1157,36 @@ class SettingsActivity : AppCompatActivity() {
         val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
         val dgToken = SecurePrefs.getSecret(this, "discogs_token")
 
-        tvDiscoverStatus.text = "Exploring what's new & pathbreaking..."
+        tvDiscoverStatus.text = "Updating picks..."
+        val hadPicks = cachedDiscoveryPicks.isNotEmpty()
+        if (!hadPicks) {
+            discoverCardsContainer.removeAllViews()
+            addEmptyDiscoverNote("Finding music based on what you play. The first search can take up to a minute.")
+        }
         lifecycleScope.launch {
-            val (picks, listSize) = withContext(Dispatchers.IO) {
-                val p = discoveryEngine.generatePicks(
-                    lbUsername = lbUser,
-                    lbToken = lbToken,
-                    lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
-                    discogsToken = dgToken,
-                )
-                p to db.getListeningList().size
+            val result = withContext(Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(75_000L) {
+                    runCatching {
+                        val p = discoveryEngine.generatePicks(
+                            lbUsername = lbUser,
+                            lbToken = lbToken,
+                            lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
+                            discogsToken = dgToken,
+                        )
+                        p to db.getListeningList().size
+                    }.getOrNull()
+                }
             }
+            if (result == null) {
+                tvDiscoverStatus.text = "Couldn't refresh picks"
+                if (hadPicks) return@launch
+                discoverCardsContainer.removeAllViews()
+                addEmptyDiscoverNote("We couldn't reach the music services. Check your connection and tap Refresh to try again.")
+                return@launch
+            }
+            val (picks, listSize) = result
             cachedDiscoveryPicks = picks
+            saveDiscoverPicks(picks)
             tvDiscoverStatus.text = "${picks.size} new picks • $listSize saved"
             renderDiscoverCards()
         }
@@ -1254,7 +1339,7 @@ class SettingsActivity : AppCompatActivity() {
             if (showToast) {
                 Toast.makeText(
                     this@SettingsActivity,
-                    if (snap.insertedCount > 0) "Synced +${snap.insertedCount} play(s) from LB" else "Up to date",
+                    if (snap.insertedCount > 0) "Added ${snap.insertedCount} new play${if (snap.insertedCount == 1) "" else "s"}" else "Up to date",
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -1430,12 +1515,18 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             val filtered = if (selectedDiscoverFilter == "All") {
-                cachedDiscoveryPicks
+                // Mix the categories so the first screen shows variety, not 8 picks from one lane.
+                val groups = cachedDiscoveryPicks.groupBy { it.lane }.values.map { it.toMutableList() }
+                val mixed = ArrayList<DiscoveryPick>(cachedDiscoveryPicks.size)
+                while (groups.any { it.isNotEmpty() }) {
+                    for (g in groups) if (g.isNotEmpty()) mixed.add(g.removeAt(0))
+                }
+                mixed
             } else {
                 cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter }
             }
             if (filtered.isEmpty()) {
-                addEmptyDiscoverNote("No picks in this lane yet. Tap Refresh or sync your history under Trends.")
+                addEmptyDiscoverNote("Nothing here yet. Tap Refresh, or sync your history under Trends so we know your taste.")
                 return@launch
             }
 
@@ -1503,10 +1594,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun bindLaneBadge(tv: TextView, lane: String) {
         val (label, bgColor) = when (lane) {
-            "Pathbreaking" -> "Pathbreaking" to 0xFF3E271E.toInt()
-            "Fresh" -> "What's New" to 0xFF1E3329.toInt()
-            "Builds On" -> "Builds On" to 0xFF1F2D3D.toInt()
-            "Weekly Gems" -> "Weekly Gems" to 0xFF2E223A.toInt()
+            "Pathbreaking" -> "Something Different" to 0xFF3E271E.toInt()
+            "Fresh" -> "New Releases" to 0xFF1E3329.toInt()
+            "Builds On" -> "Because You Listen" to 0xFF1F2D3D.toInt()
+            "Weekly Gems" -> "Weekly Picks" to 0xFF2E223A.toInt()
+            "Listeners Like You" -> "Listeners Like You" to 0xFF2A3A2E.toInt()
             else -> lane to 0xFF2A2F42.toInt()
         }
         tv.text = label
@@ -1731,7 +1823,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         } else {
             tvPlaybackSource.text = if (autoWakeEnabled) "Auto-sleep ready" else "Waiting for playback"
-            tvNowPlaying.text = if (hasToken) "Ready to scrobble" else "Connect ListenBrainz to start"
+            tvNowPlaying.text = if (hasToken) "Tracking your plays" else "Connect ListenBrainz to start"
             tvNowPlayingSub.text = if (hasToken) {
                 "Play a song in any enabled player."
             } else {
@@ -1784,7 +1876,7 @@ class SettingsActivity : AppCompatActivity() {
                     tokenMsg.contains("HTTP ", ignoreCase = true)
                 ) {
                     feedback.setTextColor(ContextCompat.getColor(this, R.color.app_warn_fg))
-                    feedback.text = "$tokenMsg - check your User Token on listenbrainz.org/settings."
+                    feedback.text = "Couldn't sign in. Check that your User Token is copied in full from listenbrainz.org/settings."
                     awaitingTokenVerify = false
                 } else {
                     feedback.setTextColor(ContextCompat.getColor(this, R.color.app_text_secondary))
@@ -1884,7 +1976,12 @@ class SettingsActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val current = getEffectiveLbToken()
-            SecurePrefs.putSecret(this, "lb_token", entered)
+            if (!SecurePrefs.putSecret(this, "lb_token", entered)) {
+                tvFeedback.visibility = View.VISIBLE
+                tvFeedback.setTextColor(ContextCompat.getColor(this, R.color.app_warn_fg))
+                tvFeedback.text = "Couldn't save your token securely on this device. Try again after restarting your phone."
+                return@setOnClickListener
+            }
             val edit = prefs.edit().putString("token", entered)
             if (current != entered) edit.remove("verified_username")
             edit.apply()

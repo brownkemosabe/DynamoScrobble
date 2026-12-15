@@ -24,20 +24,31 @@ object SecurePrefs {
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
 
-    fun putSecret(context: Context, key: String, value: String) {
+    fun putSecret(context: Context, key: String, value: String): Boolean {
         val trimmed = value.trim()
         if (trimmed.isEmpty()) {
             prefs(context).edit().remove(key).apply()
-            return
+            return true
         }
-        val encoded = runCatching { encrypt(trimmed) }.getOrElse { "PLAIN:$trimmed" }
+        // Fail closed: never persist a secret in plaintext. Caller can check the return value.
+        val encoded = runCatching { encrypt(trimmed) }.getOrNull() ?: return false
         prefs(context).edit().putString(key, encoded).apply()
+        return true
     }
 
     fun getSecret(context: Context, key: String): String {
         val stored = prefs(context).getString(key, null) ?: return ""
-        if (stored.startsWith("PLAIN:")) return stored.removePrefix("PLAIN:")
-        return runCatching { decrypt(stored) }.getOrDefault("")
+        // Legacy plaintext entries from older builds: migrate to encrypted storage, or drop them.
+        if (stored.startsWith("PLAIN:")) {
+            val legacy = stored.removePrefix("PLAIN:")
+            if (!putSecret(context, key, legacy)) prefs(context).edit().remove(key).apply()
+            return legacy
+        }
+        return runCatching { decrypt(stored) }.getOrElse {
+            // Keystore was reset or the entry is corrupt: remove it so the UI asks for sign-in again.
+            prefs(context).edit().remove(key).apply()
+            ""
+        }
     }
 
     private fun getOrCreateKey(): SecretKey {

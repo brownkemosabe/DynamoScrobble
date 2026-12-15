@@ -21,12 +21,16 @@ class PulseWakeReceiver : BroadcastReceiver() {
         if (!prefs.getBoolean("battery_safe_pulse", true)) return
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (am.isMusicActive && !ForegroundService.isRunningNow) {
-            ServiceStatusStore.log("Pulse check: active audio detected -> waking scrobbler")
             runCatching {
                 ContextCompat.startForegroundService(
                     context,
                     Intent(context, ForegroundService::class.java),
                 )
+            }.onSuccess {
+                ServiceStatusStore.log("Music detected - tracking resumed")
+            }.onFailure {
+                // Android 12+ can refuse background starts; surface it instead of failing silently.
+                ServiceStatusStore.log("Android blocked a background restart (${it.javaClass.simpleName}). Open the app once to resume tracking.")
             }
         }
     }

@@ -45,7 +45,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Poweramp, YT Music, TuneIn, Spotify &amp; Apple"
+                android:text="Your listening, tracked"
                 android:textColor="@color/app_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -203,7 +203,7 @@
                                     android:ellipsize="end"
                                     android:fontFamily="sans-serif-medium"
                                     android:maxLines="2"
-                                    android:text="Ready to scrobble"
+                                    android:text="Tracking your plays"
                                     android:textColor="@color/app_text_primary"
                                     android:textSize="17sp" />
 
@@ -306,7 +306,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="Live Scrobble History"
+                                android:text="Recently played"
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="15sp" />
 
@@ -570,42 +570,10 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_trends_sync"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Sync History"
-                        app:icon="@drawable/ic_sync" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_trends_import_spotify"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:text="Import Spotify" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tv_trends_sync_status"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="Computed locally from synced scrobbles."
-                    android:textColor="@color/app_text_secondary"
-                    android:textSize="12sp" />
-
                 <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="0dp"
                     android:scrollbars="none">
 
                     <com.google.android.material.chip.ChipGroup
@@ -645,6 +613,30 @@
                             android:text="All Time" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_trends_sync_status"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Computed locally from synced scrobbles."
+                        android:textColor="@color/app_text_secondary"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_trends_sync"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:text="Sync"
+                        app:icon="@drawable/ic_sync" />
+                </LinearLayout>
 
                 <!-- 2x2 KPI Stat Grid -->
                 <LinearLayout
@@ -850,7 +842,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="Taste Evolution (7d vs 30d)"
+                            android:text="How your taste is shifting"
                             android:textColor="@color/app_text_primary"
                             android:textSize="14sp" />
                         <TextView
@@ -1110,56 +1102,55 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
+                <TextView
+                    android:id="@+id/tv_discover_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Recommendations &amp; Listening List"
+                    android:textColor="@color/app_text_secondary"
+                    android:textSize="13sp" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tv_discover_status"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Recommendations &amp; Listening List"
-                        android:textColor="@color/app_text_secondary"
-                        android:textSize="13sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_crate_dig"
                         style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:text="Crate Dig"
-                        android:textSize="11sp" />
+                        android:text="Deep Cuts"
+                        android:textSize="13sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_default_streamer"
                         style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
                         android:text="App: Ask"
-                        android:textSize="11sp" />
+                        android:textSize="13sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_discover_refresh"
                         style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="Refresh"
-                        android:textSize="12sp" />
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <HorizontalScrollView
@@ -1195,28 +1186,35 @@
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Pathbreaking" />
+                            android:text="Something Different" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_lateral"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Fresh" />
+                            android:text="New Releases" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_rediscover"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Builds On" />
+                            android:text="Because You Listen" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_radio"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Weekly Gems" />
+                            android:text="Weekly Picks" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_disc_cf"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Listeners Like You" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
 

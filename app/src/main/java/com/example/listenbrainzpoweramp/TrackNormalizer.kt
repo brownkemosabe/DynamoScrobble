@@ -14,7 +14,7 @@ object TrackNormalizer {
         RegexOption.IGNORE_CASE,
     )
     private val FEAT_SUFFIX = Regex(
-        "\\s*[\\(\\[]?(?:feat\\.?|ft\\.?|featuring|with)\\s+[^\\)\\]]+[\\)\\]]?",
+        "(?:\\s*[\\(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with)\\s+[^\\)\\]]+[\\)\\]]?|\\s+(?:feat\\.?|ft\\.?|featuring)\\s+.+$)",
         RegexOption.IGNORE_CASE,
     )
     private val NON_ALNUM = Regex("[^\\p{L}\\p{Nd}\\s]")

@@ -33,6 +33,8 @@ class HistorySyncManager(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
         .build(),
 ) {
 
@@ -51,7 +53,7 @@ class HistorySyncManager(
         var npTrack = ""
         var npSource = ""
         val npReq = Request.Builder()
-            .url("https://api.listenbrainz.org/1/user/$user/playing-now")
+            .url("https://api.listenbrainz.org/1/user/${encPath(user)}/playing-now")
             .apply {
                 if (lbToken.isNotBlank()) header("Authorization", "Token $lbToken")
                 header("User-Agent", "DynamoScrobble/3.8")
@@ -74,7 +76,7 @@ class HistorySyncManager(
         }
 
         val req = Request.Builder()
-            .url("https://api.listenbrainz.org/1/user/$user/listens?count=30")
+            .url("https://api.listenbrainz.org/1/user/${encPath(user)}/listens?count=30")
             .apply {
                 if (lbToken.isNotBlank()) header("Authorization", "Token $lbToken")
                 header("User-Agent", "DynamoScrobble/3.8")
@@ -150,11 +152,13 @@ class HistorySyncManager(
         val minTsStop = if (fullBackfill) 0L else prefs.getLong("lb_last_synced_ts", 0L)
         var newestSeenTs = minTsStop
         var completedWindow = false
+        var aborted = false
+        var rateLimitWaitSec = 0L
 
         for (page in 1..maxPages) {
             onProgress("Syncing ListenBrainz page $page ($fetchedTotal fetched)...")
             val url = buildString {
-                append("https://api.listenbrainz.org/1/user/").append(user).append("/listens?count=1000")
+                append("https://api.listenbrainz.org/1/user/").append(encPath(user)).append("/listens?count=1000")
                 if (maxTsCursor != null && maxTsCursor!! > 0L) {
                     append("&max_ts=").append(maxTsCursor)
                 }
@@ -166,11 +170,17 @@ class HistorySyncManager(
 
             val bodyStr = runCatching {
                 executeCancellable(req) { resp ->
-                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        // 429 / 5xx: never treat as end-of-history. Respect Retry-After, then stop without moving the cursor.
+                        aborted = true
+                        resp.header("Retry-After")?.toLongOrNull()?.let { rateLimitWaitSec = it }
+                        ""
+                    } else resp.body?.string().orEmpty()
                 }
             }.getOrElse {
                 return HistorySyncResult(fetchedTotal, insertedTotal, "Network error: ${it.message}")
             }
+            if (aborted) break
             if (bodyStr.isBlank()) break
 
             val payload = runCatching { JSONObject(bodyStr).getJSONObject("payload") }.getOrNull()
@@ -245,11 +255,18 @@ class HistorySyncManager(
             delay(1_100L) // Respect ListenBrainz 1 req/sec rate limit
         }
 
-        if (newestSeenTs > minTsStop && (completedWindow || fullBackfill || minTsStop == 0L)) {
+        if (!aborted && newestSeenTs > minTsStop && (completedWindow || fullBackfill || minTsStop == 0L)) {
             prefs.edit().putLong("lb_last_synced_ts", newestSeenTs).apply()
+        }
+        if (aborted) {
+            val wait = if (rateLimitWaitSec > 0L) " Try again in ${rateLimitWaitSec}s." else " Try again in a minute."
+            return HistorySyncResult(fetchedTotal, insertedTotal, "ListenBrainz is busy right now.$wait")
         }
         return HistorySyncResult(fetchedTotal, insertedTotal, "Synced $insertedTotal new listen(s)")
     }
+
+    private fun encPath(segment: String): String =
+        java.net.URLEncoder.encode(segment.trim(), "UTF-8").replace("+", "%20")
 
     private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =
         suspendCancellableCoroutine { cont ->

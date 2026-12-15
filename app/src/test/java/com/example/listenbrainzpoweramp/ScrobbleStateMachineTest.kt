@@ -73,7 +73,8 @@ class ScrobbleStateMachineTest {
         assertEquals(0L, ScrobbleStateMachine.computeThresholdMs(0L))
         assertEquals(0L, ScrobbleStateMachine.computeThresholdMs(-1L))
         assertEquals(0L, ScrobbleStateMachine.computeThresholdMs(5_000L))
-        assertEquals(29_000L, ScrobbleStateMachine.computeThresholdMs(30_000L))
+        assertEquals(0L, ScrobbleStateMachine.computeThresholdMs(30_000L))
+        assertEquals(30_000L, ScrobbleStateMachine.computeThresholdMs(31_000L))
         assertEquals(240_000L, ScrobbleStateMachine.computeThresholdMs(900_000L))
     }
 
@@ -133,5 +134,25 @@ class ScrobbleStateMachineTest {
         assertEquals("everlong", TrackNormalizer.normalizeTitle("Everlong (Remastered)"))
         assertEquals("everlong live", TrackNormalizer.normalizeTitle("Everlong (Live)"))
         assertEquals("foo fighters", TrackNormalizer.normalizeArtist("The Foo Fighters feat. Dave"))
+    }
+
+    @Test
+    fun scrobbleTimestampIsPlaybackStartNotThresholdTime() {
+        var nowMs = 1_000L
+        var epoch = 1_700_000_000L
+        val sm = ScrobbleStateMachine(clockMs = { nowMs }, epochSec = { epoch })
+        val a = sm.onTrackChanged(sampleTrack(300_000L), initialPosSec = 0, isPlayingNow = true, MetadataRequirements())
+        val sched = a.filterIsInstance<EngineAction.ScheduleScrobble>().single()
+        nowMs += 150_000L
+        epoch += 150L
+        val submit = sm.onScrobbleCheckTick(sched.trackGeneration).filterIsInstance<EngineAction.SubmitScrobble>().single()
+        assertEquals(1_700_000_000L, submit.payload.listenedAt)
+    }
+
+    @Test
+    fun thirtySecondTrackIsNotScrobbled() {
+        val sm = ScrobbleStateMachine(clockMs = { 1_000L }, epochSec = { 1_700_000_000L })
+        val a = sm.onTrackChanged(sampleTrack(30_000L), initialPosSec = 0, isPlayingNow = true, MetadataRequirements())
+        assertTrue(a.none { it is EngineAction.ScheduleScrobble })
     }
 }

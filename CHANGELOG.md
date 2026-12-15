@@ -1,5 +1,28 @@
 # Changelog
 
+## [3.8.3] - 2026-12-15
+### Changed (Trends and Discover)
+- **Discover categories use familiar names:** Something Different, New Releases, Because You Listen, Weekly Picks, Listeners Like You, Deep Cuts. Reasons read as plain sentences ("Because you listen to X", "Played by listeners with a taste like yours").
+- **New source - ListenBrainz collaborative filtering:** recommendations from listeners with similar taste, limited to tracks you have not heard.
+- **Discover loads instantly:** last picks are cached and shown on open, refreshed quietly when older than 30 minutes. First load shows a status line instead of a blank screen; 75s timeout with a retry message. "All" view mixes categories.
+- **Trends:** "How your taste is shifting" is written in plain language. Range chips lead; Sync is a small action beside the cache status. Import Spotify moved out of Trends (menu only).
+- **Discover header:** status line on its own row; Deep Cuts / App / Refresh are equal 48dp buttons.
+
+## [3.8.2] - 2026-12-15
+### Fixed (Council + QA review)
+- **Scrobble timestamp (`ScrobbleEngine`):** `listened_at` is now the time playback started, not the time the scrobble threshold was reached. Fixes history ordering and cross-source dedup.
+- **Repeat scrobbles after auto-sleep (`ForegroundService`):** a track re-attached after the service restarts is no longer scrobbled a second time (last-scrobbled key persists across sleep). Probable cause of the triple Nickelback entries.
+- **30-second rule:** tracks of 30s or less are no longer scrobbled.
+- **Cross-source scrobble timers:** generation counters are unique across state machines, so one player's timer cannot fire another's.
+- **Title/artist normalisation (`TrackNormalizer`):** "feat/ft/with" stripping no longer truncates words such as "Daft Punk", "Lift Me Up", "Drift Away".
+- **Last.fm errors:** permanent errors (invalid params, bad signature) are no longer retried forever; temporary ones (11, 16, 29, 429, 5xx) are. A bad row no longer drops its whole 50-item batch.
+- **ListenBrainz history sync:** 429/5xx no longer advances the sync cursor (older history was silently skipped); `Retry-After` is surfaced. Usernames are URL-encoded.
+- **Importers:** Spotify JSON with wrong-typed fields no longer truncates the import; an unbalanced quote in Apple Music CSV no longer swallows the rest of the file; extra Apple timestamp formats accepted.
+- **Credentials:** secrets are never stored in plaintext (fail closed); legacy `PLAIN:` entries migrate to encrypted storage; a reset Keystore prompts re-entry. Backup/transfer rules now exclude credentials and the history database.
+- **Network:** `callTimeout`/`writeTimeout` on all HTTP clients.
+- **UI:** friendlier copy (no raw server messages, no "LB" jargon, no internal QA lines in the activity log), Back returns to Now, selected tab survives rotation, animations respect the system "remove animations" setting, insets handle cutouts and keyboard, background-restart failures are logged in plain language.
+- **Repo:** older APKs untracked (history keeps them; latest stays in `releases/`), CI workflow template in `docs/ci-workflow.yml.txt` (copy to `.github/workflows/ci.yml`; needs a token with `workflow` scope), README rewritten with a first-5-minutes guide and glossary.
+
 ## [3.8.1] - 2026-12-15
 ### Fixed & Polished (No Phantom Sticky Re-Scrobbles & Front-Facing Labels)
 - **Eliminated Phantom Sticky Re-Scrobbles (`ForegroundService`):** Initial sticky `ACTION_TRACK_CHANGED` broadcasts no longer use `AudioManager.isMusicActive` to infer Poweramp playback when another app (Spotify, YouTube, etc.) is playing audio, and stale paused/stopped sticky tracks return early before altering state.

@@ -10,7 +10,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
@@ -140,7 +142,7 @@ class DiscoveryEngine(
                         title = rel.album,
                         album = rel.album,
                         lane = "Pathbreaking",
-                        reason = "Crate Dig ($chosenStyle)" + if (meta.isNotBlank()) " • $meta" else "",
+                        reason = "Deep cut in $chosenStyle" + if (meta.isNotBlank()) " • $meta" else "",
                     )
                 )
             }
@@ -153,7 +155,7 @@ class DiscoveryEngine(
                         album = rel.album,
                         lane = "Builds On",
                         reason = buildString {
-                            append("Label Lineage: $chosenLabel")
+                            append("From the $chosenLabel label")
                             if (rel.year.isNotBlank()) append(" (${rel.year})")
                             if (styleHint.isNotBlank()) append(" • $styleHint")
                         },
@@ -165,7 +167,7 @@ class DiscoveryEngine(
             picks.addAll(
                 fetchLbRadioPrompt(
                     prompt = "tag:(${chosenStyle.lowercase(java.util.Locale.US)})",
-                    reason = "Deep Crate: $chosenStyle (obscure cuts)",
+                    reason = "Rare $chosenStyle cuts most people miss",
                     lane = "Pathbreaking",
                     mode = "hard",
                     token = lbToken,
@@ -186,7 +188,7 @@ class DiscoveryEngine(
         if (primary.isBlank() || lbToken.isBlank()) return emptyList()
         val picks = fetchLbRadioPrompt(
             prompt = "artist:($primary)",
-            reason = "Deep dive from $primary",
+            reason = "Go deeper with $primary",
             lane = "Builds On",
             mode = "hard",
             token = lbToken,
@@ -223,7 +225,7 @@ class DiscoveryEngine(
             picks.addAll(
                 fetchLbRadioPrompt(
                     prompt = "tag:($cleanTag)",
-                    reason = "Explore $tag (independent)",
+                    reason = "Independent $tag artists to explore",
                     lane = "Pathbreaking",
                     mode = "hard",
                     token = lbToken,
@@ -278,11 +280,11 @@ class DiscoveryEngine(
         } else null
         val frontierTag = extrapolatedTag ?: pickEnaoFrontierGenre(knownGenreSet.toList())
         val frontierReason = if (extrapolatedTag != null) {
-            "Sonic Extrapolation (7d->30d shift) -> $frontierTag"
+            "Your recent listening is heading toward $frontierTag"
         } else if (topGenreHint != null) {
             "Frontier leap from $topGenreHint -> $frontierTag"
         } else {
-            "Pathbreaking frontier: $frontierTag"
+            "Something different: $frontierTag"
         }
         if (discogsToken.isNotBlank()) {
             discogsClient.searchLandmarkReleasesByStyle(discogsToken, frontierTag, limit = 2).forEach { rel ->
@@ -293,7 +295,7 @@ class DiscoveryEngine(
                         title = rel.album,
                         album = rel.album,
                         lane = "Pathbreaking",
-                        reason = "Essential $frontierTag album" + if (meta.isNotBlank()) " ($meta)" else "",
+                        reason = "Landmark $frontierTag album" + if (meta.isNotBlank()) " ($meta)" else "",
                     )
                 )
             }
@@ -337,9 +339,9 @@ class DiscoveryEngine(
                                 album = "",
                                 lane = "Builds On",
                                 reason = if (seedGenres.isNotBlank()) {
-                                    "Builds on $seedArtist ($seedGenres)"
+                                    "Because you listen to $seedArtist ($seedGenres)"
                                 } else {
-                                    "Builds on $seedArtist (${(sim.matchScore * 100).toInt()}% match)"
+                                    "Because you listen to $seedArtist (${(sim.matchScore * 100).toInt()}% similar)"
                                 },
                                 recordingMbid = pickTrack.mbid,
                             )
@@ -360,9 +362,9 @@ class DiscoveryEngine(
             fetchLbRadioPrompt(
                 prompt = "tag:($themeTag)",
                 reason = if (topTheme != null) {
-                    "Builds on ${topTheme.name} -> $themeTag"
+                    "Because you love ${topTheme.name}: $themeTag"
                 } else {
-                    "Builds on $themeTag"
+                    "Because you love $themeTag"
                 },
                 lane = "Builds On",
                 mode = "medium",
@@ -376,7 +378,7 @@ class DiscoveryEngine(
                 delay(250L)
                 fetchLbRadioPrompt(
                     prompt = "artist:(${TrackNormalizer.primaryArtist(metricTopArtist.name)})",
-                    reason = "Builds on #1 ${metricTopArtist.name} (${metricTopArtist.count} plays)",
+                    reason = "Because ${metricTopArtist.name} is your most played (${metricTopArtist.count} plays)",
                     lane = "Builds On",
                     mode = "hard",
                     token = lbToken,
@@ -405,7 +407,7 @@ class DiscoveryEngine(
                     delay(250L)
                     fetchLbRadioPrompt(
                         prompt = "tag:($bridgeGenre)",
-                        reason = "Sonic Bridge: $a1 × $a2 -> $bridgeGenre",
+                        reason = "Sits between $a1 and $a2 ($bridgeGenre)",
                         lane = "Builds On",
                         mode = "medium",
                         token = lbToken,
@@ -421,8 +423,72 @@ class DiscoveryEngine(
             fetchCreatedForPicks(lbUsername, lbToken).forEach { addIfNew(it) }
         }
 
+        // 5. LISTENERS LIKE YOU: ListenBrainz collaborative filtering (open source, MetaBrainz). Never-played tracks only.
+        if (lbUsername.isNotBlank()) {
+            fetchCollaborativePicks(lbUsername, allPlayedKeys).forEach { addIfNew(it) }
+        }
+
         val (verifiedPicks, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
         return verifiedPicks
+    }
+
+    /**
+     * ListenBrainz collaborative-filtering recommendations (tracks that listeners with a similar history play),
+     * resolved to names through the MetaBrainz metadata API. Only tracks you have never played are kept.
+     */
+    private suspend fun fetchCollaborativePicks(username: String, playedKeys: Set<String>, limit: Int = 8): List<DiscoveryPick> {
+        val enc = URLEncoder.encode(username.trim(), "UTF-8").replace("+", "%20")
+        val recReq = Request.Builder()
+            .url("https://api.listenbrainz.org/1/cf/recommendation/user/$enc/recording?count=100")
+            .header("User-Agent", "DynamoScrobble/3.8")
+            .get().build()
+        val recBody = runCatching {
+            executeCancellable(recReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        if (recBody.isBlank()) return emptyList()
+        val unheard = runCatching {
+            val arr = JSONObject(recBody).getJSONObject("payload").getJSONArray("mbids")
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val mbid = o.optString("recording_mbid", "")
+                if (mbid.isNotBlank() && o.isNull("latest_listened_at")) mbid else null
+            }
+        }.getOrDefault(emptyList()).take(limit * 3)
+        if (unheard.isEmpty()) return emptyList()
+
+        val json = JSONObject().put("recording_mbids", org.json.JSONArray(unheard)).put("inc", "artist release").toString()
+        val metaReq = Request.Builder()
+            .url("https://api.listenbrainz.org/1/metadata/recording/")
+            .header("User-Agent", "DynamoScrobble/3.8")
+            .post(json.toRequestBody("application/json".toMediaType()))
+            .build()
+        val metaBody = runCatching {
+            executeCancellable(metaReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        if (metaBody.isBlank()) return emptyList()
+        val meta = runCatching { JSONObject(metaBody) }.getOrNull() ?: return emptyList()
+
+        val out = mutableListOf<DiscoveryPick>()
+        for (mbid in unheard) {
+            if (out.size >= limit) break
+            val m = meta.optJSONObject(mbid) ?: continue
+            val title = m.optJSONObject("recording")?.optString("name", "").orEmpty().trim()
+            val artist = m.optJSONObject("artist")?.optString("name", "").orEmpty().trim()
+            val album = m.optJSONObject("release")?.optString("name", "").orEmpty().trim()
+            if (title.isBlank() || artist.isBlank()) continue
+            if (TrackNormalizer.buildKey(artist, title) in playedKeys) continue
+            out.add(
+                DiscoveryPick(
+                    artist = artist,
+                    title = title,
+                    album = album,
+                    lane = "Listeners Like You",
+                    reason = "Played by listeners with a taste like yours",
+                    recordingMbid = mbid,
+                )
+            )
+        }
+        return out
     }
 
     private fun pickEnaoFrontierGenre(knownGenres: List<String>): String {
