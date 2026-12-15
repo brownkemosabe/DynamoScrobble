@@ -79,6 +79,7 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var pillServiceState: TextView
     internal lateinit var pillAccount: LinearLayout
     internal lateinit var ivAccountIcon: ImageView
+    internal lateinit var ivMusicBadge: ImageView
     internal lateinit var tvAccountPill: TextView
     internal lateinit var tvPlaybackSource: TextView
     internal lateinit var tvNowPlaying: TextView
@@ -253,6 +254,7 @@ class SettingsActivity : AppCompatActivity() {
         pillServiceState = findViewById(R.id.pill_service_state)
         pillAccount = findViewById(R.id.pill_account)
         ivAccountIcon = findViewById(R.id.iv_account_icon)
+        ivMusicBadge = findViewById(R.id.iv_music_badge)
         tvAccountPill = findViewById(R.id.tv_account_pill)
         tvPlaybackSource = findViewById(R.id.tv_playback_source)
         tvNowPlaying = findViewById(R.id.tv_now_playing)
@@ -346,11 +348,13 @@ class SettingsActivity : AppCompatActivity() {
             if (suppressDiscoverChipListener) return@setOnCheckedStateChangeListener
             selectedDiscoverFilter = when (checkedIds.firstOrNull()) {
                 R.id.chip_disc_list -> "Listening List"
+                R.id.chip_disc_history -> "Today History"
+                R.id.chip_disc_artists -> "Recommended Artists"
+                R.id.chip_disc_albums -> "Albums Worth Hearing"
                 R.id.chip_disc_deepcuts -> "Deep Cuts"
                 R.id.chip_disc_foryou -> "Pathbreaking"
                 R.id.chip_disc_lateral -> "Fresh"
                 R.id.chip_disc_rediscover -> "Builds On"
-                R.id.chip_disc_radio -> "Weekly Gems"
                 R.id.chip_disc_cf -> "Listeners Like You"
                 else -> "All"
             }
@@ -475,6 +479,11 @@ class SettingsActivity : AppCompatActivity() {
         }
         if (view is android.widget.HorizontalScrollView &&
             (view.canScrollHorizontally(-1) || view.canScrollHorizontally(1))
+        ) {
+            return true
+        }
+        if (view is androidx.recyclerview.widget.RecyclerView &&
+            view.layoutManager?.canScrollHorizontally() == true
         ) {
             return true
         }

@@ -96,7 +96,13 @@ class HistoryActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.btn_history_back).setOnClickListener { finish() }
 
-        adapter = HistoryPageAdapter(accentColorFor(accentKey)) { row ->
+        val dgToken = SecurePrefs.getSecret(this, "discogs_token")
+        adapter = HistoryPageAdapter(
+            defaultAccentColor = accentColorFor(accentKey),
+            artRepo = ArtworkRepository.get(this),
+            scope = lifecycleScope,
+            discogsToken = dgToken,
+        ) { row ->
             launchTrack(row)
         }
         val lm = LinearLayoutManager(this)
@@ -368,6 +374,9 @@ sealed class HistoryEntry {
 
 private class HistoryPageAdapter(
     private val defaultAccentColor: Int,
+    private val artRepo: ArtworkRepository,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val discogsToken: String,
     private val onClick: (HistoryListenRow) -> Unit,
 ) : ListAdapter<HistoryEntry, RecyclerView.ViewHolder>(DIFF) {
 
@@ -408,12 +417,22 @@ private class HistoryPageAdapter(
     }
 
     private inner class RowVH(view: View) : RecyclerView.ViewHolder(view) {
+        private val art: android.widget.ImageView = view.findViewById(R.id.iv_hist_art)
         private val dot: View = view.findViewById(R.id.view_hist_dot)
         private val title: TextView = view.findViewById(R.id.tv_hist_title)
         private val sub: TextView = view.findViewById(R.id.tv_hist_sub)
         private val time: TextView = view.findViewById(R.id.tv_hist_time)
 
         fun bind(r: HistoryListenRow) {
+            artRepo.bindArtwork(
+                imageView = art,
+                scope = scope,
+                entityType = "album",
+                artist = r.artist,
+                albumOrTitle = r.album.ifBlank { r.title },
+                discogsToken = discogsToken,
+                cornerRadiusDp = 8,
+            )
             val badgeColor = when {
                 r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
                 r.source.contains("Poweramp", true) -> 0xFFF0834B.toInt()

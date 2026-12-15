@@ -54,11 +54,11 @@
     <string name="main_6p_11p">6p - 11p</string>
     <string name="main_how_your_taste_is_shifting">How your taste is shifting</string>
     <string name="main_computing_your_sonic_trajectory">Computing your sonic trajectory...</string>
-    <string name="main_your_music_mix">Your Music Mix</string>
+    <string name="main_your_music_mix">Standard Genres</string>
     <string name="main_customize">Customize</string>
-    <string name="main_tap_any_style_below_to_explore_mat">Tap any style below to explore matching picks</string>
-    <string name="main_sync_history_to_see_your_style_mix">Sync history to see your style mix.</string>
-    <string name="main_top_genres_styles">Top Genres &amp; Styles</string>
+    <string name="main_tap_any_style_below_to_explore_mat">Tap any standard genre to explore matching albums &amp; artists</string>
+    <string name="main_sync_history_to_see_your_style_mix">Sync history to see your standard genre mix.</string>
+    <string name="main_top_genres_styles">Specific Styles</string>
     <string name="main_players">Players</string>
     <string name="main_top_artists">Top Artists</string>
     <string name="main_top_tracks">Top Tracks</string>
@@ -68,6 +68,10 @@
     <string name="main_refresh">Refresh</string>
     <string name="main_all">All</string>
     <string name="main_listening_list">Listening List</string>
+    <string name="disc_chip_today_history">Today in History</string>
+    <string name="disc_chip_artists">Artists</string>
+    <string name="disc_chip_albums">Albums</string>
+    <string name="disc_chip_styles_eras">Styles &amp; Eras</string>
     <string name="main_something_different">Something Different</string>
     <string name="main_new_releases">New Releases</string>
     <string name="main_because_you_listen">Because You Listen</string>

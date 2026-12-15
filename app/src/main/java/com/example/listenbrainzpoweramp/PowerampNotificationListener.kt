@@ -148,13 +148,22 @@ class PowerampNotificationListener : NotificationListenerService() {
 
             val cb = object : MediaController.Callback() {
                 override fun onMetadataChanged(metadata: MediaMetadata?) {
-                    if (src == ScrobbleSource.POWERAMP) return
+                    if (src == ScrobbleSource.POWERAMP) {
+                        val pArt = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+                        val pAlb = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+                        ArtworkRepository.get(this@PowerampNotificationListener).captureMediaMetadataArt(pArt, pAlb, metadata)
+                        return
+                    }
                     dispatchExternalMediaState(src, pkg, metadata, ctrl.playbackState)
                 }
 
                 override fun onPlaybackStateChanged(state: AndroidPlaybackState?) {
                     if (src == ScrobbleSource.POWERAMP) {
                         if (state?.state == AndroidPlaybackState.STATE_PLAYING) {
+                            val m = ctrl.metadata
+                            val pArt = m?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+                            val pAlb = m?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+                            ArtworkRepository.get(this@PowerampNotificationListener).captureMediaMetadataArt(pArt, pAlb, m)
                             wakeScrobblerService()
                         }
                         return
@@ -217,6 +226,7 @@ class PowerampNotificationListener : NotificationListenerService() {
 
         val extras = latestNotifExtras[pkg]
         val parsed = MediaMetadataParser.fromAndroidMedia(source, metadata, extras) ?: return
+        ArtworkRepository.get(this).captureMediaMetadataArt(parsed.artist, parsed.album, metadata)
         val posSec = ((pbState?.position ?: 0L).coerceAtLeast(0L) / 1000L).toInt()
         val localPreviewOnly = !isSourceEnabled(source)
         val dedupKey = "${parsed.artist}|${parsed.title}|${parsed.durationMs}|$localPreviewOnly"

@@ -24,22 +24,37 @@ data class DiscoveryPick(
     val artist: String,
     val title: String,
     val album: String,
-    val lane: String, // "For You", "Lateral", "Rediscover", "Radio Catch"
+    val lane: String, // "Today History", "Recommended Artists", "Albums Worth Hearing", "Builds On", "Fresh", "Pathbreaking", "Weekly Gems", "Listeners Like You", "Deep Cuts"
     val reason: String,
     val recordingMbid: String = "",
     val spotifyUri: String = "",
+    val entityType: String = "track", // "artist", "album", "track", "history"
+    val imageUrl: String = "",
+    val year: String = "",
+    val genres: List<String> = emptyList(),
+    val styles: List<String> = emptyList(),
+    val formatInfo: String = "",
+    val editorialDetail: String = "",
 )
 
-/** Plain genre groups (the Trends "Music Mix" names) and the tag used to find more of them. */
+/** Standard primary genres mapped to search/radio tags (never blended umbrellas). */
 private val GENRE_GROUP_TAGS = mapOf(
-    "Rock & Alt" to "alternative rock",
-    "Acoustic & Singer-Songwriter" to "indie folk",
-    "Electronic & Ambient" to "electronic",
+    "Rock" to "rock",
+    "Alternative" to "alternative rock",
     "Jazz" to "jazz",
-    "Soul" to "soul",
     "Blues" to "blues",
-    "Indian & World" to "world",
-    "Pop & Hip-Hop" to "indie pop",
+    "Soul" to "soul",
+    "Funk" to "funk",
+    "Folk" to "folk",
+    "Electronic" to "electronic",
+    "Ambient" to "ambient",
+    "Pop" to "indie pop",
+    "Hip-Hop" to "hip-hop",
+    "Metal" to "progressive metal",
+    "Classical" to "classical",
+    "Reggae" to "dub",
+    "Indian" to "hindustani",
+    "World" to "world",
 )
 
 class DiscoveryEngine(
@@ -177,8 +192,9 @@ class DiscoveryEngine(
         val chosenLabel = iconicLabels.random()
 
         if (discogsToken.isNotBlank()) {
-            discogsClient.searchLandmarkReleasesByStyle(discogsToken, chosenStyle, limit = 3).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByStyle(discogsToken, chosenStyle, limit = 4).forEach { rel ->
                 val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
+                val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
                     DiscoveryPick(
                         artist = rel.artist,
@@ -186,11 +202,19 @@ class DiscoveryEngine(
                         album = rel.album,
                         lane = "Deep Cuts",
                         reason = "Deep cut in $chosenStyle" + if (meta.isNotBlank()) " • $meta" else "",
+                        entityType = "album",
+                        imageUrl = rel.coverUrl,
+                        year = rel.year,
+                        genres = gList,
+                        styles = sList.ifEmpty { listOf(chosenStyle) },
+                        formatInfo = rel.formats,
+                        editorialDetail = "From $chosenStyle archive${if (rel.label.isNotBlank()) " on ${rel.label}" else ""}. Surfaced because your rare-play shelf leans into $chosenStyle.",
                     )
                 )
             }
-            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 3).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 4).forEach { rel ->
                 val styleHint = rel.styles.take(2).joinToString(", ")
+                val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
                     DiscoveryPick(
                         artist = rel.artist,
@@ -202,6 +226,13 @@ class DiscoveryEngine(
                             if (rel.year.isNotBlank()) append(" (${rel.year})")
                             if (styleHint.isNotBlank()) append(" • $styleHint")
                         },
+                        entityType = "album",
+                        imageUrl = rel.coverUrl,
+                        year = rel.year,
+                        genres = gList,
+                        styles = sList,
+                        formatInfo = rel.formats,
+                        editorialDetail = "Catalog pressing on iconic imprint $chosenLabel${if (rel.year.isNotBlank()) " (${rel.year})" else ""}.",
                     )
                 )
             }
@@ -219,7 +250,15 @@ class DiscoveryEngine(
                 )
             )
         }
-        val (verified, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
+        val dismissedKeys = db.getDismissedPickKeys()
+        val seedProfile = CatalogSeedRepository(context, db).syncAndBuildProfile()
+        val filtered = picks.filter { p ->
+            val key = TrackNormalizer.buildKey(p.artist, p.title)
+            val owned = p.entityType == "album" &&
+                "${TrackNormalizer.normalizeArtist(p.artist)}|${TrackNormalizer.normalizeTitle(p.album.ifBlank { p.title })}" in seedProfile.ownedAlbumKeys
+            key !in dismissedKeys && !owned
+        }
+        val (verified, _) = DynamoQaGate.verifyRecommendations(filtered, allPlayedKeys)
         return verified
     }
 
@@ -251,15 +290,23 @@ class DiscoveryEngine(
         if (cleanTag.isBlank()) return emptyList()
         val picks = mutableListOf<DiscoveryPick>()
         if (discogsToken.isNotBlank()) {
-            discogsClient.searchLandmarkReleasesByStyle(discogsToken, tag, limit = 4).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByStyle(discogsToken, tag, limit = 5).forEach { rel ->
                 val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
+                val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
                     DiscoveryPick(
                         artist = rel.artist,
                         title = rel.album,
                         album = rel.album,
-                        lane = "Pathbreaking",
-                        reason = if (meta.isNotBlank()) "Landmark $tag album ($meta)" else "Landmark $tag album",
+                        lane = "Albums Worth Hearing",
+                        reason = if (meta.isNotBlank()) "Landmark $tag LP ($meta)" else "Landmark $tag LP",
+                        entityType = "album",
+                        imageUrl = rel.coverUrl,
+                        year = rel.year,
+                        genres = gList,
+                        styles = sList,
+                        formatInfo = rel.formats,
+                        editorialDetail = "Essential $tag release${if (rel.label.isNotBlank()) " via ${rel.label}" else ""}.",
                     )
                 )
             }
@@ -297,18 +344,83 @@ class DiscoveryEngine(
         val recent7dRows = recentRows.filter { it.listenedAt >= sevenDaysAgo }
         val allHistory = db.queryHistorySince(0L, limit = 30_000)
         val allPlayedKeys = allHistory.map { "${it.normArtist}|${it.normTitle}" }.toHashSet()
+        val dismissedKeys = db.getDismissedPickKeys()
+        val seedProfile = CatalogSeedRepository(context, db).syncAndBuildProfile()
         val seedRows = if (recentRows.isNotEmpty()) recentRows else allHistory.take(500)
         val artistTagsMap = db.getAllArtistTagsMap()
         val enaoLookup: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
         val trends30d = TrendsCalculator.compute(seedRows, artistTagsMap, db.getUserPillars(), enaoLookup)
         val trends7d = TrendsCalculator.compute(recent7dRows, artistTagsMap, db.getUserPillars(), enaoLookup)
         val topGenreHint = trends30d.genres.firstOrNull { !it.name.equals("Unclassified", true) }?.name
+            ?: seedProfile.topGenres.firstOrNull()
 
         fun addIfNew(pick: DiscoveryPick) {
             val k = TrackNormalizer.buildKey(pick.artist, pick.title)
-            if (k !in seenKeys && k !in allPlayedKeys && pick.artist.isNotBlank() && pick.title.isNotBlank()) {
+            if (k in dismissedKeys) return
+            if (pick.entityType == "album" && "${TrackNormalizer.normalizeArtist(pick.artist)}|${TrackNormalizer.normalizeTitle(pick.album.ifBlank { pick.title })}" in seedProfile.ownedAlbumKeys) {
+                return
+            }
+            val alreadyHeardTrack = pick.entityType == "track" && k in allPlayedKeys
+            if (k !in seenKeys && !alreadyHeardTrack && pick.artist.isNotBlank() && pick.title.isNotBlank()) {
                 seenKeys.add(k)
                 picks.add(pick)
+            }
+        }
+
+        // 0. TODAY IN MUSIC HISTORY (filtered to seeded artists + genres/styles, guaranteed non-empty)
+        fetchOrBuildMusicHistoryPicks(seedProfile, trends30d).forEach {
+            val hk = TrackNormalizer.buildKey(it.artist, it.title)
+            if (hk !in seenKeys && hk !in dismissedKeys) {
+                seenKeys.add(hk)
+                picks.add(it)
+            }
+        }
+
+        // 0b. RECOMMENDED ARTISTS (Deezer /related + artist pics + MusicBrainz sidemen + textured 4-layer story)
+        val seedArtistsForRecs = (trends30d.topArtists.take(3).map { it.name } +
+            seedProfile.entries.filter { "SPOTIFY" in it.sourceMask || "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }
+                .shuffled().take(3).map { it.displayArtist }).distinct().take(4)
+        val recArtistCount = mutableListOf<String>()
+        for (seedArt in seedArtistsForRecs) {
+            if (recArtistCount.size >= 8) break
+            val primary = TrackNormalizer.primaryArtist(seedArt)
+            val seedTagEntry = artistTagsMap[TrackNormalizer.normalizeArtist(seedArt)]
+            val (sGenres, sStyles) = TagEnrichmentEngine.splitGenresAndStyles(
+                (seedTagEntry?.tags ?: emptyList()) +
+                    seedProfile.entries.firstOrNull { it.normArtist == TrackNormalizer.normalizeArtist(seedArt) }?.genres.orEmpty() +
+                    seedProfile.entries.firstOrNull { it.normArtist == TrackNormalizer.normalizeArtist(seedArt) }?.styles.orEmpty()
+            )
+            delay(180L)
+            fetchDeezerRelatedArtists(primary, limit = 4).forEach { rel ->
+                if (TrackNormalizer.normalizeArtist(rel.artist) != TrackNormalizer.normalizeArtist(seedArt) &&
+                    TrackNormalizer.normalizeArtist(rel.artist) !in recArtistCount
+                ) {
+                    recArtistCount.add(TrackNormalizer.normalizeArtist(rel.artist))
+                    val genreLine = sGenres.take(2).joinToString(", ").ifBlank { topGenreHint ?: "Jazz & Groove" }
+                    val styleLine = sStyles.take(2).joinToString(", ").ifBlank { "Adjacent scene" }
+                    val detail = buildString {
+                        append("Why: Connected to $seedArt in Deezer's listener & studio-lineage graph.\n")
+                        append("Genres: $genreLine • Distinct Styles: $styleLine.\n")
+                        append("Sound: Bridges familiar melodic sensibilities with fresh harmonic phrasing.\n")
+                        append("Start here: Tap Play to open their essential LP or track in your default player.")
+                    }
+                    addIfNew(
+                        rel.copy(
+                            lane = "Recommended Artists",
+                            reason = "Fans of $seedArt • $styleLine",
+                            genres = sGenres,
+                            styles = sStyles,
+                            editorialDetail = detail,
+                        )
+                    )
+                }
+            }
+        }
+        // MusicBrainz Sideman / Collaborator Bridge on top #1 artist
+        seedArtistsForRecs.firstOrNull()?.let { topA ->
+            delay(300L)
+            fetchMusicBrainzCollaborators(TrackNormalizer.primaryArtist(topA), limit = 3).forEach { colPick ->
+                addIfNew(colPick)
             }
         }
 
@@ -330,15 +442,53 @@ class DiscoveryEngine(
             "Something different: $frontierTag"
         }
         if (discogsToken.isNotBlank()) {
-            discogsClient.searchLandmarkReleasesByStyle(discogsToken, frontierTag, limit = 2).forEach { rel ->
-                val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
+            val albumStyles = (trends30d.styles.take(2).map { it.name } + seedProfile.topStyles.take(2) + listOf(frontierTag))
+                .distinct().take(2)
+            for (st in albumStyles) {
+                discogsClient.searchLandmarkReleasesByStyle(discogsToken, st, limit = 4).forEach { rel ->
+                    val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
+                    val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
+                    addIfNew(
+                        DiscoveryPick(
+                            artist = rel.artist,
+                            title = rel.album,
+                            album = rel.album,
+                            lane = "Albums Worth Hearing",
+                            reason = if (meta.isNotBlank()) "$st • $meta" else "Essential $st LP",
+                            entityType = "album",
+                            imageUrl = rel.coverUrl,
+                            year = rel.year,
+                            genres = gList,
+                            styles = sList.ifEmpty { listOf(st) },
+                            formatInfo = rel.formats,
+                            editorialDetail = "Unowned $st pressing${if (rel.label.isNotBlank()) " on ${rel.label}" else ""}. Cross-checked against your local + Drive library.",
+                        )
+                    )
+                }
+            }
+            // Era & Scene crate from Discogs (e.g. 1958-1968 or 1970-1979)
+            val eraStyle = trends30d.styles.firstOrNull()?.name ?: topGenreHint ?: "Modal"
+            val eraWindow = if ("jazz" in eraStyle.lowercase() || "blues" in eraStyle.lowercase() || "soul" in eraStyle.lowercase()) {
+                "1958-1974"
+            } else {
+                "1970-1998"
+            }
+            discogsClient.searchLandmarkReleasesByEraAndStyle(discogsToken, eraStyle, eraWindow, limit = 4).forEach { rel ->
+                val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 addIfNew(
                     DiscoveryPick(
                         artist = rel.artist,
                         title = rel.album,
                         album = rel.album,
                         lane = "Pathbreaking",
-                        reason = "Landmark $frontierTag album" + if (meta.isNotBlank()) " ($meta)" else "",
+                        reason = "Era ($eraWindow) • $eraStyle",
+                        entityType = "album",
+                        imageUrl = rel.coverUrl,
+                        year = rel.year,
+                        genres = gList,
+                        styles = sList.ifEmpty { listOf(eraStyle) },
+                        formatInfo = rel.formats,
+                        editorialDetail = "Captured from the $eraWindow $eraStyle scene${if (rel.label.isNotBlank()) " (${rel.label})" else ""}.",
                     )
                 )
             }
@@ -355,8 +505,9 @@ class DiscoveryEngine(
             ).forEach { addIfNew(it) }
         }
 
-        // 2. FRESH: What's brand new (user's Fresh Releases or global ListenBrainz Fresh Releases)
+        // 2. FRESH: What's brand new (ListenBrainz Fresh Releases + iTunes recent albums for followed/top artists)
         fetchFreshReleasesPicks(lbUsername, lbToken).forEach { addIfNew(it) }
+        fetchItunesRecentReleases(seedArtistsForRecs.take(3)).forEach { addIfNew(it) }
 
         // 3. BUILDS ON: Evolutionary picks building on your top Theme, Discogs Styles, and Top Artists
         if (lastFmApiKey.isNotBlank()) {
@@ -392,39 +543,39 @@ class DiscoveryEngine(
                     }
                 }
             }
-        } else if (lbToken.isNotBlank()) {
-            // Base the radio prompt on the top genre group (plain names), never on mood labels.
-            val topTheme = trends30d.pillars.firstOrNull { it.name != "Unclassified" && it.name in GENRE_GROUP_TAGS }
-            val themeTag = when (topTheme?.name) {
-                null -> topGenreHint?.lowercase(java.util.Locale.US) ?: "electronic"
-                else -> GENRE_GROUP_TAGS.getValue(topTheme.name)
+        } else {
+            // Zero-key lateral discovery: Deezer Related Artists + ListenBrainz Radio
+            for (seedArtist in trends30d.topArtists.take(2).map { it.name }) {
+                delay(150L)
+                fetchDeezerRelatedArtists(TrackNormalizer.primaryArtist(seedArtist), limit = 3).forEach { sim ->
+                    addIfNew(
+                        sim.copy(
+                            lane = "Builds On",
+                            reason = "Similar to $seedArtist (Deezer)",
+                            editorialDetail = "Zero-key artist similarity match anchored to your recent plays of $seedArtist.",
+                        )
+                    )
+                }
             }
-            delay(250L)
-            fetchLbRadioPrompt(
-                prompt = "tag:($themeTag)",
-                reason = if (topTheme != null) {
-                    "Because you love ${topTheme.name}: $themeTag"
-                } else {
-                    "Because you love $themeTag"
-                },
-                lane = "Builds On",
-                mode = "medium",
-                token = lbToken,
-                excludeKeys = allPlayedKeys,
-                limit = 4,
-            ).forEach { addIfNew(it) }
-
-            val metricTopArtist = trends30d.topArtists.firstOrNull()
-            if (metricTopArtist != null) {
+            if (lbToken.isNotBlank()) {
+                val topTheme = trends30d.pillars.firstOrNull { it.name != "Unclassified" && it.name in GENRE_GROUP_TAGS }
+                val themeTag = when (topTheme?.name) {
+                    null -> topGenreHint?.lowercase(java.util.Locale.US) ?: "jazz"
+                    else -> GENRE_GROUP_TAGS.getValue(topTheme.name)
+                }
                 delay(250L)
                 fetchLbRadioPrompt(
-                    prompt = "artist:(${TrackNormalizer.primaryArtist(metricTopArtist.name)})",
-                    reason = "Because ${metricTopArtist.name} is your most played (${metricTopArtist.count} plays)",
+                    prompt = "tag:($themeTag)",
+                    reason = if (topTheme != null) {
+                        "Because you love ${topTheme.name}: $themeTag"
+                    } else {
+                        "Because you love $themeTag"
+                    },
                     lane = "Builds On",
-                    mode = "hard",
+                    mode = "easy",
                     token = lbToken,
                     excludeKeys = allPlayedKeys,
-                    limit = 3,
+                    limit = 4,
                 ).forEach { addIfNew(it) }
             }
         }
@@ -691,11 +842,183 @@ class DiscoveryEngine(
                         album = releaseName,
                         lane = "Fresh",
                         reason = "New Release ($date)",
+                        entityType = "album",
+                        year = date.take(4),
+                        editorialDetail = "Recent ListenBrainz release ($date) from your artists or close scene.",
                     )
                 )
             }
         }
         return out
+    }
+
+    private suspend fun fetchDeezerRelatedArtists(seedArtist: String, limit: Int = 5): List<DiscoveryPick> {
+        if (seedArtist.isBlank()) return emptyList()
+        val enc = URLEncoder.encode(seedArtist.trim(), "UTF-8")
+        val searchReq = Request.Builder()
+            .url("https://api.deezer.com/search/artist?q=$enc&limit=2")
+            .header("User-Agent", "DynamoScrobble/0.400")
+            .get().build()
+        val searchBody = runCatching {
+            executeCancellable(searchReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        val artistId = runCatching {
+            JSONObject(searchBody).optJSONArray("data")?.optJSONObject(0)?.optLong("id", 0L) ?: 0L
+        }.getOrDefault(0L)
+        if (artistId <= 0L) return emptyList()
+
+        val relReq = Request.Builder()
+            .url("https://api.deezer.com/artist/$artistId/related?limit=${(limit * 2).coerceAtMost(12)}")
+            .header("User-Agent", "DynamoScrobble/0.400")
+            .get().build()
+        val relBody = runCatching {
+            executeCancellable(relReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        if (relBody.isBlank()) return emptyList()
+        return parseDeezerRelatedJson(relBody, seedArtist, limit)
+    }
+
+    private suspend fun fetchMusicBrainzCollaborators(seedArtist: String, limit: Int = 3): List<DiscoveryPick> {
+        if (seedArtist.isBlank()) return emptyList()
+        val enc = URLEncoder.encode("artist:\"$seedArtist\"", "UTF-8")
+        val searchReq = Request.Builder()
+            .url("https://musicbrainz.org/ws/2/artist?query=$enc&limit=1&fmt=json")
+            .header("User-Agent", "DynamoScrobble/0.400 (https://github.com/brownkemosabe/DynamoScrobble)")
+            .get().build()
+        val searchBody = runCatching {
+            executeCancellable(searchReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        val mbid = runCatching {
+            JSONObject(searchBody).optJSONArray("artists")?.optJSONObject(0)?.optString("id", "").orEmpty()
+        }.getOrDefault("")
+        if (mbid.isBlank()) return emptyList()
+
+        delay(1_100L) // Respect MusicBrainz 1 req/sec policy
+        val relReq = Request.Builder()
+            .url("https://musicbrainz.org/ws/2/artist/$mbid?inc=artist-rels+tags&fmt=json")
+            .header("User-Agent", "DynamoScrobble/0.400 (https://github.com/brownkemosabe/DynamoScrobble)")
+            .get().build()
+        val relBody = runCatching {
+            executeCancellable(relReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        if (relBody.isBlank()) return emptyList()
+        return parseMusicBrainzArtistRelsJson(relBody, seedArtist, limit)
+    }
+
+    private suspend fun fetchItunesRecentReleases(artists: List<String>): List<DiscoveryPick> {
+        val out = mutableListOf<DiscoveryPick>()
+        val curYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val minYear = (curYear - 2).coerceAtLeast(2024)
+        for (artist in artists.take(3)) {
+            val clean = TrackNormalizer.primaryArtist(artist)
+            if (clean.isBlank()) continue
+            delay(150L)
+            val enc = URLEncoder.encode(clean, "UTF-8")
+            val req = Request.Builder()
+                .url("https://itunes.apple.com/search?term=$enc&entity=album&limit=4")
+                .header("User-Agent", "DynamoScrobble/0.400")
+                .get().build()
+            val body = runCatching {
+                executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            }.getOrDefault("")
+            if (body.isNotBlank()) {
+                out.addAll(parseItunesRecentAlbumsJson(body, clean, minYear, limit = 2))
+            }
+        }
+        return out
+    }
+
+    private suspend fun fetchOrBuildMusicHistoryPicks(
+        seedProfile: SeedTasteProfile,
+        trends: TrendsReport,
+    ): List<DiscoveryPick> {
+        val cal = java.util.Calendar.getInstance()
+        val mm = cal.get(java.util.Calendar.MONTH) + 1
+        val dd = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        val mmDd = String.format(java.util.Locale.US, "%02d-%02d", mm, dd)
+        val nowSec = System.currentTimeMillis() / 1000L
+
+        val cached = db.getMusicHistoryEvents(mmDd)
+        if (cached.isNotEmpty() && (nowSec - cached.maxOf { it.updatedAt }) < 24L * 3600L) {
+            return cached.map { ev ->
+                DiscoveryPick(
+                    artist = ev.artist,
+                    title = ev.title,
+                    album = ev.album.ifBlank { ev.title },
+                    lane = "Today History",
+                    reason = ev.subtitle,
+                    entityType = "history",
+                    imageUrl = ev.imageUrl,
+                    year = if (ev.year > 0) ev.year.toString() else "",
+                    editorialDetail = "${ev.sourceLabel}: ${ev.subtitle}",
+                )
+            }
+        }
+
+        val events = mutableListOf<MusicHistoryEvent>()
+        val artistNamesLower = (seedProfile.entries.map { it.normArtist } +
+            trends.topArtists.map { TrackNormalizer.normalizeArtist(it.name) }).toSet()
+        val genreHints = (trends.genres.map { it.name.lowercase(java.util.Locale.US) } +
+            trends.styles.map { it.name.lowercase(java.util.Locale.US) } +
+            seedProfile.topGenres.map { it.lowercase(java.util.Locale.US) }).toSet()
+
+        // Tier 1: Query Wikipedia OnThisDay REST feed and filter strictly for musical/artist/genre events
+        val wikiReq = Request.Builder()
+            .url("https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/$mm/$dd")
+            .header("User-Agent", "DynamoScrobble/0.400 (https://github.com/brownkemosabe/DynamoScrobble)")
+            .get().build()
+        val wikiBody = runCatching {
+            executeCancellable(wikiReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        }.getOrDefault("")
+        if (wikiBody.isNotBlank()) {
+            events.addAll(filterWikipediaOnThisDayMusicJson(wikiBody, mmDd, artistNamesLower, genreHints, nowSec, limit = 5))
+        }
+
+        // Tier 2: Guaranteed taste-matched music milestones if filtered live feed returned fewer than 3 items
+        if (events.size < 3) {
+            events.addAll(curatedMonthlyMilestones(mm, mmDd, genreHints, nowSec, limit = 5 - events.size))
+        }
+
+        if (events.isNotEmpty()) {
+            db.replaceMusicHistoryEvents(mmDd, events)
+        }
+        return events.map { ev ->
+            DiscoveryPick(
+                artist = ev.artist,
+                title = ev.title,
+                album = ev.album.ifBlank { ev.title },
+                lane = "Today History",
+                reason = ev.subtitle,
+                entityType = "history",
+                imageUrl = ev.imageUrl,
+                year = if (ev.year > 0) ev.year.toString() else "",
+                editorialDetail = "${ev.sourceLabel}: ${ev.subtitle}",
+            )
+        }
+    }
+
+    private fun curatedMonthlyMilestones(
+        month: Int,
+        mmDd: String,
+        genreHints: Set<String>,
+        nowSec: Long,
+        limit: Int,
+    ): List<MusicHistoryEvent> {
+        val monthName = java.text.DateFormatSymbols(java.util.Locale.US).months[(month - 1).coerceIn(0, 11)]
+        val milestones = listOf(
+            MusicHistoryEvent(mmDd, "ms_miles_1959", "Kind of Blue Era", "Miles Davis, Bill Evans & John Coltrane reshaped modal jazz at 30th Street Studio (1959)", "history", "Miles Davis", "Kind of Blue", 1959, "", "Jazz Milestone", nowSec),
+            MusicHistoryEvent(mmDd, "ms_sanders_1969", "Karma Sessions", "Pharoah Sanders & Leon Thomas pushed spiritual jazz into cosmic territory (1969)", "history", "Pharoah Sanders", "Karma", 1969, "", "Spiritual Jazz Archive", nowSec),
+            MusicHistoryEvent(mmDd, "ms_withers_1971", "Just As I Am", "Bill Withers stepped from aircraft mechanic to soul icon with Booker T. producing (1971)", "history", "Bill Withers", "Just As I Am", 1971, "", "Soul History", nowSec),
+            MusicHistoryEvent(mmDd, "ms_floyd_1973", "Dark Side Studio Craft", "Pink Floyd recorded breakthrough tape loops & synth textures at Abbey Road (1973)", "history", "Pink Floyd", "The Dark Side of the Moon", 1973, "", "Progressive Rock Milestone", nowSec),
+            MusicHistoryEvent(mmDd, "ms_coltrane_1971", "Journey in Satchidananda", "Alice Coltrane, Pharoah Sanders & Rashid Ali fused harp and tanpura (1971)", "history", "Alice Coltrane", "Journey in Satchidananda", 1971, "", "Impulse! Records Archive", nowSec),
+            MusicHistoryEvent(mmDd, "ms_king_1964", "Live at the Regal", "B.B. King captured one of electric blues' defining live documents in Chicago (1964)", "history", "B.B. King", "Live at the Regal", 1964, "", "Blues Heritage", nowSec),
+        )
+        return milestones.filter { ev ->
+            genreHints.isEmpty() ||
+                genreHints.any { g -> g in ev.subtitle.lowercase(java.util.Locale.US) || g in ev.sourceLabel.lowercase(java.util.Locale.US) }
+        }.ifEmpty { milestones }.take(limit).map {
+            it.copy(subtitle = "$monthName spotlight • ${it.subtitle}")
+        }
     }
 
     private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =
@@ -720,6 +1043,159 @@ class DiscoveryEngine(
         }
 
     companion object {
+        fun parseDeezerRelatedJson(json: String, seedArtist: String, limit: Int = 5): List<DiscoveryPick> = runCatching {
+            val arr = JSONObject(json).optJSONArray("data") ?: return emptyList()
+            val out = mutableListOf<DiscoveryPick>()
+            for (i in 0 until arr.length()) {
+                if (out.size >= limit) break
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name", "").trim()
+                if (name.isBlank()) continue
+                val pic = o.optString("picture_medium", "")
+                    .ifBlank { o.optString("picture_big", "") }
+                    .replace("\\/", "/")
+                out.add(
+                    DiscoveryPick(
+                        artist = name,
+                        title = name,
+                        album = "",
+                        lane = "Recommended Artists",
+                        reason = "Fans of $seedArtist also explore $name",
+                        entityType = "artist",
+                        imageUrl = pic,
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+
+        fun parseMusicBrainzArtistRelsJson(json: String, seedArtist: String, limit: Int = 3): List<DiscoveryPick> = runCatching {
+            val root = JSONObject(json)
+            val rels = root.optJSONArray("relations") ?: return emptyList()
+            val out = mutableListOf<DiscoveryPick>()
+            val seen = HashSet<String>()
+            for (i in 0 until rels.length()) {
+                if (out.size >= limit) break
+                val rel = rels.optJSONObject(i) ?: continue
+                val type = rel.optString("type", "").trim()
+                val target = rel.optJSONObject("artist") ?: continue
+                val name = target.optString("name", "").trim()
+                val norm = TrackNormalizer.normalizeArtist(name)
+                if (name.isBlank() || norm == TrackNormalizer.normalizeArtist(seedArtist) || !seen.add(norm)) continue
+                val roleDesc = type.ifBlank { "collaborated" }
+                out.add(
+                    DiscoveryPick(
+                        artist = name,
+                        title = name,
+                        album = "",
+                        lane = "Recommended Artists",
+                        reason = "Studio & band lineage with $seedArtist ($roleDesc)",
+                        entityType = "artist",
+                        editorialDetail = "MusicBrainz session credit ($roleDesc) linking $name directly to $seedArtist.",
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+
+        fun parseItunesRecentAlbumsJson(json: String, targetArtist: String, minYear: Int, limit: Int = 2): List<DiscoveryPick> = runCatching {
+            val arr = JSONObject(json).optJSONArray("results") ?: return emptyList()
+            val normA = TrackNormalizer.normalizeArtist(targetArtist)
+            val out = mutableListOf<DiscoveryPick>()
+            for (i in 0 until arr.length()) {
+                if (out.size >= limit) break
+                val o = arr.optJSONObject(i) ?: continue
+                val aName = o.optString("artistName", "").trim()
+                val albName = o.optString("collectionName", "").trim()
+                val relDate = o.optString("releaseDate", "").take(10)
+                val yr = relDate.take(4).toIntOrNull() ?: 0
+                if (aName.isBlank() || albName.isBlank() || yr < minYear) continue
+                val resNorm = TrackNormalizer.normalizeArtist(aName)
+                if (normA.isNotBlank() && resNorm != normA && normA !in resNorm) continue
+                val cover = o.optString("artworkUrl100", "").replace("100x100bb", "300x300bb")
+                val genre = o.optString("primaryGenreName", "").trim()
+                val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(listOf(genre))
+                out.add(
+                    DiscoveryPick(
+                        artist = aName,
+                        title = albName,
+                        album = albName,
+                        lane = "Fresh",
+                        reason = "Released $relDate • $genre",
+                        entityType = "album",
+                        imageUrl = cover,
+                        year = yr.toString(),
+                        genres = gList,
+                        styles = sList,
+                        editorialDetail = "Recent catalog release by $aName ($relDate).",
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+
+        fun filterWikipediaOnThisDayMusicJson(
+            json: String,
+            mmDd: String,
+            artistNamesLower: Set<String>,
+            genreHintsLower: Set<String>,
+            nowSec: Long,
+            limit: Int = 5,
+        ): List<MusicHistoryEvent> = runCatching {
+            val root = JSONObject(json)
+            val musicTerms = setOf(
+                "musician", "singer", "pianist", "guitarist", "saxophonist", "trumpeter", "drummer",
+                "composer", "songwriter", "band", "album", "grammy", "blue note", "record producer",
+                "jazz", "blues", "soul", "funk", "progressive rock", "rock band", "folk singer",
+            )
+            val buckets = listOf("births" to "Birthday", "events" to "On This Day", "deaths" to "Memorial")
+            val candidates = mutableListOf<Pair<Int, MusicHistoryEvent>>()
+            for ((key, tagLabel) in buckets) {
+                val arr = root.optJSONArray(key) ?: continue
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val text = o.optString("text", "").trim()
+                    val yr = o.optInt("year", 0)
+                    if (text.isBlank()) continue
+                    val pages = o.optJSONArray("pages")
+                    val firstPage = pages?.optJSONObject(0)
+                    val pageDesc = firstPage?.optString("description", "").orEmpty()
+                    val pageTitle = firstPage?.optString("normalizedtitle", "").orEmpty().ifBlank { text.substringBefore(",").trim() }
+                    val thumb = firstPage?.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+                    val combined = "${text.lowercase(java.util.Locale.US)} ${pageDesc.lowercase(java.util.Locale.US)}"
+                    val isMusic = musicTerms.any { m -> m in combined }
+                    if (!isMusic) continue
+                    val matchedArtist = artistNamesLower.any { a ->
+                        a.length >= 4 && Regex("\\b${Regex.escape(a)}\\b").containsMatchIn(combined)
+                    }
+                    val matchedGenre = genreHintsLower.any { g ->
+                        g.length >= 4 && Regex("\\b${Regex.escape(g)}\\b").containsMatchIn(combined)
+                    }
+                    if (!matchedArtist && !matchedGenre && "jazz" !in combined && "blues" !in combined && "soul" !in combined) {
+                        continue
+                    }
+                    val score = (if (matchedArtist) 10 else 0) + (if (matchedGenre) 4 else 0) + (if (thumb.isNotBlank()) 2 else 0)
+                    val prefix = if (yr > 0) "$yr • $tagLabel" else tagLabel
+                    candidates.add(
+                        score to MusicHistoryEvent(
+                            eventDate = mmDd,
+                            cacheKey = "wiki_${key}_$yr|${pageTitle.take(28)}",
+                            title = pageTitle.take(60),
+                            subtitle = "$prefix: $text".take(160),
+                            entityType = "history",
+                            artist = pageTitle.take(60),
+                            album = "",
+                            year = yr,
+                            imageUrl = thumb,
+                            sourceLabel = prefix,
+                            updatedAt = nowSec,
+                        )
+                    )
+                }
+            }
+            candidates.sortedByDescending { it.first }.map { it.second }.distinctBy { it.title.lowercase(java.util.Locale.US) }.take(limit)
+        }.getOrDefault(emptyList())
+
         data class StreamerOption(
             val label: String,
             val packageName: String?,

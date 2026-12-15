@@ -24,6 +24,9 @@ data class DiscogsMasterRelease(
     val year: String,
     val label: String,
     val styles: List<String>,
+    val genres: List<String> = emptyList(),
+    val coverUrl: String = "",
+    val formats: String = "",
 )
 
 class DiscogsClient(
@@ -125,45 +128,21 @@ class DiscogsClient(
         if (token.isEmpty() || style.isBlank()) return emptyList()
         val url = "https://api.discogs.com/database/search?style=${URLEncoder.encode(style, "UTF-8")}" +
             "&type=master&sort=have&sort_order=desc&per_page=${(limit * 6).coerceAtMost(30)}"
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/3.4 +https://github.com/brownkemosabe/DynamoScrobble")
-            .get()
-            .build()
-        return runCatching {
-            executeCancellable(req) { resp ->
-                if (!resp.isSuccessful) return@executeCancellable emptyList()
-                val results = JSONObject(resp.body?.string().orEmpty()).optJSONArray("results")
-                    ?: return@executeCancellable emptyList()
-                val out = mutableListOf<DiscogsMasterRelease>()
-                for (i in 0 until results.length()) {
-                    val item = results.optJSONObject(i) ?: continue
-                    val fullTitle = item.optString("title", "").trim()
-                    val splitIdx = fullTitle.indexOf(" - ")
-                    if (splitIdx <= 0) continue
-                    val artist = cleanDiscogsName(fullTitle.substring(0, splitIdx))
-                    val album = fullTitle.substring(splitIdx + 3).trim()
-                    if (artist.isBlank() || album.isBlank()) continue
-                    val year = item.optString("year", "").trim()
-                    val label = item.optJSONArray("label")?.optString(0)?.trim().orEmpty()
-                    val styles = mutableListOf<String>()
-                    val stArr = item.optJSONArray("style")
-                    if (stArr != null) {
-                        for (s in 0 until stArr.length()) {
-                            stArr.optString(s).trim().takeIf { it.isNotBlank() }?.let { styles.add(it) }
-                        }
-                    }
-                    // A style match only counts when the album is really about that style.
-                    // Crossover hits (e.g. a pop album tagged with one world-music style among many)
-                    // list many styles, so keep only focused releases.
-                    if (styles.none { it.equals(style, ignoreCase = true) }) continue
-                    if (styles.size > MAX_STYLES_FOR_STYLE_MATCH) continue
-                    out.add(DiscogsMasterRelease(artist, album, year, label, styles))
-                }
-                out.take(limit)
-            }
-        }.getOrDefault(emptyList())
+        return queryDiscogsMasters(token, url, styleFilter = style, defaultLabel = "", limit = limit)
+    }
+
+    suspend fun searchLandmarkReleasesByEraAndStyle(
+        rawToken: String,
+        style: String,
+        yearRange: String,
+        limit: Int = 4,
+    ): List<DiscogsMasterRelease> {
+        val token = rawToken.trim()
+        if (token.isEmpty() || style.isBlank() || yearRange.isBlank()) return emptyList()
+        val url = "https://api.discogs.com/database/search?style=${URLEncoder.encode(style, "UTF-8")}" +
+            "&year=${URLEncoder.encode(yearRange, "UTF-8")}" +
+            "&type=master&sort=have&sort_order=desc&per_page=${(limit * 5).coerceAtMost(25)}"
+        return queryDiscogsMasters(token, url, styleFilter = style, defaultLabel = "", limit = limit)
     }
 
     suspend fun searchLandmarkReleasesByLabel(
@@ -175,10 +154,20 @@ class DiscogsClient(
         if (token.isEmpty() || label.isBlank()) return emptyList()
         val url = "https://api.discogs.com/database/search?label=${URLEncoder.encode(label, "UTF-8")}" +
             "&type=master&sort=have&sort_order=desc&per_page=$limit"
+        return queryDiscogsMasters(token, url, styleFilter = null, defaultLabel = label, limit = limit)
+    }
+
+    private suspend fun queryDiscogsMasters(
+        token: String,
+        url: String,
+        styleFilter: String?,
+        defaultLabel: String,
+        limit: Int,
+    ): List<DiscogsMasterRelease> {
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", "DynamoScrobble/0.400 +https://github.com/brownkemosabe/DynamoScrobble")
             .get()
             .build()
         return runCatching {
@@ -196,7 +185,7 @@ class DiscogsClient(
                     val album = fullTitle.substring(splitIdx + 3).trim()
                     if (artist.isBlank() || album.isBlank()) continue
                     val year = item.optString("year", "").trim()
-                    val lbl = item.optJSONArray("label")?.optString(0)?.trim().orEmpty().ifBlank { label }
+                    val label = item.optJSONArray("label")?.optString(0)?.trim().orEmpty().ifBlank { defaultLabel }
                     val styles = mutableListOf<String>()
                     val stArr = item.optJSONArray("style")
                     if (stArr != null) {
@@ -204,9 +193,42 @@ class DiscogsClient(
                             stArr.optString(s).trim().takeIf { it.isNotBlank() }?.let { styles.add(it) }
                         }
                     }
-                    out.add(DiscogsMasterRelease(artist, album, year, lbl, styles))
+                    val genres = mutableListOf<String>()
+                    val gArr = item.optJSONArray("genre")
+                    if (gArr != null) {
+                        for (g in 0 until gArr.length()) {
+                            gArr.optString(g).trim().takeIf { it.isNotBlank() }?.let { genres.add(it) }
+                        }
+                    }
+                    if (styleFilter != null) {
+                        if (styles.none { it.equals(styleFilter, ignoreCase = true) }) continue
+                        if (styles.size > MAX_STYLES_FOR_STYLE_MATCH) continue
+                    }
+                    val cover = item.optString("cover_image", "")
+                        .ifBlank { item.optString("thumb", "") }
+                        .trim()
+                        .takeUnless { it.endsWith("spacer.gif") }
+                        .orEmpty()
+                    val fmtArr = item.optJSONArray("format")
+                    val fmtList = if (fmtArr != null) {
+                        (0 until minOf(fmtArr.length(), 3)).mapNotNull { k ->
+                            fmtArr.optString(k).trim().takeIf { it.isNotBlank() }
+                        }
+                    } else emptyList()
+                    out.add(
+                        DiscogsMasterRelease(
+                            artist = artist,
+                            album = album,
+                            year = year,
+                            label = label,
+                            styles = styles,
+                            genres = genres,
+                            coverUrl = cover,
+                            formats = fmtList.joinToString(", "),
+                        )
+                    )
                 }
-                out
+                out.take(limit)
             }
         }.getOrDefault(emptyList())
     }

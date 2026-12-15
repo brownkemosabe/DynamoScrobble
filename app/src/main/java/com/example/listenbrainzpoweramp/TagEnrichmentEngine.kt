@@ -186,7 +186,9 @@ class TagEnrichmentEngine(
             "seen live", "favorites", "favourite", "favourites", "albums i own", "my music",
             "spotify", "awesome", "love", "check out", "under 2000 listeners", "female vocalists",
             "male vocalists", "beautiful", "chill", "amazing", "best", "good", "00s", "90s",
-            "80s", "70s", "60s", "2000s", "2010s", "2020s", "usa", "uk", "british", "american",
+            "80s", "70s", "60s", "50s", "2000s", "2010s", "2020s", "usa", "uk", "british", "american",
+            "cd", "vinyl", "lp", "album", "compilation", "reissue", "remastered", "mono", "stereo",
+            "live", "english", "instrumental",
         )
 
         private val ALIASES = mapOf(
@@ -195,7 +197,82 @@ class TagEnrichmentEngine(
             "rock & roll" to "rock and roll",
             "funk / soul" to "funk",
             "stage & screen" to "soundtrack",
+            "prog rock" to "progressive rock",
         )
+
+        val STANDARD_GENRES: Map<String, String> = mapOf(
+            "rock" to "Rock",
+            "alternative" to "Alternative",
+            "indie" to "Alternative",
+            "jazz" to "Jazz",
+            "blues" to "Blues",
+            "soul" to "Soul",
+            "r&b" to "Soul",
+            "rnb" to "Soul",
+            "funk" to "Funk",
+            "electronic" to "Electronic",
+            "electronica" to "Electronic",
+            "ambient" to "Ambient",
+            "folk" to "Folk",
+            "acoustic" to "Folk",
+            "singer-songwriter" to "Folk",
+            "pop" to "Pop",
+            "hip-hop" to "Hip-Hop",
+            "hip hop" to "Hip-Hop",
+            "rap" to "Hip-Hop",
+            "classical" to "Classical",
+            "metal" to "Metal",
+            "reggae" to "Reggae",
+            "country" to "Country",
+            "indian" to "Indian",
+            "world" to "World",
+        )
+
+        private val STYLE_PARENT_GENRES: List<Pair<Regex, String>> = listOf(
+            Regex("\\b(jazz|bebop|bop|bossa|swing|dixieland)\\b") to "Jazz",
+            Regex("\\b(blues)\\b") to "Blues",
+            Regex("\\b(soul|motown|gospel)\\b") to "Soul",
+            Regex("\\b(funk|afrobeat|disco)\\b") to "Funk",
+            Regex("\\b(prog|progressive rock|krautrock|psychedelic rock|classic rock|hard rock|garage rock|rock and roll)\\b") to "Rock",
+            Regex("\\b(alternative|indie|shoegaze|grunge|post-punk|post-rock|britpop|emo|dream pop)\\b") to "Alternative",
+            Regex("\\b(electronic|idm|house|techno|trip-hop|downtempo|synth|chillwave|lo-fi)\\b") to "Electronic",
+            Regex("\\b(ambient|drone|minimalism|soundscape)\\b") to "Ambient",
+            Regex("\\b(folk|americana|bluegrass)\\b") to "Folk",
+            Regex("\\b(metal|thrash|doom|death metal)\\b") to "Metal",
+            Regex("\\b(hip-hop|rap|trap|boom bap)\\b") to "Hip-Hop",
+            Regex("\\b(reggae|dub|ska|rocksteady)\\b") to "Reggae",
+            Regex("\\b(hindustani|carnatic|sufi|ghazal|qawwali|bollywood|indian)\\b") to "Indian",
+            Regex("\\b(classical|baroque|chamber|orchestral)\\b") to "Classical",
+        )
+
+        /**
+         * Strictly separates broad Standard Genres from Specific Styles so Trends and Discover
+         * never mix broad umbrellas (e.g. "Jazz", "Rock") with sub-styles (e.g. "Post-Bop", "Progressive Rock").
+         */
+        fun splitGenresAndStyles(rawTags: List<String>): Pair<List<String>, List<String>> {
+            val cleaned = cleanFolksonomyTags(rawTags)
+            val genres = LinkedHashSet<String>()
+            val styles = LinkedHashSet<String>()
+            for (tag in cleaned) {
+                val broad = STANDARD_GENRES[tag]
+                if (broad != null) {
+                    genres.add(broad)
+                    continue
+                }
+                val formattedStyle = tag.split(' ').joinToString(" ") { w ->
+                    w.split('-').joinToString("-") { seg ->
+                        seg.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+                    }
+                }
+                if (formattedStyle.isNotBlank()) {
+                    styles.add(formattedStyle)
+                    for ((rx, parent) in STYLE_PARENT_GENRES) {
+                        if (rx.containsMatchIn(tag)) genres.add(parent)
+                    }
+                }
+            }
+            return genres.toList() to styles.toList()
+        }
 
         fun cleanFolksonomyTags(raw: List<String>): List<String> =
             raw.flatMap { token ->

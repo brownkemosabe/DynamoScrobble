@@ -84,7 +84,7 @@ object DynamoQaGate {
                 rejected += 1
                 continue
             }
-            if (pick.lane != "Rediscover" && key in recentPlayedKeys) {
+            if (pick.entityType == "track" && pick.lane != "Rediscover" && key in recentPlayedKeys) {
                 rejected += 1
                 continue
             }

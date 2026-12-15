@@ -25,6 +25,7 @@ data class TrendsReport(
     val pillars: List<CountShare>,
     val themes: List<CountShare>,
     val genres: List<CountShare>,
+    val styles: List<CountShare> = emptyList(),
     val players: List<CountShare>,
     val topArtists: List<CountShare>,
     val topTracks: List<TopTrackSummary>,
@@ -51,7 +52,7 @@ object TrendsCalculator {
         enaoLookup: (List<String>) -> EnaoCoord? = { null },
     ): TrendsReport {
         if (rows.isEmpty()) {
-            return TrendsReport(0, 0.0, 0, 0, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null)
+            return TrendsReport(0, 0.0, 0, 0, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null)
         }
 
         val total = rows.size
@@ -64,6 +65,7 @@ object TrendsCalculator {
         val pillarCounts = mutableMapOf<String, Int>()
         val themeCounts = mutableMapOf<String, Int>()
         val genreCounts = mutableMapOf<String, Int>()
+        val styleCounts = mutableMapOf<String, Int>()
         val hourCounts = IntArray(24)
         var sumEnaoX = 0.0
         var sumEnaoY = 0.0
@@ -120,9 +122,12 @@ object TrendsCalculator {
             }
             themeCounts[theme] = (themeCounts[theme] ?: 0) + 1
 
-            for (g in combinedTags.take(3)) {
-                val cap = g.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
-                genreCounts[cap] = (genreCounts[cap] ?: 0) + 1
+            val (broadGenres, specificStyles) = TagEnrichmentEngine.splitGenresAndStyles(combinedTags)
+            for (g in broadGenres.take(3)) {
+                genreCounts[g] = (genreCounts[g] ?: 0) + 1
+            }
+            for (st in specificStyles.take(4)) {
+                styleCounts[st] = (styleCounts[st] ?: 0) + 1
             }
 
             cal.timeInMillis = r.listenedAt * 1000L
@@ -155,9 +160,10 @@ object TrendsCalculator {
             totalHours = totalMs / 3_600_000.0,
             uniqueArtists = artistCounts.size,
             uniqueTracks = trackCounts.size,
-            pillars = toShares(pillarCounts, 8),
+            pillars = toShares(pillarCounts, 10),
             themes = toShares(themeCounts, 6),
             genres = toShares(genreCounts, 10),
+            styles = toShares(styleCounts, 12),
             players = playersList,
             topArtists = topArtists,
             topTracks = topTracks,

@@ -171,13 +171,13 @@
 
                             <ImageView
                                 android:id="@+id/iv_music_badge"
-                                android:layout_width="36dp"
-                                android:layout_height="36dp"
+                                android:layout_width="54dp"
+                                android:layout_height="54dp"
                                 android:layout_marginEnd="12dp"
                                 android:background="@drawable/bg_status_pill"
                                 android:backgroundTint="@color/app_accent_container"
                                 android:importantForAccessibility="no"
-                                android:padding="8dp"
+                                android:scaleType="centerInside"
                                 android:src="@drawable/ic_music_note"
                                 app:tint="@color/app_on_accent_container" />
 
@@ -1218,6 +1218,27 @@
                             android:text="@string/main_listening_list" />
 
                         <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_disc_history"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/disc_chip_today_history" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_disc_artists"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/disc_chip_artists" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_disc_albums"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/disc_chip_albums" />
+
+                        <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_deepcuts"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
@@ -1229,7 +1250,7 @@
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/main_something_different" />
+                            android:text="@string/disc_chip_styles_eras" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_lateral"
@@ -1244,13 +1265,6 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_because_you_listen" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chip_disc_radio"
-                            style="@style/Widget.Material3.Chip.Filter"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/main_weekly_picks" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_cf"

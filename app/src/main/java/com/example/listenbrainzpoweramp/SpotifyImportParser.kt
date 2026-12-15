@@ -16,6 +16,7 @@ data class SpotifyImportStats(
     val parsedRows: Int,
     val insertedRows: Int,
     val skippedShortOrPodcast: Int,
+    val followedArtistsSeeded: Int = 0,
 )
 
 object SpotifyImportParser {
@@ -40,6 +41,7 @@ object SpotifyImportParser {
         var parsedTotal = 0
         var insertedTotal = 0
         var skippedTotal = 0
+        var followedTotal = 0
 
         context.contentResolver.openInputStream(uri)?.use { raw ->
             if (isZip) {
@@ -47,17 +49,27 @@ object SpotifyImportParser {
                     var entry = zis.nextEntry
                     while (entry != null) {
                         val ename = entry.name.lowercase(Locale.US)
-                        if (!entry.isDirectory && ename.endsWith(".json") &&
-                            (ename.contains("streaming_history_audio") ||
-                                ename.contains("endsong") ||
-                                ename.contains("streaminghistory_music"))
-                        ) {
-                            filesScanned += 1
-                            onProgress("Reading ${entry.name.substringAfterLast('/')}...")
-                            val (p, ins, skip) = parseJsonStream(zis, db)
-                            parsedTotal += p
-                            insertedTotal += ins
-                            skippedTotal += skip
+                        if (!entry.isDirectory && ename.endsWith(".json")) {
+                            when {
+                                ename.contains("streaming_history_audio") ||
+                                    ename.contains("endsong") ||
+                                    ename.contains("streaminghistory_music") -> {
+                                    filesScanned += 1
+                                    onProgress("Reading ${entry.name.substringAfterLast('/')}...")
+                                    val (p, ins, skip) = parseJsonStream(zis, db)
+                                    parsedTotal += p
+                                    insertedTotal += ins
+                                    skippedTotal += skip
+                                }
+                                ename.contains("follow") || ename.contains("yourlibrary") -> {
+                                    filesScanned += 1
+                                    onProgress("Seeding followed artists from ${entry.name.substringAfterLast('/')}...")
+                                    val rawBytes = zis.readBytes()
+                                    followedTotal += CatalogSeedRepository.importSpotifyFollowStream(
+                                        rawBytes.inputStream(), db
+                                    )
+                                }
+                            }
                         }
                         zis.closeEntry()
                         entry = zis.nextEntry
@@ -65,15 +77,22 @@ object SpotifyImportParser {
                 }
             } else {
                 filesScanned = 1
-                onProgress("Reading JSON history...")
-                val (p, ins, skip) = parseJsonStream(raw.buffered(), db)
-                parsedTotal += p
-                insertedTotal += ins
-                skippedTotal += skip
+                val rawBytes = raw.readBytes()
+                val textHead = rawBytes.decodeToString(0, minOf(rawBytes.size, 256), false).trimStart()
+                if (name.contains("follow") || name.contains("library") || textHead.startsWith("{")) {
+                    onProgress("Seeding followed Spotify artists...")
+                    followedTotal = CatalogSeedRepository.importSpotifyFollowStream(rawBytes.inputStream(), db)
+                } else {
+                    onProgress("Reading JSON history...")
+                    val (p, ins, skip) = parseJsonStream(rawBytes.inputStream(), db)
+                    parsedTotal += p
+                    insertedTotal += ins
+                    skippedTotal += skip
+                }
             }
         }
 
-        return SpotifyImportStats(filesScanned, parsedTotal, insertedTotal, skippedTotal)
+        return SpotifyImportStats(filesScanned, parsedTotal, insertedTotal, skippedTotal, followedTotal)
     }
 
     /**

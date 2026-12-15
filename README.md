@@ -15,9 +15,9 @@ Nothing showing up? Check notification access, battery optimisation, and that th
 
 ## Glossary
 - **Now**: what is playing and your latest plays.
-- **Trends**: your top artists, genres and listening hours.
-- **Discover**: music you have not played yet. *Pathbreaking* = a big step away from your usual taste. *Builds On* = close to what you already like. *Crate Dig* = rare finds. *Weekly Gems* = ListenBrainz picks.
-- **Listening List**: songs you saved to play later. They clear themselves once you play them.
+- **Trends**: your listening clock, **Standard Genres**, distinct **Specific Styles**, playback apps, top artists, and top tracks.
+- **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists*, *Albums Worth Hearing*, *Because You Listen*, *New Releases*, *Styles & Eras*, *Listeners Like You*, and *Deep Cuts*).
+- **Listening List**: tracks and albums you saved to play later, pinned right at the top of Discover.
 
 ## Which players should I switch on?
 | Player | Default | Notes |
@@ -39,9 +39,9 @@ Spotify history: request your "Extended streaming history" from Spotify privacy 
   - **Apple Music** (`com.apple.android.music`, default OFF) — MediaSession scrobbling + Play Activity CSV/ZIP import.
 - **Dual Scrobble Destinations + Discogs:** Send plays to **ListenBrainz** and **Last.fm** (tokens/keys stored via Android Keystore AES-256-GCM) with retry queues, plus optional **Discogs** token cross-referencing for styles, landmark albums, and liner notes.
 - **Auto-Sleep / Auto-Wake:** Shuts down the foreground service 15 seconds after enabled players pause/stop, and wakes automatically on playback without letting stale sticky broadcasts re-scrobble.
-- **Now & Exhaustive History (`Now` tab -> `View all`):** Real-time live track status, Today's Session counter & active destinations, recent plays, plus full-screen keyset-paged History across all logged scrobbles with a persistent right scrollbar, `MMM yyyy` date scrubber, search, and source filters.
-- **Trends Tab (Zero-Lag On-Device SQLite):** Syncs ListenBrainz, Last.fm, Spotify ZIP/JSON, and Apple Music CSV/ZIP into local SQLite for **7D / 30D / 1Y / All-Time** breakdowns, **24h Listening Clock**, **Taste Evolution (7d vs 30d)**, distinct **Jazz / Soul / Blues** genre groups, playback-app **Players** attribution, and subgenre exploration.
-- **Discover Tab:** Surfaces **Deep Cuts** (1-3 play archive + classic labels), **Something Different**, **New Releases**, **Because You Listen**, **Weekly Picks**, and **Listeners Like You**, with a single `Refresh` action scoped cleanly to the selected mode.
+- **Now & Exhaustive History (`Now` tab -> `View all`):** Live Now Playing album art, Today's Session counter & active destinations, recent plays with cover thumbnails, plus paged History across all logged scrobbles with album art, a persistent right scrollbar, `MMM yyyy` date scrubber, search, and source filters.
+- **Trends Tab (Zero-Lag On-Device SQLite):** Syncs ListenBrainz, Last.fm, Spotify ZIP/JSON (including `Follow.json`), and Apple Music CSV/ZIP into local SQLite for **7D / 30D / 1Y / All-Time** breakdowns, **24h Listening Clock**, **Taste Evolution (7d vs 30d)**, strictly separated **Standard Genres** and **Specific Styles**, playback-app **Players** attribution, and subgenre exploration.
+- **Discover Tab (Record-Store Carousels):** Horizontal sleeve/portrait carousels across **Today in Music History**, **Recommended Artists** (Deezer + MusicBrainz sidemen + textured story), **Albums Worth Hearing** (excluding already-owned Drive/local LPs), **Because You Listen**, **New Releases**, **Styles, Bridges & Eras**, **Listeners Like You**, and **Deep Cuts**, with a tap-to-open Liner Note Sheet.
 - **Singular Settings Screen (Top-Right Gear):** Holds all accounts, player switches, appearance & accent colors, default music app, History & Imports, permissions, How to Use, Playback & Sync Activity, and Advanced Track Filters.
 
 ---

@@ -154,4 +154,89 @@ class TrendsAndImportTest {
         assertEquals("Blue in Green", ok.rows.first().title)
         assertEquals(1735700000L, ok.rows.first().listenedAt)
     }
+
+    @Test
+    fun splitGenresAndStylesNeverMixesBroadGenresWithSubStyles() {
+        val (genres, styles) = TagEnrichmentEngine.splitGenresAndStyles(
+            listOf("Jazz", "Modal Jazz", "Post-Bop", "Progressive Rock", "Rock", "vinyl", "1970s")
+        )
+        assertEquals(listOf("Jazz", "Rock"), genres)
+        assertEquals(listOf("Modal Jazz", "Post-Bop", "Progressive Rock"), styles)
+        assertTrue(genres.none { it in styles })
+    }
+
+    @Test
+    fun seedParsersExtractDriveCatalogAndSpotifyFollowedArtists() {
+        val driveEntries = CatalogSeedRepository.parseKemosabeDriveSeedJson(
+            """{"pillars":{"Progressive Rock":{"Pink Floyd":["1973 - The Dark Side of the Moon"]},"Soul":{"Bill Withers":["1971 - Just As I Am"]}}}""",
+            1735700000L,
+        )
+        assertEquals(2, driveEntries.size)
+        val pf = driveEntries.first { it.displayArtist == "Pink Floyd" }
+        assertEquals(listOf("Rock"), pf.genres)
+        assertEquals(listOf("Progressive Rock"), pf.styles)
+        assertEquals("DRIVE", pf.sourceMask)
+
+        val spotifyFollow = CatalogSeedRepository.parseSpotifyFollowOrLibraryJson(
+            """{"following":["Bill Evans","Pharoah Sanders"],"artists":["Shirley Brown"]}""",
+            1735700000L,
+        )
+        assertEquals(3, spotifyFollow.size)
+        assertTrue(spotifyFollow.all { it.sourceMask == "SPOTIFY" })
+    }
+
+    @Test
+    fun zeroKeyParsersExtractArtworkRelatedArtistsCollaboratorsRecentReleasesAndHistory() {
+        val dzPic = ArtworkRepository.parseDeezerArtistPicJson(
+            """{"data":[{"id":2060,"name":"Bill Evans","picture_medium":"https:\/\/cdn.example\/evans.jpg"}]}""",
+            "Bill Evans",
+        )
+        assertEquals("https://cdn.example/evans.jpg", dzPic?.imageUrl)
+
+        val itunesArt = ArtworkRepository.parseItunesAlbumJson(
+            """{"results":[{"artistName":"Bill Evans","collectionName":"You Must Believe in Spring","releaseDate":"1981-01-01T08:00:00Z","primaryGenreName":"Jazz","artworkUrl100":"https://img.example/100x100bb.jpg"}]}""",
+            "Bill Evans",
+            "You Must Believe in Spring",
+        )
+        assertEquals("https://img.example/300x300bb.jpg", itunesArt?.imageUrl)
+        assertEquals(1981, itunesArt?.year)
+
+        val rel = DiscoveryEngine.parseDeezerRelatedJson(
+            """{"data":[{"name":"Chet Baker","picture_medium":"https:\/\/cdn\/baker.jpg"}]}""",
+            "Bill Evans",
+        )
+        assertEquals(1, rel.size)
+        assertEquals("artist", rel.first().entityType)
+
+        val mbRels = DiscoveryEngine.parseMusicBrainzArtistRelsJson(
+            """{"relations":[{"type":"member of band","artist":{"name":"Scott LaFaro"}}]}""",
+            "Bill Evans",
+        )
+        assertEquals("Scott LaFaro", mbRels.first().artist)
+
+        val fresh = DiscoveryEngine.parseItunesRecentAlbumsJson(
+            """{"results":[{"artistName":"Aaron Frazer","collectionName":"Into The Blue","releaseDate":"2024-06-28T07:00:00Z","primaryGenreName":"Soul","artworkUrl100":"https://img/100x100bb.jpg"}]}""",
+            "Aaron Frazer",
+            minYear = 2024,
+        )
+        assertEquals("Into The Blue", fresh.first().album)
+        assertEquals("2024", fresh.first().year)
+
+        val wiki = DiscoveryEngine.filterWikipediaOnThisDayMusicJson(
+            """{
+              "births":[
+                {"year":1929,"text":"Bill Evans, American jazz pianist","pages":[{"normalizedtitle":"Bill Evans","description":"American jazz pianist","thumbnail":{"source":"https://wiki/evans.jpg"}}]},
+                {"year":1837,"text":"Chicago becomes an incorporated city in Illinois","pages":[{"normalizedtitle":"Chicago","description":"city in Illinois"}]},
+                {"year":1970,"text":"Random Politician, Member of Parliament","pages":[{"normalizedtitle":"Random Politician","description":"politician"}]}
+              ]
+            }""",
+            mmDd = "08-16",
+            artistNamesLower = setOf("bill evans", "chicago", "america"),
+            genreHintsLower = setOf("jazz"),
+            nowSec = 1735700000L,
+        )
+        assertEquals(1, wiki.size)
+        assertEquals("Bill Evans", wiki.first().artist)
+        assertEquals("https://wiki/evans.jpg", wiki.first().imageUrl)
+    }
 }

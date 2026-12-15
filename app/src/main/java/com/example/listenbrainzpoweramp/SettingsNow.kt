@@ -110,6 +110,18 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
         }
         tvPlaybackSource.text = "$sourceName • $stateWord"
         tvNowPlaying.text = parsedTrack.second
+        val parts = parsedTrack.second.split(" - ", limit = 2)
+        val liveArtist = parts.getOrNull(0)?.trim().orEmpty()
+        val liveTitle = parts.getOrNull(1)?.trim().orEmpty()
+        ArtworkRepository.get(this).bindArtwork(
+            imageView = ivMusicBadge,
+            scope = lifecycleScope,
+            entityType = "album",
+            artist = liveArtist,
+            albumOrTitle = s.currentAlbum.ifBlank { liveTitle },
+            discogsToken = SecurePrefs.getSecret(this, "discogs_token"),
+            cornerRadiusDp = 10,
+        )
         val metaFriendly = simplifyMetadataSummary(s.currentMbidSummary, sourceName)
         if (metaFriendly.isNotBlank()) {
             tvNowPlayingSub.text = metaFriendly
@@ -126,6 +138,10 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
             "Tap Connect below to paste your ListenBrainz User Token."
         }
         tvNowPlayingSub.visibility = View.VISIBLE
+        ivMusicBadge.tag = null
+        ivMusicBadge.setImageResource(R.drawable.ic_music_note)
+        ivMusicBadge.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        ivMusicBadge.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.app_on_accent_container))
     }
 
     val persistedLast = prefs.getString("last_scrobble_summary", "").orEmpty().trim()
@@ -344,6 +360,21 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
         isFocusable = true
         setOnClickListener { launchTrackWithPreference(r.artist, r.title, r.album, r.spotifyUri) }
     }
+    val art = ImageView(this).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) }
+        setBackgroundColor(getColor(R.color.app_card_alt))
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setImageResource(R.drawable.ic_music_note)
+    }
+    ArtworkRepository.get(this).bindArtwork(
+        imageView = art,
+        scope = lifecycleScope,
+        entityType = "album",
+        artist = r.artist,
+        albumOrTitle = r.album.ifBlank { r.title },
+        discogsToken = SecurePrefs.getSecret(this, "discogs_token"),
+        cornerRadiusDp = 8,
+    )
     val badgeColor = when {
         r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
         r.source.contains("Poweramp", true) -> 0xFFF0834B.toInt()
@@ -352,7 +383,7 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
         else -> currentAccentColor()
     }
     val dot = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) }
+        layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
         background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
             setColor(badgeColor)
@@ -365,14 +396,14 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
     col.addView(TextView(this).apply {
         text = r.title
         setTextColor(getColor(R.color.app_text_primary))
-        textSize = 13f
+        textSize = 14f
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     })
     col.addView(TextView(this).apply {
         text = "${r.artist} • ${r.source.ifBlank { "ListenBrainz" }}"
         setTextColor(getColor(R.color.app_text_secondary))
-        textSize = 11f
+        textSize = 12f
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     })
@@ -389,6 +420,7 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
         textSize = 11f
         setPadding(dp(8), 0, 0, 0)
     }
+    row.addView(art)
     row.addView(dot)
     row.addView(col)
     row.addView(timeTv)

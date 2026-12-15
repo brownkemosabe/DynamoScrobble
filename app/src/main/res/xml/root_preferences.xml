@@ -102,8 +102,8 @@
 
         <Preference
             app:key="import_spotify_zip"
-            app:title="Import Spotify history"
-            app:summary="Load your Spotify export (ZIP or JSON) into Trends &amp; Discover" />
+            app:title="Import Spotify history &amp; followed artists"
+            app:summary="Load Spotify export ZIP, StreamingHistory JSON, Follow.json, or YourLibrary.json" />
 
         <Preference
             app:key="import_apple_zip"

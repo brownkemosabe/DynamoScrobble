@@ -80,25 +80,27 @@ internal fun SettingsActivity.renderTrends() {
             trendsClockBars.removeAllViews()
             trendsPillarsContainer.removeAllViews()
             tvTrendsPillars.visibility = View.GONE
-            val exploreThemes = listOf(
+            val exploreGenres = listOf(
                 "Jazz" to "jazz",
                 "Soul" to "soul",
                 "Blues" to "blues",
-                "Rock & Alt" to "rock",
+                "Rock" to "rock",
+                "Folk" to "folk",
+                "Electronic" to "electronic",
             )
             val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt())
-            exploreThemes.forEachIndexed { idx, (label, tag) ->
+            exploreGenres.forEachIndexed { idx, (label, tag) ->
                 trendsPillarsContainer.addView(buildProportionRow(label, 25, 0, mixPalette[idx % mixPalette.size], showPercent = false) {
                     exploreTagInDiscover(tag, label)
                 })
             }
             trendsGenresChips.removeAllViews()
-            listOf("jazz", "rock", "electronic", "ambient", "folk", "hip-hop", "classical", "blues").forEach { g ->
+            listOf("modal jazz", "post-bop", "progressive rock", "post-rock", "neo-soul", "delta blues", "ambient", "hindustani").forEach { st ->
                 val chip = com.google.android.material.chip.Chip(this@renderTrends).apply {
-                    text = g.replaceFirstChar { it.titlecase(Locale.US) }
+                    text = st.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.titlecase(Locale.US) } }
                     isCheckable = false
                     textSize = 12f
-                    setOnClickListener { exploreTagInDiscover(g, g) }
+                    setOnClickListener { exploreTagInDiscover(st, st) }
                 }
                 trendsGenresChips.addView(chip)
             }
@@ -138,39 +140,31 @@ internal fun SettingsActivity.renderTrends() {
             trendsClockBars.addView(bar)
         }
 
-        // 2. Your Music Mix (Pillars & Moods with colored proportion bars)
+        // 2. Standard Genres (canonical broad genres only, never blended with specific styles)
         trendsPillarsContainer.removeAllViews()
         tvTrendsPillars.visibility = View.GONE
         val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt(), 0xFFF2C94C.toInt())
-        // Only real genre groups (the user's pillars). Mood labels and Every Noise cluster names are not shown.
         val genreGroups = db.getUserPillars().map { it.name }.toSet()
-        val mixItems = report.pillars.filter { it.name in genreGroups }.take(8)
+        val mixItems = (report.pillars.filter { it.name in genreGroups }.takeIf { it.isNotEmpty() } ?: report.genres).take(8)
         mixItems.forEachIndexed { idx, item ->
             trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size]) {
-                val tag = when (item.name) {
-                    "Rock & Alt" -> "rock"
-                    "Acoustic & Singer-Songwriter" -> "folk"
-                    "Electronic & Ambient" -> "electronic"
-                    "Jazz" -> "jazz"
-                    "Soul" -> "soul"
-                    "Blues" -> "blues"
-                    "Indian & World" -> "world"
-                    "Pop & Hip-Hop" -> "pop"
-                    else -> item.name
-                }
+                val tag = item.name.lowercase(Locale.US)
                 exploreTagInDiscover(tag, item.name)
             })
         }
 
-        // 3. Top Genres Chip Cloud (tapping opens Subgenre Lineage Deep-Dive!)
+        // 3. Specific Styles Chip Cloud (strictly subgenres/styles, separate from broad Standard Genres)
         trendsGenresChips.removeAllViews()
-        report.genres.take(8).forEach { g ->
+        val styleChips = report.styles.ifEmpty {
+            report.genres.filter { it.name !in genreGroups }
+        }
+        styleChips.take(10).forEach { st ->
             val chip = com.google.android.material.chip.Chip(this@renderTrends).apply {
-                text = "${g.name} (${g.count})"
+                text = "${st.name} (${st.count})"
                 isCheckable = false
                 textSize = 12f
                 setOnClickListener {
-                    showSubgenreDeepDiveSheet(g.name)
+                    showSubgenreDeepDiveSheet(st.name)
                 }
             }
             trendsGenresChips.addView(chip)
@@ -472,7 +466,11 @@ internal fun SettingsActivity.runSpotifyImport(uri: Uri) {
             res
         }
         if (isFinishing || isDestroyed) return@launch
-        val summary = "Spotify: +${stats.insertedRows} added (${stats.parsedRows} plays, ${stats.skippedShortOrPodcast} skipped)"
+        val summary = if (stats.followedArtistsSeeded > 0) {
+            "Spotify: +${stats.insertedRows} plays • +${stats.followedArtistsSeeded} followed artists"
+        } else {
+            "Spotify: +${stats.insertedRows} added (${stats.parsedRows} plays, ${stats.skippedShortOrPodcast} skipped)"
+        }
         PreferenceManager.getDefaultSharedPreferences(this@runSpotifyImport)
             .edit().putString("last_spotify_import_summary", summary).apply()
         tvTrendsSyncStatus.text = summary

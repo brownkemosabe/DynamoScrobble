@@ -66,6 +66,31 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         setPadding(dp(20), dp(18), dp(20), dp(22))
         setBackgroundColor(getColor(R.color.app_card))
     }
+    val topRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(10))
+    }
+    val artView = ImageView(this).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(84), dp(84)).apply { marginEnd = dp(14) }
+        setBackgroundColor(getColor(R.color.app_card_alt))
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setImageResource(R.drawable.ic_music_note)
+    }
+    ArtworkRepository.get(this).bindArtwork(
+        imageView = artView,
+        scope = lifecycleScope,
+        entityType = if (pick.entityType == "artist") "artist" else "album",
+        artist = pick.artist,
+        albumOrTitle = pick.album.ifBlank { pick.title },
+        directUrl = pick.imageUrl,
+        discogsToken = dgToken,
+        cornerRadiusDp = if (pick.entityType == "artist") 16 else 10,
+    )
+    val headCol = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
     val titleTv = TextView(this).apply {
         text = pick.title
         setTextColor(getColor(R.color.app_text_primary))
@@ -73,15 +98,37 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     }
     val artistTv = TextView(this).apply {
-        text = pick.artist + if (pick.album.isNotBlank() && !pick.album.equals(pick.title, true)) " • ${pick.album}" else ""
+        text = buildString {
+            append(pick.artist)
+            if (pick.album.isNotBlank() && !pick.album.equals(pick.title, true)) append(" • ${pick.album}")
+            if (pick.year.isNotBlank()) append(" (${pick.year})")
+        }
         setTextColor(getColor(R.color.app_accent))
         textSize = 13f
-        setPadding(0, dp(2), 0, dp(8))
+        setPadding(0, dp(2), 0, 0)
     }
+    val formatTv = TextView(this).apply {
+        val parts = listOfNotNull(
+            pick.genres.takeIf { it.isNotEmpty() }?.let { "Genres: ${it.joinToString(", ")}" },
+            pick.styles.takeIf { it.isNotEmpty() }?.let { "Styles: ${it.joinToString(", ")}" },
+            pick.formatInfo.takeIf { it.isNotBlank() },
+        )
+        text = parts.joinToString(" • ")
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 12f
+        setPadding(0, dp(4), 0, 0)
+        visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
+    }
+    headCol.addView(titleTv)
+    headCol.addView(artistTv)
+    headCol.addView(formatTv)
+    topRow.addView(artView)
+    topRow.addView(headCol)
+
     val reasonTv = TextView(this).apply {
-        text = getString(R.string.ui_why_this_pick, pick.reason)
+        text = pick.editorialDetail.ifBlank { getString(R.string.ui_why_this_pick, pick.reason) }
         setTextColor(getColor(R.color.app_text_primary))
-        textSize = 13f
+        textSize = 14f
         setPadding(0, 0, 0, dp(10))
     }
     val bioTv = TextView(this).apply {
@@ -153,19 +200,37 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     }
     val moreBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
         text = getString(R.string.ui_dive_deeper_on, pick.artist)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            bottomMargin = dp(6)
+        }
         setOnClickListener {
             dialog.dismiss()
             diveDeeperOnArtist(pick.artist)
         }
     }
-    root.addView(titleTv)
-    root.addView(artistTv)
+    val dismissBtn = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        text = "Hide this pick"
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+        setOnClickListener {
+            val key = TrackNormalizer.buildKey(pick.artist, pick.title)
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { db.dismissPick(key) }
+                cachedDiscoveryPicks = cachedDiscoveryPicks.filterNot {
+                    TrackNormalizer.buildKey(it.artist, it.title) == key
+                }
+                saveDiscoverPicks(cachedDiscoveryPicks)
+                dialog.dismiss()
+                renderDiscoverCards()
+            }
+        }
+    }
+    root.addView(topRow)
     root.addView(reasonTv)
     root.addView(bioTv)
     root.addView(playBtn)
     root.addView(listBtn)
     root.addView(moreBtn)
+    root.addView(dismissBtn)
     dialog.setContentView(root)
     dialog.show()
 }
@@ -305,6 +370,9 @@ internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>) {
             org.json.JSONObject()
                 .put("a", it.artist).put("t", it.title).put("al", it.album).put("l", it.lane)
                 .put("r", it.reason).put("m", it.recordingMbid).put("s", it.spotifyUri)
+                .put("et", it.entityType).put("img", it.imageUrl).put("yr", it.year)
+                .put("gs", org.json.JSONArray(it.genres)).put("ss", org.json.JSONArray(it.styles))
+                .put("fmt", it.formatInfo).put("ed", it.editorialDetail)
         )
     }
     PreferenceManager.getDefaultSharedPreferences(this).edit()
@@ -320,10 +388,17 @@ internal fun SettingsActivity.loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>
         val arr = org.json.JSONArray(raw)
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            fun readStrArr(key: String): List<String> {
+                val ja = o.optJSONArray(key) ?: return emptyList()
+                return (0 until ja.length()).mapNotNull { idx -> ja.optString(idx).takeIf { it.isNotBlank() } }
+            }
             DiscoveryPick(
                 artist = o.optString("a"), title = o.optString("t"), album = o.optString("al"),
                 lane = o.optString("l"), reason = o.optString("r"),
                 recordingMbid = o.optString("m"), spotifyUri = o.optString("s"),
+                entityType = o.optString("et", "track"), imageUrl = o.optString("img"),
+                year = o.optString("yr"), genres = readStrArr("gs"), styles = readStrArr("ss"),
+                formatInfo = o.optString("fmt"), editorialDetail = o.optString("ed"),
             ).takeIf { it.artist.isNotBlank() && it.title.isNotBlank() }
         }
     }.getOrDefault(emptyList())
@@ -385,9 +460,23 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
 internal fun SettingsActivity.renderDiscoverCards() {
     renderDiscoverJob?.cancel()
     renderDiscoverJob = lifecycleScope.launch {
-        val savedList = withContext(Dispatchers.IO) { db.getListeningList() }
+        val (savedList, seedSummary) = withContext(Dispatchers.IO) {
+            val saved = db.getListeningList()
+            val seeds = db.getAllSeedArtists()
+            val driveCnt = seeds.count { "DRIVE" in it.sourceMask }
+            val localCnt = seeds.count { "LOCAL" in it.sourceMask }
+            val spCnt = seeds.count { "SPOTIFY" in it.sourceMask }
+            val txt = buildString {
+                append("Taste seeds: $driveCnt Drive artists")
+                if (localCnt > 0) append(" • $localCnt local folder")
+                if (spCnt > 0) append(" • $spCnt Spotify followed")
+            }
+            saved to txt
+        }
         if (isFinishing || isDestroyed) return@launch
         val savedByKey = savedList.associateBy { TrackNormalizer.buildKey(it.artist, it.title) }
+        val dgToken = SecurePrefs.getSecret(this@renderDiscoverCards, "discogs_token")
+        val artRepo = ArtworkRepository.get(this@renderDiscoverCards)
         tvDiscoverStatus.text = getString(R.string.ui_picks_saved, cachedDiscoveryPicks.size, savedList.size)
         discoverCardsContainer.removeAllViews()
 
@@ -402,6 +491,15 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 card.findViewById<TextView>(R.id.tv_pick_reason).text = item.sourceHint.ifBlank { getString(R.string.ui_saved) }
                 card.findViewById<TextView>(R.id.tv_pick_title).text = item.title
                 card.findViewById<TextView>(R.id.tv_pick_artist).text = item.artist
+                artRepo.bindArtwork(
+                    imageView = card.findViewById(R.id.iv_pick_art),
+                    scope = lifecycleScope,
+                    entityType = "album",
+                    artist = item.artist,
+                    albumOrTitle = item.album.ifBlank { item.title },
+                    discogsToken = dgToken,
+                    cornerRadiusDp = 10,
+                )
                 card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
                     launchTrackWithPreference(item.artist, item.title, item.album, item.spotifyUri)
                 }
@@ -419,14 +517,111 @@ internal fun SettingsActivity.renderDiscoverCards() {
             return@launch
         }
 
-        val filtered = if (selectedDiscoverFilter == "All") {
-            // Mix the categories so the first screen shows variety, not 8 picks from one lane.
-            val groups = cachedDiscoveryPicks.groupBy { it.lane }.values.map { it.toMutableList() }
-            val mixed = ArrayList<DiscoveryPick>(cachedDiscoveryPicks.size)
-            while (groups.any { it.isNotEmpty() }) {
-                for (g in groups) if (g.isNotEmpty()) mixed.add(g.removeAt(0))
+        // Record-Store Carousel Mode on "All": organized horizontally like Discogs crates
+        if (selectedDiscoverFilter == "All") {
+            if (cachedDiscoveryPicks.isEmpty() && savedList.isEmpty()) {
+                addEmptyDiscoverNote(getString(R.string.ui_nothing_here_yet_tap_refresh_o))
+                return@launch
             }
-            mixed
+            val sharedPool = androidx.recyclerview.widget.RecyclerView.RecycledViewPool()
+            val accent = currentAccentColor()
+
+            fun addCarousel(title: String, subtitle: String, items: List<DiscoveryPick>) {
+                if (items.isEmpty()) return
+                val sec = layoutInflater.inflate(R.layout.item_crate_section, discoverCardsContainer, false)
+                sec.findViewById<View>(R.id.view_crate_accent).setBackgroundColor(accent)
+                sec.findViewById<TextView>(R.id.tv_crate_section_title).text = title
+                sec.findViewById<TextView>(R.id.tv_crate_section_sub).text = subtitle
+                sec.findViewById<TextView>(R.id.tv_crate_section_count).text = "${items.size}"
+                val rv = sec.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel)
+                rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(
+                    this@renderDiscoverCards,
+                    androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL,
+                    false,
+                )
+                rv.setRecycledViewPool(sharedPool)
+                rv.adapter = DiscoverCrateAdapter(
+                    items = items,
+                    savedKeys = savedByKey.keys,
+                    artRepo = artRepo,
+                    scope = lifecycleScope,
+                    discogsToken = dgToken,
+                    onTapCard = { showLinerNotesSheet(it) },
+                    onPlay = { launchTrackWithPreference(it.artist, it.title, it.album, it.spotifyUri) },
+                    onToggleSave = { pick, onUpdated ->
+                        val k = TrackNormalizer.buildKey(pick.artist, pick.title)
+                        lifecycleScope.launch {
+                            val (nowSaved, totalSaved) = withContext(Dispatchers.IO) {
+                                val existing = db.getListeningList().firstOrNull {
+                                    TrackNormalizer.buildKey(it.artist, it.title) == k
+                                }
+                                val savedFlag = if (existing != null) {
+                                    db.removeFromListeningList(existing.id)
+                                    false
+                                } else {
+                                    db.addToListeningList(
+                                        artist = pick.artist,
+                                        title = pick.title,
+                                        album = pick.album,
+                                        sourceHint = pick.reason,
+                                        recordingMbid = pick.recordingMbid,
+                                        spotifyUri = pick.spotifyUri,
+                                    )
+                                    db.isInListeningList(pick.artist, pick.title)
+                                }
+                                savedFlag to db.getListeningList().size
+                            }
+                            onUpdated(nowSaved)
+                            tvDiscoverStatus.text = getString(R.string.ui_new_picks_saved, cachedDiscoveryPicks.size, totalSaved)
+                        }
+                    },
+                )
+                discoverCardsContainer.addView(sec)
+            }
+
+            if (savedList.isNotEmpty()) {
+                val savedPicks = savedList.take(10).map { s ->
+                    DiscoveryPick(
+                        artist = s.artist,
+                        title = s.title,
+                        album = s.album,
+                        lane = "Listening List",
+                        reason = s.sourceHint.ifBlank { "Saved to your crate" },
+                        recordingMbid = s.recordingMbid,
+                        spotifyUri = s.spotifyUri,
+                        entityType = "album",
+                    )
+                }
+                addCarousel("Your Listening Crate", "Saved records ready to spin", savedPicks)
+            }
+
+            val byLane = cachedDiscoveryPicks.groupBy { it.lane }
+            addCarousel("Today in Music History", "Milestones & anniversaries matched to your genres & artists", byLane["Today History"].orEmpty())
+            addCarousel("Recommended Artists", "Deezer, studio sidemen & catalog picks with full context", byLane["Recommended Artists"].orEmpty())
+            addCarousel("Albums Worth Hearing", "Essential LPs unowned in your Drive & local shelves", byLane["Albums Worth Hearing"].orEmpty())
+            addCarousel("Because You Listen", "Similar artists & radio seeded from recent plays", byLane["Builds On"].orEmpty())
+            addCarousel("New Releases", "Recent drops from your top, local & followed artists", byLane["Fresh"].orEmpty())
+            addCarousel("Styles, Bridges & Eras", "Every Noise sound bridges & decade crates", byLane["Pathbreaking"].orEmpty())
+            addCarousel(
+                "Listeners Like You",
+                "ListenBrainz community exploration & weekly picks",
+                (byLane["Listeners Like You"].orEmpty() + byLane["Weekly Gems"].orEmpty()),
+            )
+            addCarousel("Deep Cuts", "1-3 play archive artists & heritage imprints", byLane["Deep Cuts"].orEmpty())
+
+            discoverCardsContainer.addView(
+                TextView(this@renderDiscoverCards).apply {
+                    text = seedSummary
+                    setTextColor(getColor(R.color.app_text_secondary))
+                    textSize = 12f
+                    setPadding(dp(4), dp(16), dp(4), dp(8))
+                }
+            )
+            return@launch
+        }
+
+        val filtered = if (selectedDiscoverFilter == "Listeners Like You") {
+            cachedDiscoveryPicks.filter { it.lane == "Listeners Like You" || it.lane == "Weekly Gems" }
         } else {
             cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter }
         }
@@ -440,7 +635,21 @@ internal fun SettingsActivity.renderDiscoverCards() {
             bindLaneBadge(card.findViewById(R.id.tv_pick_lane), pick.lane)
             card.findViewById<TextView>(R.id.tv_pick_reason).text = pick.reason
             card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
-            card.findViewById<TextView>(R.id.tv_pick_artist).text = pick.artist
+            card.findViewById<TextView>(R.id.tv_pick_artist).text = buildString {
+                append(pick.artist)
+                if (pick.year.isNotBlank()) append(" • ${pick.year}")
+                if (pick.styles.isNotEmpty()) append(" • ${pick.styles.take(2).joinToString(", ")}")
+            }
+            artRepo.bindArtwork(
+                imageView = card.findViewById(R.id.iv_pick_art),
+                scope = lifecycleScope,
+                entityType = if (pick.entityType == "artist") "artist" else "album",
+                artist = pick.artist,
+                albumOrTitle = pick.album.ifBlank { pick.title },
+                directUrl = pick.imageUrl,
+                discogsToken = dgToken,
+                cornerRadiusDp = if (pick.entityType == "artist") 16 else 10,
+            )
             card.setOnClickListener { showLinerNotesSheet(pick) }
 
             card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
@@ -450,8 +659,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
 
             val key = TrackNormalizer.buildKey(pick.artist, pick.title)
             val btnList = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
-            var isSaved = key in savedByKey
-            btnList.text = if (isSaved) getString(R.string.ui_saved_2) else getString(R.string.ui_save)
+            btnList.text = if (key in savedByKey) getString(R.string.ui_saved_2) else getString(R.string.ui_save)
             btnList.setOnClickListener {
                 lifecycleScope.launch {
                     val (nowSaved, totalSaved) = withContext(Dispatchers.IO) {
@@ -474,7 +682,6 @@ internal fun SettingsActivity.renderDiscoverCards() {
                         }
                         savedFlag to db.getListeningList().size
                     }
-                    isSaved = nowSaved
                     DynamoQaGate.verifyButtonAction(
                         if (nowSaved) "Save to Listening List" else "Remove from Listening List",
                         true,
@@ -494,10 +701,86 @@ internal fun SettingsActivity.renderDiscoverCards() {
     }
 }
 
+private class DiscoverCrateAdapter(
+    private val items: List<DiscoveryPick>,
+    savedKeys: Set<String>,
+    private val artRepo: ArtworkRepository,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val discogsToken: String,
+    private val onTapCard: (DiscoveryPick) -> Unit,
+    private val onPlay: (DiscoveryPick) -> Unit,
+    private val onToggleSave: (DiscoveryPick, (Boolean) -> Unit) -> Unit,
+) : androidx.recyclerview.widget.RecyclerView.Adapter<DiscoverCrateAdapter.VH>() {
+
+    private val localSaved = savedKeys.toMutableSet()
+
+    class VH(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
+        val art: ImageView = view.findViewById(R.id.iv_crate_art)
+        val badge: TextView = view.findViewById(R.id.tv_crate_badge)
+        val title: TextView = view.findViewById(R.id.tv_crate_title)
+        val artist: TextView = view.findViewById(R.id.tv_crate_artist)
+        val meta: TextView = view.findViewById(R.id.tv_crate_meta)
+        val btnPlay: MaterialButton = view.findViewById(R.id.btn_crate_play)
+        val btnSave: MaterialButton = view.findViewById(R.id.btn_crate_save)
+    }
+
+    override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH {
+        val v = android.view.LayoutInflater.from(parent.context).inflate(R.layout.item_crate_card, parent, false)
+        return VH(v)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val pick = items[position]
+        val isArtist = pick.entityType == "artist"
+        artRepo.bindArtwork(
+            imageView = holder.art,
+            scope = scope,
+            entityType = if (isArtist) "artist" else "album",
+            artist = pick.artist,
+            albumOrTitle = pick.album.ifBlank { pick.title },
+            directUrl = pick.imageUrl,
+            discogsToken = discogsToken,
+            cornerRadiusDp = if (isArtist) 16 else 10,
+        )
+        val badgeLabel = when (pick.entityType) {
+            "artist" -> "Artist"
+            "album" -> if (pick.year.isNotBlank()) pick.year else "LP"
+            "history" -> if (pick.year.isNotBlank()) pick.year else "History"
+            else -> "Track"
+        }
+        holder.badge.text = badgeLabel
+        holder.title.text = pick.title
+        holder.artist.text = if (isArtist) (pick.genres.firstOrNull() ?: "Recommended Artist") else pick.artist
+
+        val lines = mutableListOf<String>()
+        val taxLine = (pick.genres.take(1) + pick.styles.take(2)).distinct().joinToString(" • ")
+        if (taxLine.isNotBlank()) lines.add(taxLine)
+        if (pick.formatInfo.isNotBlank()) lines.add(pick.formatInfo)
+        if (lines.isEmpty() || isArtist || pick.entityType == "history") lines.add(pick.reason)
+        holder.meta.text = lines.joinToString("\n")
+
+        val key = TrackNormalizer.buildKey(pick.artist, pick.title)
+        holder.btnSave.text = if (key in localSaved) "Saved" else "Save"
+        holder.itemView.setOnClickListener { onTapCard(pick) }
+        holder.btnPlay.setOnClickListener { onPlay(pick) }
+        holder.btnSave.setOnClickListener {
+            onToggleSave(pick) { nowSaved ->
+                if (nowSaved) localSaved.add(key) else localSaved.remove(key)
+                holder.btnSave.text = if (nowSaved) "Saved" else "Save"
+            }
+        }
+    }
+}
+
 internal fun SettingsActivity.bindLaneBadge(tv: TextView, lane: String) {
     val (label, bgColor) = when (lane) {
+        "Today History" -> "Today in History" to 0xFF3A2D1A.toInt()
+        "Recommended Artists" -> "Recommended Artist" to 0xFF1F2D3D.toInt()
+        "Albums Worth Hearing" -> "Album Pick" to 0xFF2B2740.toInt()
         "Deep Cuts" -> "Deep Cuts" to 0xFF33261E.toInt()
-        "Pathbreaking" -> "Something Different" to 0xFF3E271E.toInt()
+        "Pathbreaking" -> "Styles & Eras" to 0xFF3E271E.toInt()
         "Fresh" -> "New Releases" to 0xFF1E3329.toInt()
         "Builds On" -> "Because You Listen" to 0xFF1F2D3D.toInt()
         "Weekly Gems" -> "Weekly Picks" to 0xFF2E223A.toInt()

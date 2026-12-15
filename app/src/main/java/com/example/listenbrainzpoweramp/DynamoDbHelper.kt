@@ -75,6 +75,42 @@ data class AlbumGoalItem(
     val heardTracks: Int = 0,
 )
 
+data class ArtworkCacheEntry(
+    val cacheKey: String,
+    val entityType: String, // "album" or "artist"
+    val imageUrl: String,
+    val releaseDate: String = "",
+    val year: Int = 0,
+    val genre: String = "",
+    val stylesCsv: String = "",
+    val updatedAt: Long,
+    val status: String, // "OK" or "MISS"
+)
+
+data class SeedArtistEntry(
+    val normArtist: String,
+    val displayArtist: String,
+    val sourceMask: String, // comma-separated: DRIVE,LOCAL,SPOTIFY,HISTORY
+    val genres: List<String> = emptyList(),
+    val styles: List<String> = emptyList(),
+    val ownedAlbums: List<String> = emptyList(),
+    val updatedAt: Long,
+)
+
+data class MusicHistoryEvent(
+    val eventDate: String, // "MM-dd"
+    val cacheKey: String,
+    val title: String,
+    val subtitle: String,
+    val entityType: String, // "album" or "artist" or "event"
+    val artist: String,
+    val album: String = "",
+    val year: Int = 0,
+    val imageUrl: String = "",
+    val sourceLabel: String = "",
+    val updatedAt: Long = 0L,
+)
+
 class DynamoDbHelper private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
 
@@ -171,6 +207,7 @@ class DynamoDbHelper private constructor(context: Context) :
         )
         seedDefaultPillars(db)
         createAlbumGoalsTable(db)
+        createV6Tables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -198,6 +235,20 @@ class DynamoDbHelper private constructor(context: Context) :
             db.execSQL("UPDATE user_pillars SET sort_order = 7, keywords_csv = REPLACE(keywords_csv, ',fusion,', ',indian fusion,') WHERE name = 'Indian & World'")
             db.execSQL("UPDATE user_pillars SET sort_order = 8 WHERE name = 'Pop & Hip-Hop'")
             seedDefaultPillars(db)
+        }
+        if (oldVersion < 6) {
+            val legacyBuckets = arrayOf(
+                "Rock & Alt",
+                "Acoustic & Singer-Songwriter",
+                "Electronic & Ambient",
+                "Indian & World",
+                "Pop & Hip-Hop",
+                "Jazz, Soul & Blues",
+            )
+            val placeholders = legacyBuckets.joinToString(",") { "?" }
+            db.delete("user_pillars", "name IN ($placeholders)", legacyBuckets)
+            seedDefaultPillars(db)
+            createV6Tables(db)
         }
     }
 
@@ -229,16 +280,83 @@ class DynamoDbHelper private constructor(context: Context) :
         )
     }
 
+    private fun createV6Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS artwork_cache (
+                cache_key TEXT PRIMARY KEY,
+                entity_type TEXT NOT NULL,
+                image_url TEXT NOT NULL DEFAULT '',
+                release_date TEXT NOT NULL DEFAULT '',
+                year INTEGER NOT NULL DEFAULT 0,
+                genre TEXT NOT NULL DEFAULT '',
+                styles_csv TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL,
+                status TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_art_updated ON artwork_cache(updated_at)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS seed_artists (
+                norm_artist TEXT PRIMARY KEY,
+                display_artist TEXT NOT NULL,
+                source_mask TEXT NOT NULL DEFAULT '',
+                genres_csv TEXT NOT NULL DEFAULT '',
+                styles_csv TEXT NOT NULL DEFAULT '',
+                owned_albums_json TEXT NOT NULL DEFAULT '[]',
+                updated_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS music_history_events (
+                event_date TEXT NOT NULL,
+                cache_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                subtitle TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL DEFAULT '',
+                year INTEGER NOT NULL DEFAULT 0,
+                image_url TEXT NOT NULL DEFAULT '',
+                source_label TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(event_date, cache_key)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS dismissed_picks (
+                norm_key TEXT PRIMARY KEY,
+                dismissed_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
     private fun seedDefaultPillars(db: SQLiteDatabase) {
+        // Canonical Standard Genres only (never blended umbrellas, and kept strictly separate from Styles).
         val defaults = listOf(
-            Triple("Rock & Alt", "rock,alt,alternative,grunge,post-grunge,punk,metal,indie rock,classic rock,hard rock,progressive", 1),
-            Triple("Acoustic & Singer-Songwriter", "acoustic,folk,singer-songwriter,americana,country,unplugged,indie folk", 2),
-            Triple("Electronic & Ambient", "electronic,ambient,synth,idm,house,techno,downtempo,chillwave,lo-fi,trip-hop,post-rock", 3),
-            Triple("Jazz", "jazz,modal jazz,spiritual jazz,bebop,hard bop,post-bop,cool jazz,jazz fusion,swing,bossa nova", 4),
-            Triple("Soul", "soul,neo-soul,r&b,funk,motown,soul-jazz", 5),
-            Triple("Blues", "blues,electric blues,delta blues,chicago blues,blues rock", 6),
-            Triple("Indian & World", "indian,bollywood,hindustani,carnatic,sufi,ghazal,qawwali,world,indian fusion,classical indian,indie india", 7),
-            Triple("Pop & Hip-Hop", "pop,hip-hop,hip hop,rap,trap,synthpop,dance,rnb", 8),
+            Triple("Rock", "rock,classic rock,hard rock,progressive rock,prog rock,post-rock,krautrock,psychedelic rock,blues rock,garage rock", 1),
+            Triple("Alternative", "alternative,alt rock,alternative rock,indie rock,grunge,post-grunge,shoegaze,britpop,post-punk,indie", 2),
+            Triple("Jazz", "jazz,modal jazz,spiritual jazz,bebop,hard bop,post-bop,cool jazz,jazz fusion,swing,bossa nova,free jazz,nu jazz", 3),
+            Triple("Blues", "blues,electric blues,delta blues,chicago blues,country blues,modern blues", 4),
+            Triple("Soul", "soul,neo-soul,motown,memphis soul,r&b,rnb,soul-jazz,northern soul", 5),
+            Triple("Funk", "funk,p-funk,jazz-funk,afrobeat,boogie,disco", 6),
+            Triple("Folk", "folk,acoustic,singer-songwriter,americana,indie folk,chamber folk", 7),
+            Triple("Electronic", "electronic,idm,house,techno,synth,trip-hop,downtempo,chillwave,electronica,synthpop", 8),
+            Triple("Ambient", "ambient,drone,dark ambient,soundscape,minimalism", 9),
+            Triple("Pop", "pop,indie pop,art pop,dream pop,baroque pop", 10),
+            Triple("Hip-Hop", "hip-hop,hip hop,rap,trap,boom bap,instrumental hip-hop", 11),
+            Triple("Metal", "metal,heavy metal,progressive metal,doom metal,thrash metal", 12),
+            Triple("Classical", "classical,chamber music,orchestral,modern classical,baroque,piano", 13),
+            Triple("Reggae", "reggae,dub,roots reggae,ska,rocksteady", 14),
+            Triple("Indian", "indian,hindustani,carnatic,sufi,ghazal,qawwali,bollywood,indian fusion,indie india,classical indian", 15),
+            Triple("World", "world,latin,afro-cuban,flamenco,celtic,fado,ethio-jazz,bossa", 16),
         )
         for ((name, kw, order) in defaults) {
             val cv = ContentValues().apply {
@@ -246,7 +364,7 @@ class DynamoDbHelper private constructor(context: Context) :
                 put("keywords_csv", kw)
                 put("sort_order", order)
             }
-            db.insertWithOnConflict("user_pillars", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+            db.insertWithOnConflict("user_pillars", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
         }
     }
 
@@ -804,6 +922,210 @@ class DynamoDbHelper private constructor(context: Context) :
         writableDatabase.delete("album_goals", "id = ?", arrayOf(id.toString()))
     }
 
+    // --- Artwork Cache (v6, bounded LRU + negative cache) ---
+    fun getArtworkCache(cacheKey: String): ArtworkCacheEntry? {
+        if (cacheKey.isBlank()) return null
+        readableDatabase.rawQuery(
+            "SELECT cache_key, entity_type, image_url, release_date, year, genre, styles_csv, updated_at, status FROM artwork_cache WHERE cache_key = ? LIMIT 1",
+            arrayOf(cacheKey),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return ArtworkCacheEntry(
+                cacheKey = c.getString(0),
+                entityType = c.getString(1),
+                imageUrl = c.getString(2),
+                releaseDate = c.getString(3),
+                year = c.getInt(4),
+                genre = c.getString(5),
+                stylesCsv = c.getString(6),
+                updatedAt = c.getLong(7),
+                status = c.getString(8),
+            )
+        }
+    }
+
+    fun upsertArtworkCache(entry: ArtworkCacheEntry) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val cv = ContentValues().apply {
+                put("cache_key", entry.cacheKey)
+                put("entity_type", entry.entityType)
+                put("image_url", entry.imageUrl)
+                put("release_date", entry.releaseDate)
+                put("year", entry.year)
+                put("genre", entry.genre)
+                put("styles_csv", entry.stylesCsv)
+                put("updated_at", entry.updatedAt)
+                put("status", entry.status)
+            }
+            db.insertWithOnConflict("artwork_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.execSQL(
+                """
+                DELETE FROM artwork_cache WHERE cache_key IN (
+                    SELECT cache_key FROM artwork_cache ORDER BY updated_at DESC LIMIT -1 OFFSET 2500
+                )
+                """.trimIndent()
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // --- Seed Artists (v6: Drive + Local MediaStore + Spotify Follow) ---
+    fun upsertSeedArtistsBatch(entries: List<SeedArtistEntry>) {
+        if (entries.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val existingByNorm = HashMap<String, SeedArtistEntry>()
+            db.rawQuery(
+                "SELECT norm_artist, display_artist, source_mask, genres_csv, styles_csv, owned_albums_json, updated_at FROM seed_artists",
+                null,
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val norm = c.getString(0)
+                    existingByNorm[norm] = SeedArtistEntry(
+                        normArtist = norm,
+                        displayArtist = c.getString(1),
+                        sourceMask = c.getString(2),
+                        genres = c.getString(3).split(',').map { it.trim() }.filter { it.isNotBlank() },
+                        styles = c.getString(4).split(',').map { it.trim() }.filter { it.isNotBlank() },
+                        ownedAlbums = parseStringArray(c.getString(5)),
+                        updatedAt = c.getLong(6),
+                    )
+                }
+            }
+            for (e in entries) {
+                val prev = existingByNorm[e.normArtist]
+                val mergedSources = ((prev?.sourceMask.orEmpty().split(',') + e.sourceMask.split(','))
+                    .map { it.trim().uppercase(java.util.Locale.US) }
+                    .filter { it.isNotBlank() })
+                    .distinct()
+                    .joinToString(",")
+                val mergedGenres = ((prev?.genres ?: emptyList()) + e.genres).filter { it.isNotBlank() }.distinct()
+                val mergedStyles = ((prev?.styles ?: emptyList()) + e.styles).filter { it.isNotBlank() }.distinct()
+                val mergedAlbums = ((prev?.ownedAlbums ?: emptyList()) + e.ownedAlbums).filter { it.isNotBlank() }.distinct()
+                val cv = ContentValues().apply {
+                    put("norm_artist", e.normArtist)
+                    put("display_artist", e.displayArtist.ifBlank { prev?.displayArtist.orEmpty() })
+                    put("source_mask", mergedSources)
+                    put("genres_csv", mergedGenres.joinToString(","))
+                    put("styles_csv", mergedStyles.joinToString(","))
+                    put("owned_albums_json", JSONArray(mergedAlbums).toString())
+                    put("updated_at", e.updatedAt)
+                }
+                db.insertWithOnConflict("seed_artists", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                existingByNorm[e.normArtist] = e.copy(
+                    sourceMask = mergedSources,
+                    genres = mergedGenres,
+                    styles = mergedStyles,
+                    ownedAlbums = mergedAlbums,
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getAllSeedArtists(): List<SeedArtistEntry> {
+        val out = mutableListOf<SeedArtistEntry>()
+        readableDatabase.rawQuery(
+            "SELECT norm_artist, display_artist, source_mask, genres_csv, styles_csv, owned_albums_json, updated_at FROM seed_artists",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    SeedArtistEntry(
+                        normArtist = c.getString(0),
+                        displayArtist = c.getString(1),
+                        sourceMask = c.getString(2),
+                        genres = c.getString(3).split(',').map { it.trim() }.filter { it.isNotBlank() },
+                        styles = c.getString(4).split(',').map { it.trim() }.filter { it.isNotBlank() },
+                        ownedAlbums = parseStringArray(c.getString(5)),
+                        updatedAt = c.getLong(6),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    // --- Today in Music History Cache (v6) ---
+    fun getMusicHistoryEvents(eventDate: String): List<MusicHistoryEvent> {
+        val out = mutableListOf<MusicHistoryEvent>()
+        readableDatabase.rawQuery(
+            "SELECT event_date, cache_key, title, subtitle, entity_type, artist, album, year, image_url, source_label, updated_at FROM music_history_events WHERE event_date = ?",
+            arrayOf(eventDate),
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    MusicHistoryEvent(
+                        eventDate = c.getString(0),
+                        cacheKey = c.getString(1),
+                        title = c.getString(2),
+                        subtitle = c.getString(3),
+                        entityType = c.getString(4),
+                        artist = c.getString(5),
+                        album = c.getString(6),
+                        year = c.getInt(7),
+                        imageUrl = c.getString(8),
+                        sourceLabel = c.getString(9),
+                        updatedAt = c.getLong(10),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun replaceMusicHistoryEvents(eventDate: String, events: List<MusicHistoryEvent>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("music_history_events", "event_date = ?", arrayOf(eventDate))
+            for (ev in events) {
+                val cv = ContentValues().apply {
+                    put("event_date", eventDate)
+                    put("cache_key", ev.cacheKey)
+                    put("title", ev.title)
+                    put("subtitle", ev.subtitle)
+                    put("entity_type", ev.entityType)
+                    put("artist", ev.artist)
+                    put("album", ev.album)
+                    put("year", ev.year)
+                    put("image_url", ev.imageUrl)
+                    put("source_label", ev.sourceLabel)
+                    put("updated_at", ev.updatedAt)
+                }
+                db.insertWithOnConflict("music_history_events", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // --- Dismissed Picks (v6) ---
+    fun dismissPick(normKey: String) {
+        if (normKey.isBlank()) return
+        val cv = ContentValues().apply {
+            put("norm_key", normKey)
+            put("dismissed_at", System.currentTimeMillis() / 1000L)
+        }
+        writableDatabase.insertWithOnConflict("dismissed_picks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getDismissedPickKeys(): Set<String> {
+        val out = HashSet<String>()
+        readableDatabase.rawQuery("SELECT norm_key FROM dismissed_picks", null).use { c ->
+            while (c.moveToNext()) out.add(c.getString(0))
+        }
+        return out
+    }
+
     private fun parseStringArray(json: String): List<String> = runCatching {
         val arr = JSONArray(json)
         List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
@@ -811,7 +1133,7 @@ class DynamoDbHelper private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "dynamoscrobble.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
 
         @Volatile
         private var instance: DynamoDbHelper? = null

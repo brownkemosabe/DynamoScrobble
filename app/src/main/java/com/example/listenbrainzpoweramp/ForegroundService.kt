@@ -349,6 +349,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         ServiceStatusStore.update {
             it.copy(
                 currentTrackSummary = "[$effectivePlayerName] $artist - $title",
+                currentAlbum = album,
                 currentMbidSummary = tagDesc,
                 playbackState = "$effectivePlayerName PLAYING",
             )
@@ -527,6 +528,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         ServiceStatusStore.update {
             it.copy(
                 currentTrackSummary = if (mergedTitle.isNotBlank()) "[Poweramp] $mergedArtist - $mergedTitle" else "Unknown",
+                currentAlbum = mergedAlbum,
                 currentMbidSummary = mbidSummary,
                 playbackState = "Poweramp ${snap.playbackState.name}",
             )

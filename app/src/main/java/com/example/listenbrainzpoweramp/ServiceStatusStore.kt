@@ -17,6 +17,7 @@ data class AppStatusSnapshot(
     val tokenStatus: String = "Not checked",
     val playbackState: String = "Waiting for Poweramp",
     val currentTrackSummary: String = "None",
+    val currentAlbum: String = "",
     val currentMbidSummary: String = "-",
     val lastScrobbleSummary: String = "None yet",
     val queuedCount: Int = 0,
