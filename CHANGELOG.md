@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.8.4] - 2026-12-15
+### Fixed / Changed
+- **Discover accuracy:** a Discogs style search now keeps only releases focused on that style, so crossover albums (e.g. Graceland as "afrobeat") no longer appear.
+- **History database v3:** unique index on (source, artist, title, time) blocks exact duplicate rows; existing duplicates are removed during upgrade. A newer database no longer crashes an older build.
+- **Touch targets:** every button is at least 48dp.
+- **Smaller app:** release builds shrink code and resources (R8). New `r8check` build type for device-testing the shrinker.
+- **Discover cards:** removed the redundant "Apps" button; Play asks which app when no default is set.
+
 ## [3.8.3] - 2026-12-15
 ### Changed (Trends and Discover)
 - **Discover categories use familiar names:** Something Different, New Releases, Because You Listen, Weekly Picks, Listeners Like You, Deep Cuts. Reasons read as plain sentences ("Because you listen to X", "Played by listeners with a taste like yours").

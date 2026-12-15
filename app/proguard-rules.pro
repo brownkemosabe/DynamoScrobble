@@ -19,3 +19,14 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# Keep readable crash traces.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+# Manifest components are kept automatically; keep the notification listener and receivers explicitly.
+-keep class com.example.listenbrainzpoweramp.PowerampNotificationListener { *; }
+-keep class com.example.listenbrainzpoweramp.ForegroundService { *; }
+-keep class * extends android.content.BroadcastReceiver
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

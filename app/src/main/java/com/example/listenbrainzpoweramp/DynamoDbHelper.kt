@@ -123,6 +123,7 @@ class DynamoDbHelper private constructor(context: Context) :
         )
         db.execSQL("CREATE INDEX idx_hist_time ON scrobble_history(listened_at DESC)")
         db.execSQL("CREATE INDEX idx_hist_norm ON scrobble_history(norm_artist, norm_title, listened_at)")
+        createHistoryUniqueIndex(db)
 
         db.execSQL(
             """
@@ -176,6 +177,27 @@ class DynamoDbHelper private constructor(context: Context) :
         if (oldVersion < 2) {
             createAlbumGoalsTable(db)
         }
+        if (oldVersion < 3) {
+            // Remove exact duplicates (keep the oldest row) so the unique index can be created.
+            db.execSQL(
+                """
+                DELETE FROM scrobble_history WHERE id NOT IN (
+                    SELECT MIN(id) FROM scrobble_history
+                    GROUP BY source, norm_artist, norm_title, listened_at
+                )
+                """.trimIndent()
+            )
+            createHistoryUniqueIndex(db)
+        }
+    }
+
+    // A newer app version's database must never crash an older build; keep the data as is.
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    private fun createHistoryUniqueIndex(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_hist_unique ON scrobble_history(source, norm_artist, norm_title, listened_at)"
+        )
     }
 
     private fun createAlbumGoalsTable(db: SQLiteDatabase) {
@@ -342,7 +364,7 @@ class DynamoDbHelper private constructor(context: Context) :
                         put("theme", item.theme)
                         put("loved", if (item.loved) 1 else 0)
                     }
-                    val rowId = db.insert("scrobble_history", null, cv)
+                    val rowId = db.insertWithOnConflict("scrobble_history", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
                     if (rowId > 0L) {
                         inserted += 1
                         db.delete(
@@ -666,7 +688,7 @@ class DynamoDbHelper private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "dynamoscrobble.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
 
         @Volatile
         private var instance: DynamoDbHelper? = null

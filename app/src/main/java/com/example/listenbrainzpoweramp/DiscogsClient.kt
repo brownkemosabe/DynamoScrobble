@@ -34,6 +34,10 @@ class DiscogsClient(
         .callTimeout(45, TimeUnit.SECONDS)
         .build(),
 ) {
+    private companion object {
+        const val MAX_STYLES_FOR_STYLE_MATCH = 3
+    }
+
 
     suspend fun verifyToken(rawToken: String): Pair<Boolean, String> {
         val token = rawToken.trim()
@@ -116,7 +120,7 @@ class DiscogsClient(
         val token = rawToken.trim()
         if (token.isEmpty() || style.isBlank()) return emptyList()
         val url = "https://api.discogs.com/database/search?style=${URLEncoder.encode(style, "UTF-8")}" +
-            "&type=master&sort=have&sort_order=desc&per_page=$limit"
+            "&type=master&sort=have&sort_order=desc&per_page=${(limit * 6).coerceAtMost(30)}"
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Discogs token=$token")
@@ -146,9 +150,14 @@ class DiscogsClient(
                             stArr.optString(s).trim().takeIf { it.isNotBlank() }?.let { styles.add(it) }
                         }
                     }
+                    // A style match only counts when the album is really about that style.
+                    // Crossover hits (e.g. a pop album tagged with one world-music style among many)
+                    // list many styles, so keep only focused releases.
+                    if (styles.none { it.equals(style, ignoreCase = true) }) continue
+                    if (styles.size > MAX_STYLES_FOR_STYLE_MATCH) continue
                     out.add(DiscogsMasterRelease(artist, album, year, label, styles))
                 }
-                out
+                out.take(limit)
             }
         }.getOrDefault(emptyList())
     }

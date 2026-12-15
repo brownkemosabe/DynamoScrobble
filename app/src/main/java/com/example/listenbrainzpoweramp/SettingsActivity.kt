@@ -713,7 +713,7 @@ class SettingsActivity : AppCompatActivity() {
                 val playBtn = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     text = "Play"
                     textSize = 11f
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48))
                     insetTop = 0
                     insetBottom = 0
                     setPadding(dp(10), 0, dp(10), 0)
@@ -762,7 +762,7 @@ class SettingsActivity : AppCompatActivity() {
                     val playBtn = MaterialButton(this@SettingsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                         text = "Play"
                         textSize = 11f
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32))
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48))
                         insetTop = 0
                         insetBottom = 0
                         setPadding(dp(10), 0, dp(10), 0)
@@ -920,7 +920,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         val playBtn = MaterialButton(this).apply {
             text = "Play Now"
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
                 bottomMargin = dp(8)
             }
             setOnClickListener {
@@ -930,7 +930,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         val listBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "+ Add to Listening List"
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
                 bottomMargin = dp(8)
             }
             lifecycleScope.launch {
@@ -973,7 +973,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         val moreBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Dive Deeper on ${pick.artist}"
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
             setOnClickListener {
                 dialog.dismiss()
                 diveDeeperOnArtist(pick.artist)
@@ -1497,9 +1497,6 @@ class SettingsActivity : AppCompatActivity() {
                     card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
                         launchTrackWithPreference(item.artist, item.title, item.album, item.spotifyUri)
                     }
-                    card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
-                        showStreamerChooserSheet(item.artist, item.title, item.album, item.spotifyUri)
-                    }
                     bindLocalButton(card.findViewById(R.id.btn_open_local), item.artist, item.title)
                     val btnToggle = card.findViewById<MaterialButton>(R.id.btn_toggle_list)
                     btnToggle.text = "Remove"
@@ -1540,9 +1537,6 @@ class SettingsActivity : AppCompatActivity() {
 
                 card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
                     launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri)
-                }
-                card.findViewById<MaterialButton>(R.id.btn_open_ytm).setOnClickListener {
-                    showStreamerChooserSheet(pick.artist, pick.title, pick.album, pick.spotifyUri)
                 }
                 bindLocalButton(card.findViewById(R.id.btn_open_local), pick.artist, pick.title)
 
@@ -1680,7 +1674,7 @@ class SettingsActivity : AppCompatActivity() {
         for (opt in options) {
             val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = "Open in ${opt.label}"
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
                     bottomMargin = dp(8)
                 }
                 setOnClickListener {
