@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.8.1] - 2026-12-15
+### Fixed & Polished (No Phantom Sticky Re-Scrobbles & Front-Facing Labels)
+- **Eliminated Phantom Sticky Re-Scrobbles (`ForegroundService`):** Initial sticky `ACTION_TRACK_CHANGED` broadcasts no longer use `AudioManager.isMusicActive` to infer Poweramp playback when another app (Spotify, YouTube, etc.) is playing audio, and stale paused/stopped sticky tracks return early before altering state.
+- **No Stale Local Player Banner (`SettingsActivity`):** Suppresses stale ListenBrainz `/playing-now` echoes for local players (`Poweramp`, `YouTube Music`, `TuneIn Radio`) when local playback state shows that player is stopped/inactive.
+- **Front-Facing Menu & Settings Labels:** Removed `Built-in QA Audit` from user-facing menus/Settings (kept silent backend validation) and polished overflow menu + Settings labels (`Import Spotify History`, `Import Apple Music History`, `Sync Full Listening History`, `Appearance & Accent Color`, `Playback & Sync Activity`, `How to Use`).
+
 ## [3.8.0] - 2026-12-15
 ### Added & Improved (`⋮` Overflow, Real-Time Scrobble History, AMOLED Accent Themes & Discover Focus)
 - **Top-Right 3-Dots Menu (`btn_more_menu`):** Consolidated header utilities and imports into a single clean `⋮` menu (`Import Spotify ZIP/JSON`, `Import Apple Music CSV/ZIP`, `Full ListenBrainz Backfill`, `Theme & Accent Colour`, `Activity Log`, `Built-in QA Audit`, `How to Use`).

@@ -446,14 +446,15 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         val isPlayingNow: Boolean? = when {
             intent.hasExtra("paused") -> !intent.getBooleanExtra("paused", false)
             intent.hasExtra("state") -> intent.getIntExtra("state", -1) == 1
-            otherSourcePlaying -> if (powerampStatePlaying || powerampLastExplicitPlaying == true) true else false
+            isSticky -> powerampStatePlaying || (powerampLastExplicitPlaying == true)
+            otherSourcePlaying -> powerampStatePlaying || (powerampLastExplicitPlaying == true)
             powerampLastExplicitPlaying == false -> false
             am.isMusicActive -> true
             else -> null
         }
 
-        // Ignore stale Poweramp sticky TRACK_CHANGED if another source is currently playing
-        if ((isSticky || isPlayingNow != true) && otherSourcePlaying && isPlayingNow != true) {
+        // Ignore stale Poweramp sticky TRACK_CHANGED unless Poweramp itself is actively playing
+        if ((isSticky || otherSourcePlaying) && isPlayingNow != true) {
             return
         }
 

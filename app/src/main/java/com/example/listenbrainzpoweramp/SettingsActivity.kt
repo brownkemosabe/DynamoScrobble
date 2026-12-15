@@ -1129,13 +1129,12 @@ class SettingsActivity : AppCompatActivity() {
     private fun showMoreMenu(anchor: View) {
         val popup = android.widget.PopupMenu(this, anchor)
         val menu = popup.menu
-        menu.add(0, 1, 0, "Import Spotify History (ZIP/JSON)")
-        menu.add(0, 2, 1, "Import Apple Music (CSV/ZIP)")
-        menu.add(0, 3, 2, "Full ListenBrainz Backfill")
-        menu.add(0, 4, 3, "Theme & Accent Colour (AMOLED)")
-        menu.add(0, 5, 4, "Activity Log")
-        menu.add(0, 6, 5, "Built-in QA Audit")
-        menu.add(0, 7, 6, "How to Use")
+        menu.add(0, 1, 0, "Import Spotify History")
+        menu.add(0, 2, 1, "Import Apple Music History")
+        menu.add(0, 3, 2, "Sync Full Listening History")
+        menu.add(0, 4, 3, "Appearance & Accent Color")
+        menu.add(0, 5, 4, "Playback & Sync Activity")
+        menu.add(0, 6, 5, "How to Use")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> launchSpotifyZipPicker()
@@ -1143,8 +1142,7 @@ class SettingsActivity : AppCompatActivity() {
                 3 -> runFullBackfillSync()
                 4 -> showAccentThemeSheet()
                 5 -> showActivityLogSheet()
-                6 -> showQaAuditDialog()
-                7 -> showHowToUseSheet()
+                6 -> showHowToUseSheet()
             }
             true
         }
@@ -1238,8 +1236,14 @@ class SettingsActivity : AppCompatActivity() {
                 syncManager.syncLiveRecent(lbUser, lbToken) to db.historyCount()
             }
             if (isFinishing || isDestroyed) return@launch
+            val localPb = ServiceStatusStore.state.value.playbackState
+            val localIsPlaying = localPb.endsWith("PLAYING", ignoreCase = true)
+            val lbSrcLower = snap.nowPlayingSource.lowercase(Locale.US)
+            val lbEchoesInactiveLocal = snap.nowPlayingSource.isNotBlank() &&
+                ("poweramp" in lbSrcLower || "youtube" in lbSrcLower || "tunein" in lbSrcLower) &&
+                (!localIsPlaying || !localPb.startsWith(snap.nowPlayingSource, ignoreCase = true))
             tvNowLbLive.text = when {
-                snap.nowPlayingArtist.isNotBlank() && snap.nowPlayingTrack.isNotBlank() ->
+                !lbEchoesInactiveLocal && snap.nowPlayingArtist.isNotBlank() && snap.nowPlayingTrack.isNotBlank() ->
                     "Live (${snap.nowPlayingSource}): ${snap.nowPlayingArtist} - ${snap.nowPlayingTrack}"
                 snap.insertedCount > 0 ->
                     "Synced +${snap.insertedCount} from ListenBrainz • $total plays cached"
@@ -2031,27 +2035,6 @@ class SettingsActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    fun showQaAuditDialog() {
-        val qa = DynamoQaGate.snapshot()
-        val body = buildString {
-            appendLine("Scrobbles verified: ${qa.scrobblesPassed} (rejected: ${qa.scrobblesRejected})")
-            appendLine("Recommendations verified: ${qa.recsPassed} (rejected: ${qa.recsRejected})")
-            appendLine("UI actions verified: ${qa.actionsVerified}")
-            appendLine()
-            if (qa.recentChecks.isEmpty()) {
-                append("No QA events recorded in this session yet.")
-            } else {
-                appendLine("Recent QA Checks:")
-                qa.recentChecks.take(12).forEach { appendLine(it) }
-            }
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Built-in QA Audit")
-            .setMessage(body)
-            .setPositiveButton("OK", null)
-            .show()
-    }
-
     fun showHowToUseSheet() {
         val dialog = BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.sheet_how_to_use, null)
@@ -2275,10 +2258,6 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("how_to_use_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showHowToUseSheet()
-                true
-            }
-            findPreference<Preference>("qa_audit_row")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.showQaAuditDialog()
                 true
             }
             findPreference<Preference>("battery_safe_pulse")?.setOnPreferenceChangeListener { _, newVal ->
