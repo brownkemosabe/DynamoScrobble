@@ -68,6 +68,12 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var bottomNavDivider: View
     internal lateinit var btnOpenSettings: ImageButton
     internal var isSettingsOpen: Boolean = false
+    private var lastContentTabId: Int = R.id.nav_now
+    private var swipeDownX: Float = 0f
+    private var swipeDownY: Float = 0f
+    private var swipeActive: Boolean = false
+    private var swipeIgnoreGesture: Boolean = false
+    private var swipeVelocityTracker: android.view.VelocityTracker? = null
 
     // Now Tab Views
     internal lateinit var pillServiceState: TextView
@@ -352,6 +358,10 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         bottomNav.setOnItemSelectedListener { item ->
+            val prevIdx = contentTabIndex(lastContentTabId)
+            val nextIdx = contentTabIndex(item.itemId)
+            val slideDir = if (isSettingsOpen) 0 else (nextIdx - prevIdx).coerceIn(-1, 1)
+            lastContentTabId = item.itemId
             isSettingsOpen = false
             btnOpenSettings.visibility = View.VISIBLE
             bottomNav.visibility = View.VISIBLE
@@ -361,7 +371,7 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.nav_discover -> tabDiscover
                 else -> tabNow
             }
-            transitionToPanel(targetView)
+            transitionToPanel(targetView, slideDir)
             when (item.itemId) {
                 R.id.nav_now -> renderNowLiveHistory()
                 R.id.nav_trends -> renderTrends()
@@ -382,7 +392,101 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    internal fun transitionToPanel(targetView: View) {
+    private fun contentTabIndex(tabId: Int): Int = when (tabId) {
+        R.id.nav_trends -> 1
+        R.id.nav_discover -> 2
+        else -> 0
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (isSettingsOpen || !::tabNow.isInitialized) return super.dispatchTouchEvent(ev)
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                swipeDownX = ev.rawX
+                swipeDownY = ev.rawY
+                swipeActive = false
+                swipeIgnoreGesture = isPointInHorizontalScrollable(
+                    findViewById(R.id.root_container), ev.rawX.toInt(), ev.rawY.toInt()
+                )
+                swipeVelocityTracker?.recycle()
+                swipeVelocityTracker = android.view.VelocityTracker.obtain().apply { addMovement(ev) }
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                swipeVelocityTracker?.addMovement(ev)
+                if (swipeActive) return true
+                if (!swipeIgnoreGesture) {
+                    val dx = ev.rawX - swipeDownX
+                    val dy = ev.rawY - swipeDownY
+                    val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                    if (kotlin.math.abs(dx) > slop * 2f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
+                        swipeActive = true
+                        val cancelEv = android.view.MotionEvent.obtain(ev).apply {
+                            action = android.view.MotionEvent.ACTION_CANCEL
+                        }
+                        super.dispatchTouchEvent(cancelEv)
+                        cancelEv.recycle()
+                        return true
+                    }
+                }
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                swipeVelocityTracker?.addMovement(ev)
+                swipeVelocityTracker?.computeCurrentVelocity(1000)
+                val vx = swipeVelocityTracker?.xVelocity ?: 0f
+                swipeVelocityTracker?.recycle()
+                swipeVelocityTracker = null
+                if (swipeActive) {
+                    val dx = ev.rawX - swipeDownX
+                    swipeActive = false
+                    swipeIgnoreGesture = false
+                    if (kotlin.math.abs(dx) >= dp(52) &&
+                        (kotlin.math.abs(dx) >= dp(96) || kotlin.math.abs(vx) >= 350f)
+                    ) {
+                        val cur = contentTabIndex(bottomNav.selectedItemId)
+                        val next = if (dx < 0) (cur + 1).coerceAtMost(2) else (cur - 1).coerceAtLeast(0)
+                        if (next != cur) {
+                            bottomNav.selectedItemId = when (next) {
+                                1 -> R.id.nav_trends
+                                2 -> R.id.nav_discover
+                                else -> R.id.nav_now
+                            }
+                        }
+                    }
+                    return true
+                }
+                swipeIgnoreGesture = false
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                swipeActive = false
+                swipeIgnoreGesture = false
+                swipeVelocityTracker?.recycle()
+                swipeVelocityTracker = null
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun isPointInHorizontalScrollable(view: View, rawX: Int, rawY: Int): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        if (rawX < loc[0] || rawX > loc[0] + view.width || rawY < loc[1] || rawY > loc[1] + view.height) {
+            return false
+        }
+        if (view is android.widget.HorizontalScrollView &&
+            (view.canScrollHorizontally(-1) || view.canScrollHorizontally(1))
+        ) {
+            return true
+        }
+        if (view is android.view.ViewGroup) {
+            for (i in view.childCount - 1 downTo 0) {
+                if (isPointInHorizontalScrollable(view.getChildAt(i), rawX, rawY)) return true
+            }
+        }
+        return false
+    }
+
+    internal fun transitionToPanel(targetView: View, slideDir: Int = 0) {
         listOf(tabNow, tabTrends, tabDiscover, tabSettings).forEach { v ->
             if (v !== targetView) {
                 v.animate().cancel()
@@ -394,14 +498,22 @@ class SettingsActivity : AppCompatActivity() {
         ) > 0f
         if (!animationsOn) {
             targetView.alpha = 1f
+            targetView.translationX = 0f
             targetView.translationY = 0f
             targetView.visibility = View.VISIBLE
         } else if (targetView.visibility != View.VISIBLE) {
             targetView.alpha = 0f
-            targetView.translationY = dp(8).toFloat()
+            if (slideDir != 0) {
+                targetView.translationX = (slideDir * dp(32)).toFloat()
+                targetView.translationY = 0f
+            } else {
+                targetView.translationX = 0f
+                targetView.translationY = dp(8).toFloat()
+            }
             targetView.visibility = View.VISIBLE
             targetView.animate()
                 .alpha(1f)
+                .translationX(0f)
                 .translationY(0f)
                 .setDuration(190L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
