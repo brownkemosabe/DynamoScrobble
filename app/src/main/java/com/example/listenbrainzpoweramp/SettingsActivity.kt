@@ -383,7 +383,7 @@ class SettingsActivity : AppCompatActivity() {
                     if (cachedDiscoveryPicks.isEmpty()) {
                         val (saved, savedAt) = loadSavedDiscoverPicks()
                         if (saved.isNotEmpty()) {
-                            cachedDiscoveryPicks = saved
+                            cachedDiscoveryPicks = saved.map { it.sanitized() }
                             renderDiscoverCards()
                             if (System.currentTimeMillis() - savedAt > 30 * 60 * 1000L) refreshDiscoverPicks(forceNetwork = false)
                         } else {
@@ -778,6 +778,10 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("dirperm")?.setOnPreferenceClickListener {
                 runCatching { documentTreeOpener.launch(null) }
+                true
+            }
+            findPreference<Preference>("credits_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showCreditsSheet()
                 true
             }
             findPreference<Preference>("how_to_use_row")?.setOnPreferenceClickListener {

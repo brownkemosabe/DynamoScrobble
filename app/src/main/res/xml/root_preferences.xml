@@ -146,6 +146,11 @@
             app:summary="View recent scrobble responses and connection status" />
 
         <Preference
+            app:key="credits_row"
+            app:title="Credits &amp; Licenses"
+            app:summary="Open-source code, data sources, artwork and design references" />
+
+        <Preference
             app:key="last_error_row"
             app:title="Last recorded issue"
             app:summary="None" />

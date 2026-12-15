@@ -72,7 +72,8 @@ object DynamoQaGate {
         val seenKeys = mutableSetOf<String>()
         var rejected = 0
 
-        for (pick in candidates) {
+        for (rawPick in candidates) {
+            val pick = rawPick.sanitized()
             val a = pick.artist.trim()
             val t = pick.title.trim()
             if (a.isBlank() || t.isBlank() || pick.reason.isBlank()) {

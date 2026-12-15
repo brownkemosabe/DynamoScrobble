@@ -92,15 +92,15 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     val titleTv = TextView(this).apply {
-        text = pick.title
+        text = TextFix.line(pick.title)
         setTextColor(getColor(R.color.app_text_primary))
         textSize = 18f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     }
     val artistTv = TextView(this).apply {
         text = buildString {
-            append(pick.artist)
-            if (pick.album.isNotBlank() && !pick.album.equals(pick.title, true)) append(" • ${pick.album}")
+            append(TextFix.line(pick.artist))
+            if (pick.album.isNotBlank() && !pick.album.equals(pick.title, true)) append(" • ${TextFix.line(pick.album)}")
             if (pick.year.isNotBlank()) append(" (${pick.year})")
         }
         setTextColor(getColor(R.color.app_accent))
@@ -126,7 +126,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     topRow.addView(headCol)
 
     val reasonTv = TextView(this).apply {
-        text = pick.editorialDetail.ifBlank { getString(R.string.ui_why_this_pick, pick.reason) }
+        text = TextFix.clean(pick.editorialDetail).ifBlank { getString(R.string.ui_why_this_pick, TextFix.line(pick.reason)) }
         setTextColor(getColor(R.color.app_text_primary))
         textSize = 14f
         setPadding(0, 0, 0, dp(10))
@@ -141,13 +141,13 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         lifecycleScope.launch {
             val bio = withContext(Dispatchers.IO) { discogsClient.fetchArtistBioSnippet(dgToken, pick.artist) }
             if (dialog.isShowing && !isFinishing && !isDestroyed) {
-                bioTv.text = if (bio.isNotBlank()) bio else getString(R.string.ui_no_additional_discogs_profile)
+                bioTv.text = if (bio.isNotBlank()) TextFix.clean(bio) else getString(R.string.ui_no_additional_discogs_profile)
             }
         }
     }
     val playBtn = MaterialButton(this).apply {
         text = getString(R.string.ui_play_now)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+        minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
         }
         setOnClickListener {
@@ -157,7 +157,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     }
     val listBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
         text = getString(R.string.ui_add_to_listening_list)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+        minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
         }
         lifecycleScope.launch {
@@ -199,8 +199,19 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         }
     }
     val moreBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.ui_dive_deeper_on, pick.artist)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+        text = getString(R.string.ui_dive_deeper_read, TextFix.line(pick.artist))
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        }
+        setOnClickListener {
+            openWebLink(wikipediaSearchUrl(TextFix.line(TrackNormalizer.primaryArtist(pick.artist))))
+        }
+    }
+    val similarBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = getString(R.string.ui_find_more_like, TextFix.line(TrackNormalizer.primaryArtist(pick.artist)))
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(6)
         }
         setOnClickListener {
@@ -210,7 +221,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     }
     val dismissBtn = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
         text = "Hide this pick"
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+        minHeight = dp(44); minimumHeight = dp(44); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         setOnClickListener {
             val key = TrackNormalizer.buildKey(pick.artist, pick.title)
             lifecycleScope.launch {
@@ -230,9 +241,9 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     root.addView(playBtn)
     root.addView(listBtn)
     root.addView(moreBtn)
+    root.addView(similarBtn)
     root.addView(dismissBtn)
-    dialog.setContentView(root)
-    dialog.show()
+    showScrollableSheet(dialog, root)
 }
 
 internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
@@ -279,7 +290,7 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
 
     val exploreBtn = MaterialButton(this).apply {
         text = getString(R.string.ui_explore_landmark_albums_tracks)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply {
+        minHeight = dp(46); minimumHeight = dp(46); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(10)
         }
         setOnClickListener {
@@ -288,6 +299,15 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
         }
     }
     root.addView(exploreBtn)
+    val readBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = getString(R.string.ui_dive_deeper_read, genreLabel)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(10)
+        }
+        setOnClickListener { openWebLink(wikipediaSearchUrl("$genreLabel music")) }
+    }
+    root.addView(readBtn)
 
     if (nearby.isNotEmpty()) {
         val nearTitle = TextView(this).apply {
@@ -312,8 +332,7 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
         }
         root.addView(chips)
     }
-    dialog.setContentView(root)
-    dialog.show()
+    showScrollableSheet(dialog, root)
 }
 
 internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
@@ -596,18 +615,18 @@ internal fun SettingsActivity.renderDiscoverCards() {
             }
 
             val byLane = cachedDiscoveryPicks.groupBy { it.lane }
-            addCarousel("Today in Music History", "Milestones & anniversaries matched to your genres & artists", byLane["Today History"].orEmpty())
-            addCarousel("Recommended Artists", "Deezer, studio sidemen & catalog picks with full context", byLane["Recommended Artists"].orEmpty())
-            addCarousel("Albums Worth Hearing", "Essential LPs unowned in your Drive & local shelves", byLane["Albums Worth Hearing"].orEmpty())
-            addCarousel("Because You Listen", "Similar artists & radio seeded from recent plays", byLane["Builds On"].orEmpty())
-            addCarousel("New Releases", "Recent drops from your top, local & followed artists", byLane["Fresh"].orEmpty())
-            addCarousel("Styles, Bridges & Eras", "Every Noise sound bridges & decade crates", byLane["Pathbreaking"].orEmpty())
+            addCarousel("Today in Music History", "Anniversaries for artists and styles you play", byLane["Today History"].orEmpty())
+            addCarousel("Recommended Artists", "New artists close to your favourites", byLane["Recommended Artists"].orEmpty())
+            addCarousel("Albums Worth Hearing", "Classic albums you do not own yet", byLane["Albums Worth Hearing"].orEmpty())
+            addCarousel("Because You Listen", "Artists and tracks like what you played lately", byLane["Builds On"].orEmpty())
+            addCarousel("New Releases", "New releases from artists you play or follow", byLane["Fresh"].orEmpty())
+            addCarousel("Styles, Bridges & Eras", "Nearby styles and decades to explore", byLane["Pathbreaking"].orEmpty())
             addCarousel(
                 "Listeners Like You",
-                "ListenBrainz community exploration & weekly picks",
+                "Picks from listeners with similar taste",
                 (byLane["Listeners Like You"].orEmpty() + byLane["Weekly Gems"].orEmpty()),
             )
-            addCarousel("Deep Cuts", "1-3 play archive artists & heritage imprints", byLane["Deep Cuts"].orEmpty())
+            addCarousel("Deep Cuts", "Lesser-played tracks from artists you own", byLane["Deep Cuts"].orEmpty())
 
             discoverCardsContainer.addView(
                 TextView(this@renderDiscoverCards).apply {
@@ -633,7 +652,8 @@ internal fun SettingsActivity.renderDiscoverCards() {
         for (pick in filtered) {
             val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
             bindLaneBadge(card.findViewById(R.id.tv_pick_lane), pick.lane)
-            card.findViewById<TextView>(R.id.tv_pick_reason).text = pick.reason
+            if (selectedDiscoverFilter != "All") card.findViewById<View>(R.id.tv_pick_lane).visibility = View.GONE
+            card.findViewById<TextView>(R.id.tv_pick_reason).text = TextFix.line(pick.reason)
             card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
             card.findViewById<TextView>(R.id.tv_pick_artist).text = buildString {
                 append(pick.artist)
@@ -744,22 +764,19 @@ private class DiscoverCrateAdapter(
             discogsToken = discogsToken,
             cornerRadiusDp = if (isArtist) 16 else 10,
         )
-        val badgeLabel = when (pick.entityType) {
-            "artist" -> "Artist"
-            "album" -> if (pick.year.isNotBlank()) pick.year else "LP"
-            "history" -> if (pick.year.isNotBlank()) pick.year else "History"
-            else -> "Track"
-        }
+        // Badge only carries new information (a year). The section title already says "Artists", "Albums", etc.
+        val badgeLabel = if (pick.entityType == "artist") "" else pick.year.trim()
         holder.badge.text = badgeLabel
-        holder.title.text = pick.title
-        holder.artist.text = if (isArtist) (pick.genres.firstOrNull() ?: "Recommended Artist") else pick.artist
+        holder.badge.visibility = if (badgeLabel.isBlank()) View.GONE else View.VISIBLE
+        holder.title.text = TextFix.line(pick.title)
+        holder.artist.text = if (isArtist) (pick.genres.firstOrNull() ?: "Recommended Artist") else TextFix.line(pick.artist)
 
         val lines = mutableListOf<String>()
         val taxLine = (pick.genres.take(1) + pick.styles.take(2)).distinct().joinToString(" • ")
         if (taxLine.isNotBlank()) lines.add(taxLine)
         if (pick.formatInfo.isNotBlank()) lines.add(pick.formatInfo)
         if (lines.isEmpty() || isArtist || pick.entityType == "history") lines.add(pick.reason)
-        holder.meta.text = lines.joinToString("\n")
+        holder.meta.text = lines.joinToString("\n") { TextFix.line(it) }
 
         val key = TrackNormalizer.buildKey(pick.artist, pick.title)
         holder.btnSave.text = if (key in localSaved) "Saved" else "Save"
@@ -866,7 +883,7 @@ internal fun SettingsActivity.showStreamerChooserSheet(artist: String, title: St
     for (opt in options) {
         val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = getString(R.string.ui_open_in, opt.label)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8)
             }
             setOnClickListener {
@@ -885,8 +902,7 @@ internal fun SettingsActivity.showStreamerChooserSheet(artist: String, title: St
         root.addView(btn)
     }
     root.addView(rememberBox)
-    dialog.setContentView(root)
-    dialog.show()
+    showScrollableSheet(dialog, root)
 }
 
 internal fun SettingsActivity.showDefaultStreamerPicker() {
@@ -930,4 +946,87 @@ internal fun SettingsActivity.currentAccentColor(): Int {
         "violet" -> 0xFFA78BFA.toInt()
         else -> 0xFFF0834B.toInt()
     }
+}
+
+
+internal fun wikipediaSearchUrl(query: String): String =
+    "https://en.wikipedia.org/w/index.php?title=Special:Search&go=Go&search=" + java.net.URLEncoder.encode(query, "UTF-8")
+
+/** Opens an open-access page in the phone's default browser. Never throws. */
+internal fun SettingsActivity.openWebLink(url: String) {
+    val uri = Uri.parse(url)
+    // Route to the phone's DEFAULT BROWSER (not an installed app that claims the link, e.g. the Wikipedia app).
+    val browserIntent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER).apply { data = uri }
+    try {
+        startActivity(browserIntent)
+    } catch (e: android.content.ActivityNotFoundException) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (e2: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, getString(R.string.ui_no_browser_found), Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/** Bottom sheet that scrolls, opens fully expanded and never clips buttons on small screens or large fonts. */
+internal fun SettingsActivity.showScrollableSheet(dialog: BottomSheetDialog, content: View) {
+    val scroll = NestedScrollView(this).apply {
+        isFillViewport = false
+        addView(content, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+    dialog.setContentView(scroll)
+    dialog.setOnShowListener {
+        dialog.behavior.skipCollapsed = true
+        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+    }
+    dialog.show()
+}
+
+
+/** Credits & Licenses: everything this app uses, forks, or is informed by. */
+internal fun SettingsActivity.showCreditsSheet() {
+    val dialog = BottomSheetDialog(this)
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(18), dp(20), dp(24))
+        setBackgroundColor(getColor(R.color.app_card))
+    }
+    fun heading(t: String) = TextView(this).apply {
+        text = t
+        setTextColor(getColor(R.color.app_accent))
+        textSize = 13f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(0, dp(16), 0, dp(4))
+    }
+    fun body(t: String) = TextView(this).apply {
+        text = t
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 13f
+        setLineSpacing(0f, 1.15f)
+    }
+    root.addView(TextView(this).apply {
+        text = getString(R.string.credits_title)
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 20f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+    })
+    val sections = listOf(
+        R.string.credits_h_app to R.string.credits_b_app,
+        R.string.credits_h_data to R.string.credits_b_data,
+        R.string.credits_h_art to R.string.credits_b_art,
+        R.string.credits_h_libs to R.string.credits_b_libs,
+        R.string.credits_h_design to R.string.credits_b_design,
+    )
+    for ((h, b) in sections) {
+        root.addView(heading(getString(h)))
+        root.addView(body(getString(b)))
+    }
+    val full = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = getString(R.string.credits_open_source)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) }
+        setOnClickListener { openWebLink("https://github.com/brownkemosabe/DynamoScrobble") }
+    }
+    root.addView(full)
+    showScrollableSheet(dialog, root)
 }

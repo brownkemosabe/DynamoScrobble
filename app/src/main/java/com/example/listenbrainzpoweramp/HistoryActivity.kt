@@ -324,7 +324,7 @@ class HistoryActivity : AppCompatActivity() {
         for (opt in options) {
             val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = getString(R.string.ui_open_in, opt.label)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+                minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(8)
                 }
                 setOnClickListener {
@@ -446,9 +446,9 @@ private class HistoryPageAdapter(
                 shape = GradientDrawable.OVAL
                 setColor(badgeColor)
             }
-            title.text = r.title
+            title.text = TextFix.line(r.title)
             val src = r.source.ifBlank { "ListenBrainz" }
-            sub.text = if (r.album.isNotBlank()) "${r.artist} • ${r.album} • $src" else "${r.artist} • $src"
+            sub.text = if (r.album.isNotBlank()) "${TextFix.line(r.artist)} • ${TextFix.line(r.album)} • $src" else "${TextFix.line(r.artist)} • $src"
             val nowSec = System.currentTimeMillis() / 1000L
             val age = (nowSec - r.listenedAt).coerceAtLeast(0L)
             time.text = when {

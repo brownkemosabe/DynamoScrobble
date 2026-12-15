@@ -257,16 +257,48 @@ class DiscogsClient(
             .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
             .get()
             .build()
-        return runCatching {
+        val rawProfile = runCatching {
             executeCancellable(detailReq) { resp ->
-                if (!resp.isSuccessful) ""
-                else JSONObject(resp.body?.string().orEmpty()).optString("profile", "")
-                    .replace(Regex("\\[/?[^\\]]+\\]"), "")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                    .take(360)
+                if (!resp.isSuccessful) "" else JSONObject(resp.body?.string().orEmpty()).optString("profile", "")
             }
         }.getOrDefault("")
+        if (rawProfile.isBlank()) return ""
+        // Discogs writes artist links as [a123456] (ID only). Resolve a few to names so sentences stay readable.
+        val ids = Regex("\\[a(\\d+)\\]").findAll(rawProfile).map { it.groupValues[1] }.distinct().take(4).toList()
+        val names = mutableMapOf<String, String>()
+        for (id in ids) {
+            val req = Request.Builder()
+                .url("https://api.discogs.com/artists/$id")
+                .header("Authorization", "Discogs token=$token")
+                .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
+                .get().build()
+            val nm = runCatching {
+                executeCancellable(req) { resp ->
+                    if (!resp.isSuccessful) "" else JSONObject(resp.body?.string().orEmpty()).optString("name", "")
+                }
+            }.getOrDefault("")
+            if (nm.isNotBlank()) names[id] = nm.replace(Regex("\\s*\\(\\d+\\)$"), "")
+        }
+        return cleanDiscogsProfileText(rawProfile, names)
+    }
+
+    internal fun cleanDiscogsProfileText(raw: String, idNames: Map<String, String> = emptyMap()): String {
+        if (raw.isBlank()) return ""
+        var s = raw
+        // [a123456] -> resolved name (or dropped if unknown)
+        s = Regex("\\[a(\\d+)\\]").replace(s) { m -> idNames[m.groupValues[1]] ?: "" }
+        s = s
+            // Preserve the readable label inside Discogs [a=Name], [l=Label], [m=Title], [r=Release] tags
+            .replace(Regex("\\[(?:a|l|m|r|artist|label)=([^\\]]+)\\]", RegexOption.IGNORE_CASE), "$1")
+            .replace(Regex("\\[url=[^\\]]+\\]([^\\[]*)\\[/url\\]", RegexOption.IGNORE_CASE), "$1")
+            .replace(Regex("\\[/?[^\\]]+\\]"), "")
+        s = TextFix.clean(s)
+            .replace(Regex("\\s+([.,;:])"), "$1")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        // Drop sentences that lost a name (e.g. "led by in the swing era", "'s first public appearance").
+        val kept = TextFix.dropOrphanSentences(s).let { if (it.isBlank()) emptyList() else listOf(it) }
+        return TextFix.shorten((if (kept.isEmpty()) s else kept.joinToString(" ")), 380)
     }
 
     private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =

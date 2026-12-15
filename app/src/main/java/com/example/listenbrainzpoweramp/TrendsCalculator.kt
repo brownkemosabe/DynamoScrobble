@@ -174,7 +174,12 @@ object TrendsCalculator {
         )
     }
 
-    fun computeEvolution(recent7d: TrendsReport, baseline30d: TrendsReport): EvolutionSnapshot {
+    fun computeEvolution(
+        recent7d: TrendsReport,
+        baseline30d: TrendsReport,
+        overall: TrendsReport = baseline30d,
+        rangeLabel: String = "the last 30 days",
+    ): EvolutionSnapshot {
         val hasCoords = recent7d.avgEnaoX != null && baseline30d.avgEnaoX != null &&
             recent7d.avgEnaoY != null && baseline30d.avgEnaoY != null
         val dx = if (hasCoords) recent7d.avgEnaoX!! - baseline30d.avgEnaoX!! else 0.0
@@ -194,22 +199,64 @@ object TrendsCalculator {
             .map { it.name }
 
         val parts = mutableListOf<String>()
-        val lean = mutableListOf<String>()
-        if (hasCoords && kotlin.math.abs(dx) >= 0.02) lean.add(if (dx > 0) "more electronic" else "more acoustic")
-        if (hasCoords && kotlin.math.abs(dy) >= 0.02) lean.add(if (dy > 0) "more upbeat" else "more mellow")
-        if (lean.isNotEmpty()) parts.add("Lately you're leaning ${lean.joinToString(" and ")}")
-        if (risingGenres.isNotEmpty()) parts.add("Rising genres: ${risingGenres.joinToString(", ")}")
-        if (surgingArtists.isNotEmpty()) parts.add("On repeat this week: ${surgingArtists.joinToString(", ")}")
-        if (hasCoords) {
-            val spread = kotlin.math.hypot(dx, dy)
-            val label = when {
-                spread >= 0.15 -> "a big change from your usual"
-                spread >= 0.05 -> "branching out"
-                else -> "sticking to what you know"
-            }
-            parts.add("Overall: $label")
+
+        // 1. The palette itself: dominant genres coloured by specific styles.
+        val topGenres = overall.genres.filter { !it.name.equals("Unclassified", true) }.take(2).map { it.name }
+        val topStyles = overall.styles.filter { !it.name.equals("Unclassified", true) }.take(2).map { it.name }
+        if (topGenres.isNotEmpty()) {
+            val base = "Across $rangeLabel: mostly ${topGenres.joinToString(" and ")}"
+            parts.add(if (topStyles.isNotEmpty()) "$base, with notes of ${topStyles.joinToString(" and ")}." else "$base.")
         }
-        val summary = if (parts.isNotEmpty()) parts.joinToString("\n") else "Your taste is steady. Tap Deep Cuts in Discover to find something new."
+
+        // 2. This week against your usual: texture and mood, in plain words.
+        if (hasCoords) {
+            val texture = when {
+                dx >= 0.02 -> "more electronic"
+                dx <= -0.02 -> "more acoustic"
+                else -> null
+            }
+            val mood = when {
+                dy >= 0.02 -> "brighter"
+                dy <= -0.02 -> "calmer"
+                else -> null
+            }
+            val lean = listOfNotNull(texture, mood)
+            val spread = kotlin.math.hypot(dx, dy)
+            val scale = when {
+                spread >= 0.15 -> "a clear change from your usual"
+                spread >= 0.05 -> "a little outside your usual"
+                else -> "right in your usual territory"
+            }
+            parts.add(
+                if (lean.isNotEmpty()) "This week sounds ${lean.joinToString(" and ")} than usual: $scale."
+                else "This week sounds much like your usual: $scale."
+            )
+        }
+
+        // 3. Breadth: are you exploring or digging in?
+        if (recent7d.totalListens >= 15 && baseline30d.totalListens >= 40) {
+            val r7 = recent7d.uniqueArtists.toDouble() / recent7d.totalListens
+            val r30 = baseline30d.uniqueArtists.toDouble() / baseline30d.totalListens
+            when {
+                r7 >= r30 * 1.15 -> parts.add("You are sampling more artists than usual.")
+                r7 <= r30 * 0.85 -> parts.add("You are going deeper on fewer artists than usual.")
+            }
+        }
+
+        if (risingGenres.isNotEmpty()) parts.add("Gaining ground: ${risingGenres.joinToString(", ")}.")
+        if (surgingArtists.isNotEmpty()) parts.add("On repeat this week: ${surgingArtists.joinToString(", ")}.")
+
+        // 4. When the palette gets used.
+        overall.peakHour?.takeIf { overall.totalListens > 0 }?.let { h ->
+            val part = when (h) {
+                in 5..11 -> "mornings"
+                in 12..16 -> "afternoons"
+                in 17..21 -> "evenings"
+                else -> "late nights"
+            }
+            parts.add("Most of your listening happens in the $part.")
+        }
+        val summary = if (parts.isNotEmpty()) parts.joinToString("\n\n") else "Not enough listening yet to describe your palette. Play a little more and check back."
         return EvolutionSnapshot(dx, dy, risingGenres, surgingArtists, summary)
     }
 

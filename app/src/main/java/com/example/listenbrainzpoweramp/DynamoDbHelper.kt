@@ -973,6 +973,10 @@ class DynamoDbHelper private constructor(context: Context) :
         }
     }
 
+    fun clearNegativeArtworkMisses() {
+        writableDatabase.delete("artwork_cache", "status = ?", arrayOf("MISS"))
+    }
+
     // --- Seed Artists (v6: Drive + Local MediaStore + Spotify Follow) ---
     fun upsertSeedArtistsBatch(entries: List<SeedArtistEntry>) {
         if (entries.isEmpty()) return

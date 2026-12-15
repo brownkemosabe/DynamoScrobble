@@ -65,7 +65,7 @@ internal fun SettingsActivity.renderTrends() {
             val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
             val rep7 = TrendsCalculator.compute(rows7d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
             val rep30 = TrendsCalculator.compute(rows30d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
-            val evo = TrendsCalculator.computeEvolution(rep7, rep30)
+            val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (selectedTrendsRangeDays > 0) "the last $selectedTrendsRangeDays days" else "your whole history")
             Triple(comp, db.historyCount(), evo) to discoveryEngine.generateLocalPicks()
         }
         val (report, cacheCount, evolution) = triple
@@ -278,7 +278,7 @@ internal fun SettingsActivity.renderTrends() {
             val playBtn = MaterialButton(this@renderTrends, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = getString(R.string.card_play)
                 textSize = 11f
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48))
+                minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 insetTop = 0
                 insetBottom = 0
                 setPadding(dp(10), 0, dp(10), 0)
@@ -327,7 +327,7 @@ internal fun SettingsActivity.renderTrends() {
                 val playBtn = MaterialButton(this@renderTrends, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     text = getString(R.string.card_play)
                     textSize = 11f
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48))
+                    minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     insetTop = 0
                     insetBottom = 0
                     setPadding(dp(10), 0, dp(10), 0)

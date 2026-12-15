@@ -394,14 +394,14 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     col.addView(TextView(this).apply {
-        text = r.title
+        text = TextFix.line(r.title)
         setTextColor(getColor(R.color.app_text_primary))
         textSize = 14f
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     })
     col.addView(TextView(this).apply {
-        text = "${r.artist} • ${r.source.ifBlank { "ListenBrainz" }}"
+        text = "${TextFix.line(r.artist)} • ${r.source.ifBlank { "ListenBrainz" }}"
         setTextColor(getColor(R.color.app_text_secondary))
         textSize = 12f
         maxLines = 1

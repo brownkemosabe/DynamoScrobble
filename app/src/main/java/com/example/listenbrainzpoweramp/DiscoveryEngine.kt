@@ -159,7 +159,7 @@ class DiscoveryEngine(
         val longTailArtists = db.queryLongTailArtists(excludeAfterTs = now - 14L * 86_400L, limit = 6)
         val tagsMap = db.getAllArtistTagsMap()
         if (lbToken.isNotBlank()) {
-            for (archiveArtist in longTailArtists.take(2)) {
+            for (archiveArtist in longTailArtists.take(3)) {
                 val primary = TrackNormalizer.primaryArtist(archiveArtist)
                 if (primary.isBlank()) continue
                 delay(200L)
@@ -171,7 +171,7 @@ class DiscoveryEngine(
                         mode = "hard",
                         token = lbToken,
                         excludeKeys = allPlayedKeys,
-                        limit = 3,
+                        limit = 5,
                     )
                 )
             }
@@ -192,7 +192,7 @@ class DiscoveryEngine(
         val chosenLabel = iconicLabels.random()
 
         if (discogsToken.isNotBlank()) {
-            discogsClient.searchLandmarkReleasesByStyle(discogsToken, chosenStyle, limit = 4).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByStyle(discogsToken, chosenStyle, limit = 6).forEach { rel ->
                 val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
                 val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
@@ -212,7 +212,7 @@ class DiscoveryEngine(
                     )
                 )
             }
-            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 4).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 6).forEach { rel ->
                 val styleHint = rel.styles.take(2).joinToString(", ")
                 val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
@@ -246,7 +246,7 @@ class DiscoveryEngine(
                     mode = "hard",
                     token = lbToken,
                     excludeKeys = allPlayedKeys + recentRows.map { "${it.normArtist}|${it.normTitle}" }.toSet(),
-                    limit = 5,
+                    limit = 8,
                 )
             )
         }
@@ -275,7 +275,7 @@ class DiscoveryEngine(
             mode = "hard",
             token = lbToken,
             excludeKeys = emptySet(),
-            limit = 8,
+            limit = 12,
         )
         val (verified, _) = DynamoQaGate.verifyRecommendations(picks, emptySet())
         return verified
@@ -290,7 +290,7 @@ class DiscoveryEngine(
         if (cleanTag.isBlank()) return emptyList()
         val picks = mutableListOf<DiscoveryPick>()
         if (discogsToken.isNotBlank()) {
-            discogsClient.searchLandmarkReleasesByStyle(discogsToken, tag, limit = 5).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByStyle(discogsToken, tag, limit = 8).forEach { rel ->
                 val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
                 val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
@@ -320,7 +320,7 @@ class DiscoveryEngine(
                     mode = "hard",
                     token = lbToken,
                     excludeKeys = emptySet(),
-                    limit = 6,
+                    limit = 9,
                 )
             )
         }
@@ -377,12 +377,12 @@ class DiscoveryEngine(
         }
 
         // 0b. RECOMMENDED ARTISTS (Deezer /related + artist pics + MusicBrainz sidemen + textured 4-layer story)
-        val seedArtistsForRecs = (trends30d.topArtists.take(3).map { it.name } +
+        val seedArtistsForRecs = (trends30d.topArtists.take(5).map { it.name } +
             seedProfile.entries.filter { "SPOTIFY" in it.sourceMask || "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }
-                .shuffled().take(3).map { it.displayArtist }).distinct().take(4)
+                .shuffled().take(5).map { it.displayArtist }).distinct().take(6)
         val recArtistCount = mutableListOf<String>()
         for (seedArt in seedArtistsForRecs) {
-            if (recArtistCount.size >= 8) break
+            if (recArtistCount.size >= 12) break
             val primary = TrackNormalizer.primaryArtist(seedArt)
             val seedTagEntry = artistTagsMap[TrackNormalizer.normalizeArtist(seedArt)]
             val (sGenres, sStyles) = TagEnrichmentEngine.splitGenresAndStyles(
@@ -391,7 +391,7 @@ class DiscoveryEngine(
                     seedProfile.entries.firstOrNull { it.normArtist == TrackNormalizer.normalizeArtist(seedArt) }?.styles.orEmpty()
             )
             delay(180L)
-            fetchDeezerRelatedArtists(primary, limit = 4).forEach { rel ->
+            fetchDeezerRelatedArtists(primary, limit = 6).forEach { rel ->
                 if (TrackNormalizer.normalizeArtist(rel.artist) != TrackNormalizer.normalizeArtist(seedArt) &&
                     TrackNormalizer.normalizeArtist(rel.artist) !in recArtistCount
                 ) {
@@ -399,9 +399,9 @@ class DiscoveryEngine(
                     val genreLine = sGenres.take(2).joinToString(", ").ifBlank { topGenreHint ?: "Jazz & Groove" }
                     val styleLine = sStyles.take(2).joinToString(", ").ifBlank { "Adjacent scene" }
                     val detail = buildString {
-                        append("Why: Connected to $seedArt in Deezer's listener & studio-lineage graph.\n")
+                        append("Why: Listeners and players connected to $seedArt also follow this artist.\n")
                         append("Genres: $genreLine • Distinct Styles: $styleLine.\n")
-                        append("Sound: Bridges familiar melodic sensibilities with fresh harmonic phrasing.\n")
+                        append("Sound: Close to what you already play, with a different angle.\n")
                         append("Start here: Tap Play to open their essential LP or track in your default player.")
                     }
                     addIfNew(
@@ -419,7 +419,7 @@ class DiscoveryEngine(
         // MusicBrainz Sideman / Collaborator Bridge on top #1 artist
         seedArtistsForRecs.firstOrNull()?.let { topA ->
             delay(300L)
-            fetchMusicBrainzCollaborators(TrackNormalizer.primaryArtist(topA), limit = 3).forEach { colPick ->
+            fetchMusicBrainzCollaborators(TrackNormalizer.primaryArtist(topA), limit = 5).forEach { colPick ->
                 addIfNew(colPick)
             }
         }
@@ -443,9 +443,9 @@ class DiscoveryEngine(
         }
         if (discogsToken.isNotBlank()) {
             val albumStyles = (trends30d.styles.take(2).map { it.name } + seedProfile.topStyles.take(2) + listOf(frontierTag))
-                .distinct().take(2)
+                .distinct().take(3)
             for (st in albumStyles) {
-                discogsClient.searchLandmarkReleasesByStyle(discogsToken, st, limit = 4).forEach { rel ->
+                discogsClient.searchLandmarkReleasesByStyle(discogsToken, st, limit = 6).forEach { rel ->
                     val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                     val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
                     addIfNew(
@@ -473,7 +473,7 @@ class DiscoveryEngine(
             } else {
                 "1970-1998"
             }
-            discogsClient.searchLandmarkReleasesByEraAndStyle(discogsToken, eraStyle, eraWindow, limit = 4).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByEraAndStyle(discogsToken, eraStyle, eraWindow, limit = 6).forEach { rel ->
                 val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 addIfNew(
                     DiscoveryPick(
@@ -501,26 +501,26 @@ class DiscoveryEngine(
                 mode = "hard",
                 token = lbToken,
                 excludeKeys = allPlayedKeys,
-                limit = 4,
+                limit = 6,
             ).forEach { addIfNew(it) }
         }
 
         // 2. FRESH: What's brand new (ListenBrainz Fresh Releases + iTunes recent albums for followed/top artists)
         fetchFreshReleasesPicks(lbUsername, lbToken).forEach { addIfNew(it) }
-        fetchItunesRecentReleases(seedArtistsForRecs.take(3)).forEach { addIfNew(it) }
+        fetchItunesRecentReleases(seedArtistsForRecs.take(5)).forEach { addIfNew(it) }
 
         // 3. BUILDS ON: Evolutionary picks building on your top Theme, Discogs Styles, and Top Artists
         if (lastFmApiKey.isNotBlank()) {
             val recentTopArtists = seedRows
                 .groupBy { it.normArtist }
                 .entries.sortedByDescending { it.value.size }
-                .take(3)
+                .take(5)
                 .map { it.value.first().artist }
 
             for (seedArtist in recentTopArtists) {
                 val seedGenres = artistTagsMap[TrackNormalizer.normalizeArtist(seedArtist)]?.tags?.take(2)?.joinToString(", ").orEmpty()
                 val similars = lastFmClient.getSimilarArtists(lastFmApiKey, TrackNormalizer.primaryArtist(seedArtist), limit = 15)
-                val lateralArtists = similars.filter { it.matchScore in 0.20..0.58 }.take(2)
+                val lateralArtists = similars.filter { it.matchScore in 0.20..0.58 }.take(3)
                 for (sim in lateralArtists) {
                     delay(250L)
                     val topTracks = lastFmClient.getArtistTopTracks(lastFmApiKey, sim.name, limit = 6)
@@ -545,14 +545,14 @@ class DiscoveryEngine(
             }
         } else {
             // Zero-key lateral discovery: Deezer Related Artists + ListenBrainz Radio
-            for (seedArtist in trends30d.topArtists.take(2).map { it.name }) {
+            for (seedArtist in trends30d.topArtists.take(3).map { it.name }) {
                 delay(150L)
-                fetchDeezerRelatedArtists(TrackNormalizer.primaryArtist(seedArtist), limit = 3).forEach { sim ->
+                fetchDeezerRelatedArtists(TrackNormalizer.primaryArtist(seedArtist), limit = 5).forEach { sim ->
                     addIfNew(
                         sim.copy(
                             lane = "Builds On",
-                            reason = "Similar to $seedArtist (Deezer)",
-                            editorialDetail = "Zero-key artist similarity match anchored to your recent plays of $seedArtist.",
+                            reason = "Similar to $seedArtist",
+                            editorialDetail = "An artist who sits close to $seedArtist, whom you played recently.",
                         )
                     )
                 }
@@ -575,7 +575,7 @@ class DiscoveryEngine(
                     mode = "easy",
                     token = lbToken,
                     excludeKeys = allPlayedKeys,
-                    limit = 4,
+                    limit = 6,
                 ).forEach { addIfNew(it) }
             }
         }
@@ -604,7 +604,7 @@ class DiscoveryEngine(
                         mode = "medium",
                         token = lbToken,
                         excludeKeys = allPlayedKeys,
-                        limit = 3,
+                        limit = 5,
                     ).forEach { addIfNew(it) }
                 }
             }
@@ -621,7 +621,7 @@ class DiscoveryEngine(
         }
 
         // 6. DEEP CUTS: Long-tail 1-3 play artists + iconic label/style cuts (own lane, never replaces main picks)
-        generateDeepCutPicks(lbToken, discogsToken).take(8).forEach { addIfNew(it) }
+        generateDeepCutPicks(lbToken, discogsToken).take(12).forEach { addIfNew(it) }
 
         val (verifiedPicks, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
         return verifiedPicks
@@ -631,7 +631,7 @@ class DiscoveryEngine(
      * ListenBrainz collaborative-filtering recommendations (tracks that listeners with a similar history play),
      * resolved to names through the MetaBrainz metadata API. Only tracks you have never played are kept.
      */
-    private suspend fun fetchCollaborativePicks(username: String, playedKeys: Set<String>, limit: Int = 8): List<DiscoveryPick> {
+    private suspend fun fetchCollaborativePicks(username: String, playedKeys: Set<String>, limit: Int = 12): List<DiscoveryPick> {
         val enc = URLEncoder.encode(username.trim(), "UTF-8").replace("+", "%20")
         val recReq = Request.Builder()
             .url("https://api.listenbrainz.org/1/cf/recommendation/user/$enc/recording?count=100")
@@ -844,7 +844,7 @@ class DiscoveryEngine(
                         reason = "New Release ($date)",
                         entityType = "album",
                         year = date.take(4),
-                        editorialDetail = "Recent ListenBrainz release ($date) from your artists or close scene.",
+                        editorialDetail = "New release ($date) from an artist you play, or from a close scene.",
                     )
                 )
             }
@@ -950,7 +950,7 @@ class DiscoveryEngine(
                     entityType = "history",
                     imageUrl = ev.imageUrl,
                     year = if (ev.year > 0) ev.year.toString() else "",
-                    editorialDetail = "${ev.sourceLabel}: ${ev.subtitle}",
+                    editorialDetail = ev.subtitle,
                 )
             }
         }
@@ -992,7 +992,7 @@ class DiscoveryEngine(
                 entityType = "history",
                 imageUrl = ev.imageUrl,
                 year = if (ev.year > 0) ev.year.toString() else "",
-                editorialDetail = "${ev.sourceLabel}: ${ev.subtitle}",
+                editorialDetail = ev.subtitle,
             )
         }
     }
@@ -1091,7 +1091,7 @@ class DiscoveryEngine(
                         lane = "Recommended Artists",
                         reason = "Studio & band lineage with $seedArtist ($roleDesc)",
                         entityType = "artist",
-                        editorialDetail = "MusicBrainz session credit ($roleDesc) linking $name directly to $seedArtist.",
+                        editorialDetail = "Played on records with $seedArtist ($roleDesc).",
                     )
                 )
             }
@@ -1154,7 +1154,7 @@ class DiscoveryEngine(
                 val arr = root.optJSONArray(key) ?: continue
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val text = o.optString("text", "").trim()
+                    val text = TextFix.line(o.optString("text", ""))
                     val yr = o.optInt("year", 0)
                     if (text.isBlank()) continue
                     val pages = o.optJSONArray("pages")
@@ -1181,7 +1181,7 @@ class DiscoveryEngine(
                             eventDate = mmDd,
                             cacheKey = "wiki_${key}_$yr|${pageTitle.take(28)}",
                             title = pageTitle.take(60),
-                            subtitle = "$prefix: $text".take(160),
+                            subtitle = TextFix.shorten("$prefix: $text", 200),
                             entityType = "history",
                             artist = pageTitle.take(60),
                             album = "",

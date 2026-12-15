@@ -2,6 +2,18 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.410] - 2026-12-15
+### Pre-1.0 polish from on-phone review
+- **Uniform cards:** every carousel card has the same height; Play/Save row pinned. Buttons and sheet actions grow with their text (wrap_content + 48dp minimum) instead of fixed heights.
+- **Junk characters fixed:** new `TextFix` cleans mojibake, HTML entities, stray markup and replacement characters on all picks, History, Now, Spotify imports and Discogs bios. Discogs bios resolve `[a123]` artist links and drop sentences that lost a name; text is shortened at word boundaries.
+- **Dive Deeper works:** opens a Wikipedia search in the default browser (not an app that claims the link). New "Find more like X" button keeps the in-app lookup. Genre sheet gets a read-about button. Liner and genre sheets scroll and open expanded.
+- **More album art:** added Deezer album and Cover Art Archive fallbacks, iTunes song/artist variants; one-time clearing of cached "no art" results.
+- **1.5x recommendations:** larger limits across Recommended Artists, Albums, Because You Listen, Deep Cuts, Deep Dive and genre explore.
+- **Subtitles describe what to expect** and no longer name data services. Redundant "Artist"/"LP" corner labels removed (year only).
+- **Credits & Licenses** in Settings > Help & Troubleshooting.
+- **Listening Palette** replaces "How your taste is shifting": qualitative summary of dominant genres and styles, this week vs usual, breadth, rising genres, repeat artists and time of day.
+- Tests: new `TextFixTest`. Fixed a triple-pasted `clearNegativeArtworkMisses` from an interrupted earlier edit.
+
 ## [0.400] - 2026-12-15
 ### Council-Guided Upgrade (Record-Store Carousels, Artwork Pipeline, Distinct Styles & Music History)
 - **Discover Record-Store Carousels (`SettingsDiscover`, `item_crate_section.xml`, `item_crate_card.xml`):** Replaced the flat vertical recommendation feed with horizontal vinyl/sleeve carousels organized by musical dimension (`Today in Music History`, `Recommended Artists`, `Albums Worth Hearing`, `Because You Listen`, `New Releases`, `Styles, Bridges & Eras`, `Listeners Like You`, `Deep Cuts`, plus pinned `Your Listening Crate`) using a shared `RecycledViewPool` and tap-to-open **Liner Note Sheet** (genres, styles, layered provenance story, Discogs artist bio, Play, Save, Dive Deeper, and Hide).

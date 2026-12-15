@@ -156,7 +156,7 @@ object SpotifyImportParser {
             }
             // Type-tolerant reads keep the reader aligned even when a field has an unexpected type.
             fun str(): String = when (reader.peek()) {
-                JsonToken.STRING, JsonToken.NUMBER -> reader.nextString()
+                JsonToken.STRING, JsonToken.NUMBER -> TextFix.fixMojibake(reader.nextString())
                 else -> { reader.skipValue(); "" }
             }
             fun lng(): Long = when (reader.peek()) {
