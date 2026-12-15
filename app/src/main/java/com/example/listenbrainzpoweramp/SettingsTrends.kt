@@ -81,10 +81,10 @@ internal fun SettingsActivity.renderTrends() {
             trendsPillarsContainer.removeAllViews()
             tvTrendsPillars.visibility = View.GONE
             val exploreThemes = listOf(
-                "Jazz, Soul & Blues" to "jazz",
-                "Electronic & Ambient" to "ambient",
+                "Jazz" to "jazz",
+                "Soul" to "soul",
+                "Blues" to "blues",
                 "Rock & Alt" to "rock",
-                "Acoustic & Singer-Songwriter" to "folk",
             )
             val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt())
             exploreThemes.forEachIndexed { idx, (label, tag) ->
@@ -144,14 +144,16 @@ internal fun SettingsActivity.renderTrends() {
         val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt(), 0xFFF2C94C.toInt())
         // Only real genre groups (the user's pillars). Mood labels and Every Noise cluster names are not shown.
         val genreGroups = db.getUserPillars().map { it.name }.toSet()
-        val mixItems = report.pillars.filter { it.name in genreGroups }.take(5)
+        val mixItems = report.pillars.filter { it.name in genreGroups }.take(8)
         mixItems.forEachIndexed { idx, item ->
             trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size]) {
                 val tag = when (item.name) {
                     "Rock & Alt" -> "rock"
                     "Acoustic & Singer-Songwriter" -> "folk"
                     "Electronic & Ambient" -> "electronic"
-                    "Jazz, Soul & Blues" -> "jazz"
+                    "Jazz" -> "jazz"
+                    "Soul" -> "soul"
+                    "Blues" -> "blues"
                     "Indian & World" -> "world"
                     "Pop & Hip-Hop" -> "pop"
                     else -> item.name
@@ -232,6 +234,13 @@ internal fun SettingsActivity.renderTrends() {
             row.addView(lbl)
             row.addView(valTxt)
             trendsPlayersLegend.addView(row)
+        }
+        if (report.players.isEmpty()) {
+            trendsPlayersLegend.addView(TextView(this@renderTrends).apply {
+                text = "No playback-app plays attributed in this range"
+                setTextColor(getColor(R.color.app_text_secondary))
+                textSize = 12f
+            })
         }
 
         // 5. Top Artists (ranked bars)
@@ -440,8 +449,10 @@ internal fun SettingsActivity.showEditPillarsDialog() {
 }
 
 internal fun SettingsActivity.runSpotifyImport(uri: Uri) {
-    bottomNav.selectedItemId = R.id.nav_trends
+    val stayedInSettings = tabSettings.visibility == View.VISIBLE
+    if (!stayedInSettings) bottomNav.selectedItemId = R.id.nav_trends
     tvTrendsSyncStatus.text = getString(R.string.ui_importing_spotify_streaming_hi)
+    Toast.makeText(this, getString(R.string.ui_importing_spotify_streaming_hi), Toast.LENGTH_SHORT).show()
     lifecycleScope.launch {
         val stats = withContext(Dispatchers.IO) {
             val res = SpotifyImportParser.importFromUri(this@runSpotifyImport, uri, db) { msg ->
@@ -460,15 +471,23 @@ internal fun SettingsActivity.runSpotifyImport(uri: Uri) {
             )
             res
         }
-        tvTrendsSyncStatus.text =
-            "Spotify import: +${stats.insertedRows} listens added (${stats.parsedRows} music plays, ${stats.skippedShortOrPodcast} skipped)."
+        if (isFinishing || isDestroyed) return@launch
+        val summary = "Spotify: +${stats.insertedRows} added (${stats.parsedRows} plays, ${stats.skippedShortOrPodcast} skipped)"
+        PreferenceManager.getDefaultSharedPreferences(this@runSpotifyImport)
+            .edit().putString("last_spotify_import_summary", summary).apply()
+        tvTrendsSyncStatus.text = summary
+        Toast.makeText(this@runSpotifyImport, summary, Toast.LENGTH_LONG).show()
+        (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
         renderTrends()
+        renderNowLiveHistory()
     }
 }
 
 internal fun SettingsActivity.runAppleMusicImport(uri: Uri) {
-    bottomNav.selectedItemId = R.id.nav_trends
+    val stayedInSettings = tabSettings.visibility == View.VISIBLE
+    if (!stayedInSettings) bottomNav.selectedItemId = R.id.nav_trends
     tvTrendsSyncStatus.text = getString(R.string.ui_importing_apple_music_play_act)
+    Toast.makeText(this, getString(R.string.ui_importing_apple_music_play_act), Toast.LENGTH_SHORT).show()
     lifecycleScope.launch {
         val stats = withContext(Dispatchers.IO) {
             val res = AppleMusicImportParser.importFromUri(this@runAppleMusicImport, uri, db) { msg ->
@@ -488,14 +507,18 @@ internal fun SettingsActivity.runAppleMusicImport(uri: Uri) {
             res
         }
         if (isFinishing || isDestroyed) return@launch
-        tvTrendsSyncStatus.text =
-            "Apple Music: +${stats.insertedRows} listens added (${stats.parsedRows} plays, ${stats.skippedShortOrPodcast} skipped)."
+        val summary = "Apple Music: +${stats.insertedRows} added (${stats.parsedRows} plays, ${stats.skippedShortOrPodcast} skipped)"
+        PreferenceManager.getDefaultSharedPreferences(this@runAppleMusicImport)
+            .edit().putString("last_apple_import_summary", summary).apply()
+        tvTrendsSyncStatus.text = summary
+        Toast.makeText(this@runAppleMusicImport, summary, Toast.LENGTH_LONG).show()
+        (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
         renderTrends()
         renderNowLiveHistory()
     }
 }
 
-internal fun SettingsActivity.runFullBackfillSync() {
+internal fun SettingsActivity.runFullBackfillSync(fromSettings: Boolean = false) {
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
     val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
     val lbToken = getEffectiveLbToken()
@@ -503,8 +526,9 @@ internal fun SettingsActivity.runFullBackfillSync() {
         Toast.makeText(this, getString(R.string.ui_connect_listenbrainz_first), Toast.LENGTH_SHORT).show()
         return
     }
-    bottomNav.selectedItemId = R.id.nav_trends
+    if (!fromSettings) bottomNav.selectedItemId = R.id.nav_trends
     tvTrendsSyncStatus.text = getString(R.string.ui_starting_full_listenbrainz_bac)
+    Toast.makeText(this, getString(R.string.ui_starting_full_listenbrainz_bac), Toast.LENGTH_SHORT).show()
     lifecycleScope.launch {
         val (res, total) = withContext(Dispatchers.IO) {
             val syncRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 50, fullBackfill = true) { msg ->
@@ -513,7 +537,11 @@ internal fun SettingsActivity.runFullBackfillSync() {
             syncRes.inserted to db.historyCount()
         }
         if (isFinishing || isDestroyed) return@launch
-        tvTrendsSyncStatus.text = getString(R.string.ui_full_backfill_added_total_cach, res, total)
+        val summary = getString(R.string.ui_full_backfill_added_total_cach, res, total)
+        prefs.edit().putString("last_lb_backfill_summary", summary).apply()
+        tvTrendsSyncStatus.text = summary
+        Toast.makeText(this@runFullBackfillSync, summary, Toast.LENGTH_LONG).show()
+        (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
         renderTrends()
         renderNowLiveHistory()
     }

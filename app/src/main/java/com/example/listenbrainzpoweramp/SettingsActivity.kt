@@ -63,7 +63,11 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var tabNow: NestedScrollView
     internal lateinit var tabTrends: NestedScrollView
     internal lateinit var tabDiscover: NestedScrollView
+    internal lateinit var tabSettings: NestedScrollView
     internal lateinit var bottomNav: BottomNavigationView
+    internal lateinit var bottomNavDivider: View
+    internal lateinit var btnOpenSettings: ImageButton
+    internal var isSettingsOpen: Boolean = false
 
     // Now Tab Views
     internal lateinit var pillServiceState: TextView
@@ -76,6 +80,8 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var tvLastScrobble: TextView
     internal lateinit var tvQueueBadge: TextView
     internal lateinit var tvNowLbLive: TextView
+    internal lateinit var tvNowTodayCount: TextView
+    internal lateinit var tvNowActiveTargets: TextView
     internal lateinit var nowLiveHistoryContainer: LinearLayout
     internal var liveHistorySyncJob: kotlinx.coroutines.Job? = null
     internal var lastObservedScrobbleSummary: String = ""
@@ -130,6 +136,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (::bottomNav.isInitialized) outState.putInt("selected_tab", bottomNav.selectedItemId)
+        outState.putBoolean("settings_open", isSettingsOpen)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -158,7 +165,9 @@ class SettingsActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (bottomNav.selectedItemId != R.id.nav_now) {
+                if (isSettingsOpen) {
+                    closeSettingsPane()
+                } else if (bottomNav.selectedItemId != R.id.nav_now) {
                     bottomNav.selectedItemId = R.id.nav_now
                 } else {
                     isEnabled = false
@@ -167,6 +176,9 @@ class SettingsActivity : AppCompatActivity() {
             }
         })
         savedInstanceState?.getInt("selected_tab", 0)?.takeIf { it != 0 }?.let { bottomNav.selectedItemId = it }
+        if (savedInstanceState?.getBoolean("settings_open", false) == true) {
+            openSettingsPane()
+        }
 
         if (savedInstanceState == null) {
             supportFragmentManager
@@ -227,7 +239,10 @@ class SettingsActivity : AppCompatActivity() {
         tabNow = findViewById(R.id.tab_now)
         tabTrends = findViewById(R.id.tab_trends)
         tabDiscover = findViewById(R.id.tab_discover)
+        tabSettings = findViewById(R.id.tab_settings)
         bottomNav = findViewById(R.id.bottom_nav)
+        bottomNavDivider = findViewById(R.id.bottom_nav_divider)
+        btnOpenSettings = findViewById(R.id.btn_open_settings)
 
         pillServiceState = findViewById(R.id.pill_service_state)
         pillAccount = findViewById(R.id.pill_account)
@@ -268,15 +283,19 @@ class SettingsActivity : AppCompatActivity() {
         trendsThrowbacksContainer = findViewById(R.id.trends_throwbacks_container)
 
         tvNowLbLive = findViewById(R.id.tv_now_lb_live)
+        tvNowTodayCount = findViewById(R.id.tv_now_today_count)
+        tvNowActiveTargets = findViewById(R.id.tv_now_active_targets)
         nowLiveHistoryContainer = findViewById(R.id.now_live_history_container)
+        findViewById<View>(R.id.now_session_info_area).setOnClickListener { openSettingsPane() }
+        findViewById<MaterialButton>(R.id.btn_now_activity).setOnClickListener { showActivityLogSheet() }
         findViewById<MaterialButton>(R.id.btn_now_sync_live).setOnClickListener { syncNowLive(showToast = true) }
         findViewById<MaterialButton>(R.id.btn_now_view_all_history).setOnClickListener { showAllHistorySheet() }
 
         tvDiscoverStatus = findViewById(R.id.tv_discover_status)
         discoverCardsContainer = findViewById(R.id.discover_cards_container)
 
-        val moreBtn = findViewById<ImageButton>(R.id.btn_more_menu)
-        moreBtn.setOnClickListener { showMoreMenu(moreBtn) }
+        btnOpenSettings.setOnClickListener { openSettingsPane() }
+        findViewById<ImageButton>(R.id.btn_settings_back).setOnClickListener { closeSettingsPane() }
         val accent = currentAccentColor()
         tvKpiListens.setTextColor(accent)
         bottomNav.itemIconTintList = ColorStateList.valueOf(accent)
@@ -315,13 +334,13 @@ class SettingsActivity : AppCompatActivity() {
             renderTrends()
         }
 
-        // Discover controls
-        findViewById<MaterialButton>(R.id.btn_crate_dig).setOnClickListener { triggerCrateDig() }
+        // Discover controls (mode chip + single Refresh action)
         findViewById<MaterialButton>(R.id.btn_discover_refresh).setOnClickListener { refreshDiscoverPicks(forceNetwork = true) }
         findViewById<ChipGroup>(R.id.chip_group_discover).setOnCheckedStateChangeListener { _, checkedIds ->
             if (suppressDiscoverChipListener) return@setOnCheckedStateChangeListener
             selectedDiscoverFilter = when (checkedIds.firstOrNull()) {
                 R.id.chip_disc_list -> "Listening List"
+                R.id.chip_disc_deepcuts -> "Deep Cuts"
                 R.id.chip_disc_foryou -> "Pathbreaking"
                 R.id.chip_disc_lateral -> "Fresh"
                 R.id.chip_disc_rediscover -> "Builds On"
@@ -332,43 +351,22 @@ class SettingsActivity : AppCompatActivity() {
             renderDiscoverCards()
         }
 
-        // Bottom Navigation with Poweramp-inspired smooth fade/slide transition
         bottomNav.setOnItemSelectedListener { item ->
+            isSettingsOpen = false
+            btnOpenSettings.visibility = View.VISIBLE
+            bottomNav.visibility = View.VISIBLE
+            bottomNavDivider.visibility = View.VISIBLE
             val targetView = when (item.itemId) {
                 R.id.nav_trends -> tabTrends
                 R.id.nav_discover -> tabDiscover
                 else -> tabNow
             }
-            listOf(tabNow, tabTrends, tabDiscover).forEach { v ->
-                if (v !== targetView) {
-                    v.animate().cancel()
-                    v.visibility = View.GONE
-                }
-            }
-            val animationsOn = android.provider.Settings.Global.getFloat(
-                contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-            ) > 0f
-            if (!animationsOn) {
-                targetView.alpha = 1f
-                targetView.translationY = 0f
-                targetView.visibility = View.VISIBLE
-            } else if (targetView.visibility != View.VISIBLE) {
-                targetView.alpha = 0f
-                targetView.translationY = dp(8).toFloat()
-                targetView.visibility = View.VISIBLE
-                targetView.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(190L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
-                    .start()
-            }
+            transitionToPanel(targetView)
             when (item.itemId) {
                 R.id.nav_now -> renderNowLiveHistory()
                 R.id.nav_trends -> renderTrends()
                 R.id.nav_discover -> {
                     if (cachedDiscoveryPicks.isEmpty()) {
-                        // Show the last picks instantly, then refresh quietly if they are stale.
                         val (saved, savedAt) = loadSavedDiscoverPicks()
                         if (saved.isNotEmpty()) {
                             cachedDiscoveryPicks = saved
@@ -382,6 +380,57 @@ class SettingsActivity : AppCompatActivity() {
             }
             true
         }
+    }
+
+    internal fun transitionToPanel(targetView: View) {
+        listOf(tabNow, tabTrends, tabDiscover, tabSettings).forEach { v ->
+            if (v !== targetView) {
+                v.animate().cancel()
+                v.visibility = View.GONE
+            }
+        }
+        val animationsOn = android.provider.Settings.Global.getFloat(
+            contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) > 0f
+        if (!animationsOn) {
+            targetView.alpha = 1f
+            targetView.translationY = 0f
+            targetView.visibility = View.VISIBLE
+        } else if (targetView.visibility != View.VISIBLE) {
+            targetView.alpha = 0f
+            targetView.translationY = dp(8).toFloat()
+            targetView.visibility = View.VISIBLE
+            targetView.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(190L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        }
+    }
+
+    internal fun openSettingsPane() {
+        isSettingsOpen = true
+        btnOpenSettings.visibility = View.INVISIBLE
+        bottomNav.visibility = View.GONE
+        bottomNavDivider.visibility = View.GONE
+        (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+        transitionToPanel(tabSettings)
+    }
+
+    internal fun closeSettingsPane() {
+        isSettingsOpen = false
+        btnOpenSettings.visibility = View.VISIBLE
+        bottomNav.visibility = View.VISIBLE
+        bottomNavDivider.visibility = View.VISIBLE
+        val targetView = when (bottomNav.selectedItemId) {
+            R.id.nav_trends -> tabTrends
+            R.id.nav_discover -> tabDiscover
+            else -> tabNow
+        }
+        transitionToPanel(targetView)
+        if (targetView === tabNow) renderNowLiveHistory()
+        else if (targetView === tabTrends) renderTrends()
     }
 
     override fun onResume() {
@@ -405,6 +454,60 @@ class SettingsActivity : AppCompatActivity() {
 
     fun launchSpotifyZipPicker() {
         spotifyZipPicker.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*"))
+    }
+
+    fun launchAppleMusicPicker() {
+        appleMusicPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/zip", "*/*"))
+    }
+
+    fun triggerListenBrainzHistorySync() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
+        val lbToken = getEffectiveLbToken()
+        if (lbUser.isBlank()) {
+            Toast.makeText(this, getString(R.string.ui_connect_listenbrainz_first), Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, getString(R.string.ui_syncing_listenbrainz), Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val (msg, total) = withContext(Dispatchers.IO) {
+                val res = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 10, fullBackfill = false)
+                res.message to db.historyCount()
+            }
+            if (isFinishing || isDestroyed) return@launch
+            val summary = "$msg • $total plays cached"
+            prefs.edit().putString("last_lb_sync_summary", summary).apply()
+            tvTrendsSyncStatus.text = summary
+            Toast.makeText(this@SettingsActivity, summary, Toast.LENGTH_LONG).show()
+            (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+            renderNowLiveHistory()
+            renderTrends()
+        }
+    }
+
+    fun triggerLastFmHistorySync() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
+        val lfmUser = prefs.getString("lfm_username", "").orEmpty().trim()
+        if (lfmKey.isBlank() || lfmUser.isBlank()) {
+            Toast.makeText(this, getString(R.string.ui_connect_lastfm_first), Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, getString(R.string.ui_syncing_lastfm), Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val (msg, total) = withContext(Dispatchers.IO) {
+                val res = syncManager.syncLastFmRecent(lastFmClient, lfmKey, lfmUser, maxPages = 10)
+                res.message to db.historyCount()
+            }
+            if (isFinishing || isDestroyed) return@launch
+            val summary = "$msg • $total plays cached"
+            prefs.edit().putString("last_lfm_sync_summary", summary).apply()
+            tvTrendsSyncStatus.text = summary
+            Toast.makeText(this@SettingsActivity, summary, Toast.LENGTH_LONG).show()
+            (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+            renderNowLiveHistory()
+            renderTrends()
+        }
     }
 
     fun triggerHistorySync() {
@@ -514,12 +617,32 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(requireContext(), getString(R.string.ui_checking_connections_syncing_q), Toast.LENGTH_SHORT).show()
                 true
             }
+            findPreference<Preference>("appearance_accent_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showAccentThemeSheet()
+                true
+            }
+            findPreference<Preference>("default_app_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showDefaultStreamerPicker()
+                true
+            }
             findPreference<Preference>("sync_lb_history")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.triggerHistorySync()
+                (activity as? SettingsActivity)?.triggerListenBrainzHistorySync()
+                true
+            }
+            findPreference<Preference>("sync_lb_backfill")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.runFullBackfillSync(fromSettings = true)
+                true
+            }
+            findPreference<Preference>("sync_lastfm_history")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.triggerLastFmHistorySync()
                 true
             }
             findPreference<Preference>("import_spotify_zip")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchSpotifyZipPicker()
+                true
+            }
+            findPreference<Preference>("import_apple_zip")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchAppleMusicPicker()
                 true
             }
             findPreference<Preference>("auto_wake")?.setOnPreferenceClickListener {
@@ -627,6 +750,23 @@ class SettingsActivity : AppCompatActivity() {
 
             val err = prefs.getString("error", "").orEmpty().trim()
             findPreference<Preference>("last_error_row")?.summary = if (err.isEmpty()) "None" else err
+
+            val host = activity as? SettingsActivity
+            val accentKey = prefs.getString("accent_theme", "amber").orEmpty()
+            findPreference<Preference>("appearance_accent_row")?.summary =
+                "AMOLED black • ${host?.accentDisplayName(accentKey) ?: "Dynamo Amber"}"
+            findPreference<Preference>("default_app_row")?.summary =
+                host?.defaultStreamerLabel() ?: "Ask"
+            findPreference<Preference>("sync_lb_history")?.summary =
+                prefs.getString("last_lb_sync_summary", null) ?: "Pull recent plays from ListenBrainz into Trends"
+            findPreference<Preference>("sync_lb_backfill")?.summary =
+                prefs.getString("last_lb_backfill_summary", null) ?: "Pull your entire older archive from ListenBrainz"
+            findPreference<Preference>("sync_lastfm_history")?.summary =
+                prefs.getString("last_lfm_sync_summary", null) ?: "Pull recent plays from your connected Last.fm account"
+            findPreference<Preference>("import_spotify_zip")?.summary =
+                prefs.getString("last_spotify_import_summary", null) ?: "Load your Spotify export (ZIP or JSON) into Trends & Discover"
+            findPreference<Preference>("import_apple_zip")?.summary =
+                prefs.getString("last_apple_import_summary", null) ?: "Load your Apple Music Play Activity CSV or ZIP export"
         }
     }
 }

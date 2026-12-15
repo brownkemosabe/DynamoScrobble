@@ -79,6 +79,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".HistoryActivity"
+            android:exported="false"
+            android:label="@string/history_title" />
+
         <service
             android:name=".ForegroundService"
             android:enabled="true"

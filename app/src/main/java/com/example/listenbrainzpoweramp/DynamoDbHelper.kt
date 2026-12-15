@@ -189,6 +189,16 @@ class DynamoDbHelper private constructor(context: Context) :
             )
             createHistoryUniqueIndex(db)
         }
+        if (oldVersion < 4) {
+            db.delete("user_pillars", "name = ?", arrayOf("Jazz, Soul & Blues"))
+            seedDefaultPillars(db)
+        }
+        if (oldVersion < 5) {
+            db.delete("user_pillars", "name = ?", arrayOf("Jazz, Soul & Blues"))
+            db.execSQL("UPDATE user_pillars SET sort_order = 7, keywords_csv = REPLACE(keywords_csv, ',fusion,', ',indian fusion,') WHERE name = 'Indian & World'")
+            db.execSQL("UPDATE user_pillars SET sort_order = 8 WHERE name = 'Pop & Hip-Hop'")
+            seedDefaultPillars(db)
+        }
     }
 
     // A newer app version's database must never crash an older build; keep the data as is.
@@ -224,9 +234,11 @@ class DynamoDbHelper private constructor(context: Context) :
             Triple("Rock & Alt", "rock,alt,alternative,grunge,post-grunge,punk,metal,indie rock,classic rock,hard rock,progressive", 1),
             Triple("Acoustic & Singer-Songwriter", "acoustic,folk,singer-songwriter,americana,country,unplugged,indie folk", 2),
             Triple("Electronic & Ambient", "electronic,ambient,synth,idm,house,techno,downtempo,chillwave,lo-fi,trip-hop,post-rock", 3),
-            Triple("Jazz, Soul & Blues", "jazz,soul,blues,funk,r&b,neo-soul,fusion,bebop,swing", 4),
-            Triple("Indian & World", "indian,bollywood,hindustani,carnatic,sufi,ghazal,qawwali,world,fusion,classical indian,indie india", 5),
-            Triple("Pop & Hip-Hop", "pop,hip-hop,hip hop,rap,trap,synthpop,dance,rnb", 6),
+            Triple("Jazz", "jazz,modal jazz,spiritual jazz,bebop,hard bop,post-bop,cool jazz,jazz fusion,swing,bossa nova", 4),
+            Triple("Soul", "soul,neo-soul,r&b,funk,motown,soul-jazz", 5),
+            Triple("Blues", "blues,electric blues,delta blues,chicago blues,blues rock", 6),
+            Triple("Indian & World", "indian,bollywood,hindustani,carnatic,sufi,ghazal,qawwali,world,indian fusion,classical indian,indie india", 7),
+            Triple("Pop & Hip-Hop", "pop,hip-hop,hip hop,rap,trap,synthpop,dance,rnb", 8),
         )
         for ((name, kw, order) in defaults) {
             val cv = ContentValues().apply {
@@ -406,8 +418,145 @@ class DynamoDbHelper private constructor(context: Context) :
         }
     }
 
-    fun queryHistorySince(sinceTs: Long, limit: Int = 50_000): List<HistoryListenRow> {
+    private fun escapeLike(raw: String): String =
+        raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    private fun buildHistoryFilterClause(sourceFilter: String?, searchQuery: String): Pair<String, List<String>> {
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        when (sourceFilter?.trim()?.lowercase(java.util.Locale.US)) {
+            null, "", "all" -> Unit
+            "spotify" -> clauses.add("(lower(source) LIKE '%spotify%' OR lower(spotify_uri) LIKE '%spotify%')")
+            "poweramp" -> clauses.add("lower(source) LIKE '%poweramp%'")
+            "youtube music", "youtube" -> clauses.add("(lower(source) LIKE '%youtube%' OR lower(source) LIKE '%yt music%')")
+            "tunein", "tunein radio" -> clauses.add("lower(source) LIKE '%tunein%'")
+            "last.fm", "lastfm" -> clauses.add("lower(source) LIKE '%last%'")
+            "apple music", "apple" -> clauses.add("lower(source) LIKE '%apple%'")
+            else -> {
+                clauses.add("lower(source) LIKE ? ESCAPE '\\'")
+                args.add("%${escapeLike(sourceFilter.trim().lowercase(java.util.Locale.US))}%")
+            }
+        }
+        val q = searchQuery.trim().lowercase(java.util.Locale.US)
+        if (q.isNotEmpty()) {
+            val pat = "%${escapeLike(q)}%"
+            clauses.add("(lower(artist) LIKE ? ESCAPE '\\' OR lower(title) LIKE ? ESCAPE '\\' OR lower(album) LIKE ? ESCAPE '\\')")
+            args.add(pat)
+            args.add(pat)
+            args.add(pat)
+        }
+        return (if (clauses.isEmpty()) "1=1" else clauses.joinToString(" AND ")) to args
+    }
+
+    private fun readHistoryRows(c: android.database.Cursor): List<HistoryListenRow> {
         val rows = mutableListOf<HistoryListenRow>()
+        while (c.moveToNext()) {
+            val genres = runCatching {
+                val arr = JSONArray(c.getString(12))
+                List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+            }.getOrDefault(emptyList())
+            rows.add(
+                HistoryListenRow(
+                    id = c.getLong(0),
+                    source = c.getString(1),
+                    artist = c.getString(2),
+                    title = c.getString(3),
+                    album = c.getString(4),
+                    normArtist = c.getString(5),
+                    normTitle = c.getString(6),
+                    durationMs = c.getLong(7),
+                    listenedAt = c.getLong(8),
+                    recordingMbid = c.getString(9),
+                    releaseMbid = c.getString(10),
+                    spotifyUri = c.getString(11),
+                    genres = genres,
+                    pillar = c.getString(13),
+                    theme = c.getString(14),
+                    loved = c.getInt(15) == 1,
+                )
+            )
+        }
+        return rows
+    }
+
+    fun historyCountSince(sinceTs: Long): Int {
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM scrobble_history WHERE listened_at >= ?",
+            arrayOf(sinceTs.toString()),
+        ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    fun historyBounds(sourceFilter: String? = null, searchQuery: String = ""): Triple<Int, Long, Long> {
+        val (whereClause, args) = buildHistoryFilterClause(sourceFilter, searchQuery)
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*), COALESCE(MIN(listened_at), 0), COALESCE(MAX(listened_at), 0) FROM scrobble_history WHERE $whereClause",
+            args.toTypedArray(),
+        ).use { c ->
+            return if (c.moveToFirst()) Triple(c.getInt(0), c.getLong(1), c.getLong(2)) else Triple(0, 0L, 0L)
+        }
+    }
+
+    fun queryHistoryPageKeyset(
+        beforeTs: Long?,
+        beforeId: Long?,
+        sourceFilter: String? = null,
+        searchQuery: String = "",
+        limit: Int = 200,
+    ): List<HistoryListenRow> {
+        val (filterSql, filterArgs) = buildHistoryFilterClause(sourceFilter, searchQuery)
+        val args = mutableListOf<String>()
+        args.addAll(filterArgs)
+        val keysetSql = when {
+            beforeTs != null && beforeId != null -> {
+                args.add(beforeTs.toString())
+                args.add(beforeTs.toString())
+                args.add(beforeId.toString())
+                " AND (listened_at < ? OR (listened_at = ? AND id < ?))"
+            }
+            beforeTs != null -> {
+                args.add(beforeTs.toString())
+                " AND listened_at <= ?"
+            }
+            else -> ""
+        }
+        args.add(limit.toString())
+        readableDatabase.rawQuery(
+            """
+            SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
+                   listened_at, recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved
+            FROM scrobble_history
+            WHERE $filterSql$keysetSql
+            ORDER BY listened_at DESC, id DESC
+            LIMIT ?
+            """.trimIndent(),
+            args.toTypedArray(),
+        ).use { c ->
+            return readHistoryRows(c)
+        }
+    }
+
+    fun queryLongTailArtists(excludeAfterTs: Long, limit: Int = 12): List<String> {
+        val out = mutableListOf<String>()
+        readableDatabase.rawQuery(
+            """
+            SELECT MIN(artist), COUNT(*) AS c, MAX(listened_at) AS last_ts
+            FROM scrobble_history
+            GROUP BY norm_artist
+            HAVING c BETWEEN 1 AND 3 AND last_ts < ?
+            ORDER BY RANDOM()
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(excludeAfterTs.toString(), limit.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val a = c.getString(0).orEmpty().trim()
+                if (a.isNotBlank()) out.add(a)
+            }
+        }
+        return out
+    }
+
+    fun queryHistorySince(sinceTs: Long, limit: Int = 50_000): List<HistoryListenRow> {
         readableDatabase.rawQuery(
             """
             SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
@@ -419,34 +568,8 @@ class DynamoDbHelper private constructor(context: Context) :
             """.trimIndent(),
             arrayOf(sinceTs.toString(), limit.toString()),
         ).use { c ->
-            while (c.moveToNext()) {
-                val genres = runCatching {
-                    val arr = JSONArray(c.getString(12))
-                    List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
-                }.getOrDefault(emptyList())
-                rows.add(
-                    HistoryListenRow(
-                        id = c.getLong(0),
-                        source = c.getString(1),
-                        artist = c.getString(2),
-                        title = c.getString(3),
-                        album = c.getString(4),
-                        normArtist = c.getString(5),
-                        normTitle = c.getString(6),
-                        durationMs = c.getLong(7),
-                        listenedAt = c.getLong(8),
-                        recordingMbid = c.getString(9),
-                        releaseMbid = c.getString(10),
-                        spotifyUri = c.getString(11),
-                        genres = genres,
-                        pillar = c.getString(13),
-                        theme = c.getString(14),
-                        loved = c.getInt(15) == 1,
-                    )
-                )
-            }
+            return readHistoryRows(c)
         }
-        return rows
     }
 
     fun hasPlayedRecently(normArtist: String, normTitle: String, sinceTs: Long): Boolean {
@@ -688,7 +811,7 @@ class DynamoDbHelper private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "dynamoscrobble.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 5
 
         @Volatile
         private var instance: DynamoDbHelper? = null

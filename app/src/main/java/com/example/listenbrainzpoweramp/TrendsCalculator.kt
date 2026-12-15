@@ -87,8 +87,11 @@ object TrendsCalculator {
                 trackSample[tKey] = r
             }
 
-            val src = normalizePlayerLabel(r.source)
-            playerCounts[src] = (playerCounts[src] ?: 0) + 1
+            val attributedPlayer = normalizeAttributedPlayer(r)
+            if (attributedPlayer != null) {
+                playerCounts[attributedPlayer] = (playerCounts[attributedPlayer] ?: 0) + 1
+            }
+            val src = attributedPlayer ?: r.source
 
             val cached = artistTags[r.normArtist]
             val combinedTags = ((cached?.tags ?: emptyList()) + r.genres).distinct()
@@ -142,15 +145,20 @@ object TrendsCalculator {
             TopTrackSummary(s.artist, s.title, v, s.spotifyUri, s.recordingMbid)
         }
 
+        val attributedTotal = playerCounts.values.sum().coerceAtLeast(1)
+        val playersList = playerCounts.entries.sortedByDescending { it.value }.take(6).map { (k, v) ->
+            CountShare(k, v, ((v * 100.0) / attributedTotal).toInt().coerceIn(0, 100))
+        }
+
         return TrendsReport(
             totalListens = total,
             totalHours = totalMs / 3_600_000.0,
             uniqueArtists = artistCounts.size,
             uniqueTracks = trackCounts.size,
-            pillars = toShares(pillarCounts, 7),
+            pillars = toShares(pillarCounts, 8),
             themes = toShares(themeCounts, 6),
             genres = toShares(genreCounts, 10),
-            players = toShares(playerCounts, 6),
+            players = playersList,
             topArtists = topArtists,
             topTracks = topTracks,
             peakHour = peakHour,
@@ -199,17 +207,19 @@ object TrendsCalculator {
         return EvolutionSnapshot(dx, dy, risingGenres, surgingArtists, summary)
     }
 
-    private fun normalizePlayerLabel(raw: String): String {
-        val low = raw.trim().lowercase(Locale.US)
+    private fun normalizeAttributedPlayer(row: HistoryListenRow): String? {
+        val low = row.source.trim().lowercase(Locale.US)
+        val uriLow = row.spotifyUri.trim().lowercase(Locale.US)
         return when {
-            low.isBlank() -> "ListenBrainz"
             "poweramp" in low -> "Poweramp"
-            "youtube" in low || "yt music" in low -> "YouTube Music"
-            "spotify" in low -> "Spotify"
+            "youtube" in low || "yt music" in low || "ytmusic" in low -> "YouTube Music"
+            "spotify" in low || "spotify" in uriLow -> "Spotify"
             "tunein" in low -> "TuneIn Radio"
             "apple" in low -> "Apple Music"
             "netflix" in low -> "Other Media"
-            else -> raw.trim()
+            // ListenBrainz and Last.fm are scrobble stores/caches, not playback apps.
+            low.isBlank() || "listenbrainz" in low || "last.fm" in low || "lastfm" in low -> null
+            else -> row.source.trim()
         }
     }
 }

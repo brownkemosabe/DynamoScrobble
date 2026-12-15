@@ -72,16 +72,43 @@
             app:defaultValue="false" />
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="Appearance &amp; Playback">
+        <Preference
+            app:key="appearance_accent_row"
+            app:title="Appearance &amp; accent color"
+            app:summary="AMOLED black • Dynamo Amber" />
+
+        <Preference
+            app:key="default_app_row"
+            app:title="Default music app"
+            app:summary="Always ask" />
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="History &amp; Imports">
         <Preference
             app:key="sync_lb_history"
             app:title="Sync ListenBrainz history"
-            app:summary="Refresh your recent ListenBrainz plays for Trends &amp; Discover" />
+            app:summary="Pull recent plays from ListenBrainz into Trends" />
+
+        <Preference
+            app:key="sync_lb_backfill"
+            app:title="Sync full ListenBrainz history"
+            app:summary="Pull your entire older archive from ListenBrainz" />
+
+        <Preference
+            app:key="sync_lastfm_history"
+            app:title="Sync Last.fm history"
+            app:summary="Pull recent plays from your connected Last.fm account" />
 
         <Preference
             app:key="import_spotify_zip"
             app:title="Import Spotify history"
             app:summary="Load your Spotify export (ZIP or JSON) into Trends &amp; Discover" />
+
+        <Preference
+            app:key="import_apple_zip"
+            app:title="Import Apple Music history"
+            app:summary="Load your Apple Music Play Activity CSV or ZIP export" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Permissions &amp; Battery">

@@ -286,10 +286,37 @@ internal fun SettingsActivity.collapseCrossSourceDuplicates(rawRecent: List<Hist
 }
 
 internal fun SettingsActivity.renderNowLiveHistory() {
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val destinations = mutableListOf<String>()
+    if (prefs.getBoolean("enable_listenbrainz", true) && getEffectiveLbToken().isNotBlank()) destinations.add("ListenBrainz")
+    if (prefs.getBoolean("enable_lastfm", false) && SecurePrefs.getSecret(this, "lfm_session_key").isNotBlank()) destinations.add("Last.fm")
+    val players = mutableListOf<String>()
+    if (prefs.getBoolean("scrobble_poweramp", true)) players.add("Poweramp")
+    if (prefs.getBoolean("scrobble_yt_music", true)) players.add("YT Music")
+    if (prefs.getBoolean("scrobble_tunein", true)) players.add("TuneIn")
+    if (prefs.getBoolean("scrobble_spotify", false)) players.add("Spotify")
+    if (prefs.getBoolean("scrobble_apple_music", false)) players.add("Apple Music")
+    tvNowActiveTargets.text = if (destinations.isEmpty()) {
+        getString(R.string.now_targets_none)
+    } else {
+        val playerSuffix = if (players.isNotEmpty()) " • Watching ${players.joinToString(", ")}" else ""
+        getString(R.string.now_targets_line, destinations.joinToString(" + ")) + playerSuffix
+    }
+
     lifecycleScope.launch {
-        val rawRecent = withContext(Dispatchers.IO) { db.queryHistorySince(0L, limit = 18) }
+        val (todayCount, rawRecent) = withContext(Dispatchers.IO) {
+            val cal = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }
+            val startOfDaySec = cal.timeInMillis / 1000L
+            db.historyCountSince(startOfDaySec) to db.queryHistorySince(0L, limit = 24)
+        }
         if (isFinishing || isDestroyed) return@launch
-        val recent = collapseCrossSourceDuplicates(rawRecent, maxItems = 6)
+        tvNowTodayCount.text = getString(R.string.now_today_scrobbles, todayCount)
+        val recent = collapseCrossSourceDuplicates(rawRecent, maxItems = 8)
         nowLiveHistoryContainer.removeAllViews()
         if (recent.isEmpty()) {
             nowLiveHistoryContainer.addView(
@@ -369,34 +396,7 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
 }
 
 internal fun SettingsActivity.showAllHistorySheet() {
-    val dialog = BottomSheetDialog(this)
-    val scroll = android.widget.ScrollView(this).apply {
-        setBackgroundColor(getColor(R.color.app_card))
-    }
-    val root = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(18), dp(20), dp(22))
-    }
-    val title = TextView(this).apply {
-        text = getString(R.string.ui_real_time_scrobble_history)
-        setTextColor(getColor(R.color.app_text_primary))
-        textSize = 18f
-        setTypeface(typeface, android.graphics.Typeface.BOLD)
-        setPadding(0, 0, 0, dp(10))
-    }
-    root.addView(title)
-    lifecycleScope.launch {
-        val rows = withContext(Dispatchers.IO) { db.queryHistorySince(0L, limit = 80) }
-        if (!dialog.isShowing || isFinishing || isDestroyed) return@launch
-        val deduped = collapseCrossSourceDuplicates(rows, maxItems = 50)
-        val nowSec = System.currentTimeMillis() / 1000L
-        for (r in deduped) {
-            root.addView(buildHistoryFeedRow(r, nowSec))
-        }
-    }
-    scroll.addView(root)
-    dialog.setContentView(scroll)
-    dialog.show()
+    startActivity(Intent(this, HistoryActivity::class.java))
 }
 
 internal fun SettingsActivity.applyPillStyle(view: TextView, tone: Tone) {

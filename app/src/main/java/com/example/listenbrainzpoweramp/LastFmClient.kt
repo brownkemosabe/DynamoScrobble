@@ -277,14 +277,31 @@ class LastFmClient(
         }.getOrDefault(emptyList())
     }
 
+    data class RecentTracksPageResult(
+        val rows: List<HistoryListenRow>,
+        val totalPages: Int,
+        val rateLimited: Boolean,
+        val errorMessage: String = "",
+    )
+
     suspend fun getRecentTracks(
         apiKey: String,
         username: String,
         limit: Int = 200,
         page: Int = 1,
         fromSec: Long? = null,
-    ): List<HistoryListenRow> {
-        if (apiKey.isBlank() || username.isBlank()) return emptyList()
+    ): List<HistoryListenRow> = getRecentTracksPage(apiKey, username, limit, page, fromSec).rows
+
+    suspend fun getRecentTracksPage(
+        apiKey: String,
+        username: String,
+        limit: Int = 200,
+        page: Int = 1,
+        fromSec: Long? = null,
+    ): RecentTracksPageResult {
+        if (apiKey.isBlank() || username.isBlank()) {
+            return RecentTracksPageResult(emptyList(), 0, rateLimited = false, errorMessage = "Last.fm not configured")
+        }
         val params = mutableMapOf(
             "method" to "user.getRecentTracks",
             "api_key" to apiKey.trim(),
@@ -296,43 +313,11 @@ class LastFmClient(
         if (fromSec != null && fromSec > 0L) params["from"] = fromSec.toString()
         return runCatching {
             executeCancellable(Request.Builder().url(buildUrl(params)).get().build()) { resp ->
-                if (!resp.isSuccessful) return@executeCancellable emptyList()
-                val arr = JSONObject(resp.body?.string().orEmpty())
-                    .optJSONObject("recenttracks")
-                    ?.optJSONArray("track") ?: return@executeCancellable emptyList()
-                val out = mutableListOf<HistoryListenRow>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    if (o.optJSONObject("@attr")?.optString("nowplaying") == "true") continue
-                    val ts = o.optJSONObject("date")?.optString("uts")?.toLongOrNull() ?: continue
-                    val artist = o.optJSONObject("artist")?.optString("#text", "").orEmpty().trim()
-                    val title = o.optString("name", "").trim()
-                    val album = o.optJSONObject("album")?.optString("#text", "").orEmpty().trim()
-                    if (artist.isBlank() || title.isBlank()) continue
-                    out.add(
-                        HistoryListenRow(
-                            id = 0L,
-                            source = "Last.fm",
-                            artist = artist,
-                            title = title,
-                            album = album,
-                            normArtist = TrackNormalizer.normalizeArtist(artist),
-                            normTitle = TrackNormalizer.normalizeTitle(title),
-                            durationMs = 0L,
-                            listenedAt = ts,
-                            recordingMbid = o.optString("mbid", ""),
-                            releaseMbid = "",
-                            spotifyUri = "",
-                            genres = emptyList(),
-                            pillar = "",
-                            theme = "",
-                            loved = false,
-                        )
-                    )
-                }
-                out
+                parseRecentTracksJson(resp.code, resp.body?.string().orEmpty())
             }
-        }.getOrDefault(emptyList())
+        }.getOrElse {
+            RecentTracksPageResult(emptyList(), 0, rateLimited = false, errorMessage = it.message ?: "Network error")
+        }
     }
 
     private suspend fun postSigned(creds: LastFmCredentials, params: MutableMap<String, String>): SubmitResult {
@@ -406,6 +391,64 @@ class LastFmClient(
 
     companion object {
         const val FOURTEEN_DAYS_SEC = 14L * 24L * 3600L
+
+        internal fun parseRecentTracksJson(httpCode: Int, raw: String): RecentTracksPageResult {
+            if (httpCode == 429) {
+                return RecentTracksPageResult(emptyList(), 0, rateLimited = true, errorMessage = "Last.fm rate limit (HTTP 429)")
+            }
+            val root = runCatching { JSONObject(raw) }.getOrNull()
+            val errCode = root?.optInt("error", 0) ?: 0
+            if (errCode > 0) {
+                return RecentTracksPageResult(
+                    emptyList(),
+                    0,
+                    rateLimited = (errCode == 29),
+                    errorMessage = root?.optString("message", "Last.fm error $errCode") ?: "Last.fm error $errCode",
+                )
+            }
+            if (httpCode !in 200..299) {
+                return RecentTracksPageResult(emptyList(), 0, rateLimited = false, errorMessage = "Last.fm HTTP $httpCode")
+            }
+            if (root == null) {
+                return RecentTracksPageResult(emptyList(), 0, rateLimited = false, errorMessage = "Invalid Last.fm response")
+            }
+            val recentObj = root.optJSONObject("recenttracks")
+                ?: return RecentTracksPageResult(emptyList(), 0, rateLimited = false)
+            val totalPages = recentObj.optJSONObject("@attr")?.optString("totalPages")?.toIntOrNull() ?: 1
+            val arr = recentObj.optJSONArray("track")
+                ?: return RecentTracksPageResult(emptyList(), totalPages, rateLimited = false)
+            val out = mutableListOf<HistoryListenRow>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optJSONObject("@attr")?.optString("nowplaying") == "true") continue
+                val ts = o.optJSONObject("date")?.optString("uts")?.toLongOrNull() ?: continue
+                val artist = o.optJSONObject("artist")?.optString("#text", "").orEmpty().trim()
+                val title = o.optString("name", "").trim()
+                val album = o.optJSONObject("album")?.optString("#text", "").orEmpty().trim()
+                if (artist.isBlank() || title.isBlank()) continue
+                out.add(
+                    HistoryListenRow(
+                        id = 0L,
+                        source = "Last.fm",
+                        artist = artist,
+                        title = title,
+                        album = album,
+                        normArtist = TrackNormalizer.normalizeArtist(artist),
+                        normTitle = TrackNormalizer.normalizeTitle(title),
+                        durationMs = 0L,
+                        listenedAt = ts,
+                        recordingMbid = o.optString("mbid", ""),
+                        releaseMbid = "",
+                        spotifyUri = "",
+                        genres = emptyList(),
+                        pillar = "",
+                        theme = "",
+                        loved = false,
+                    )
+                )
+            }
+            return RecentTracksPageResult(out, totalPages, rateLimited = false)
+        }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

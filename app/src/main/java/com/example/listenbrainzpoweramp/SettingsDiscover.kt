@@ -58,29 +58,6 @@ internal fun SettingsActivity.selectDiscoverAllFilterSilently() {
     suppressDiscoverChipListener = false
 }
 
-internal fun SettingsActivity.triggerCrateDig() {
-    val lbToken = getEffectiveLbToken()
-    val dgToken = SecurePrefs.getSecret(this, "discogs_token")
-    if (lbToken.isBlank() && dgToken.isBlank()) {
-        Toast.makeText(this, getString(R.string.ui_connect_listenbrainz_or_discog), Toast.LENGTH_SHORT).show()
-        return
-    }
-    selectDiscoverAllFilterSilently()
-    tvDiscoverStatus.text = getString(R.string.ui_digging_rare_crates_iconic_lab)
-    lifecycleScope.launch {
-        val picks = withContext(Dispatchers.IO) {
-            discoveryEngine.generateCrateDigPicks(lbToken, dgToken)
-        }
-        if (isFinishing || isDestroyed) return@launch
-        if (picks.isNotEmpty()) {
-            cachedDiscoveryPicks = picks
-        } else {
-            Toast.makeText(this@triggerCrateDig, getString(R.string.ui_no_crate_picks_returned_try_ag), Toast.LENGTH_SHORT).show()
-        }
-        renderDiscoverCards()
-    }
-}
-
 internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     val dgToken = SecurePrefs.getSecret(this, "discogs_token")
     val dialog = BottomSheetDialog(this)
@@ -360,7 +337,8 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
     val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
     val dgToken = SecurePrefs.getSecret(this, "discogs_token")
 
-    tvDiscoverStatus.text = getString(R.string.ui_updating_picks)
+    val deepCutsOnly = (selectedDiscoverFilter == "Deep Cuts")
+    tvDiscoverStatus.text = if (deepCutsOnly) getString(R.string.ui_digging_deep_cuts) else getString(R.string.ui_updating_picks)
     val hadPicks = cachedDiscoveryPicks.isNotEmpty()
     if (!hadPicks) {
         discoverCardsContainer.removeAllViews()
@@ -370,12 +348,21 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
         val result = withContext(Dispatchers.IO) {
             kotlinx.coroutines.withTimeoutOrNull(75_000L) {
                 runCatching {
-                    val p = discoveryEngine.generatePicks(
-                        lbUsername = lbUser,
-                        lbToken = lbToken,
-                        lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
-                        discogsToken = dgToken,
-                    )
+                    val p = if (deepCutsOnly) {
+                        val freshDeep = discoveryEngine.generateDeepCutPicks(lbToken, dgToken)
+                        if (freshDeep.isNotEmpty()) {
+                            cachedDiscoveryPicks.filter { it.lane != "Deep Cuts" } + freshDeep
+                        } else {
+                            cachedDiscoveryPicks
+                        }
+                    } else {
+                        discoveryEngine.generatePicks(
+                            lbUsername = lbUser,
+                            lbToken = lbToken,
+                            lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
+                            discogsToken = dgToken,
+                        )
+                    }
                     p to db.getListeningList().size
                 }.getOrNull()
             }
@@ -509,6 +496,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
 
 internal fun SettingsActivity.bindLaneBadge(tv: TextView, lane: String) {
     val (label, bgColor) = when (lane) {
+        "Deep Cuts" -> "Deep Cuts" to 0xFF33261E.toInt()
         "Pathbreaking" -> "Something Different" to 0xFF3E271E.toInt()
         "Fresh" -> "New Releases" to 0xFF1E3329.toInt()
         "Builds On" -> "Because You Listen" to 0xFF1F2D3D.toInt()
@@ -627,6 +615,7 @@ internal fun SettingsActivity.showDefaultStreamerPicker() {
             val value = if (which == 0) "" else (options[which - 1].packageName ?: "WEB")
             PreferenceManager.getDefaultSharedPreferences(this)
                 .edit().putString("preferred_streamer_pkg", value).apply()
+            (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
         }
         .show()
 }

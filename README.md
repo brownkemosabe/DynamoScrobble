@@ -24,9 +24,9 @@ Nothing showing up? Check notification access, battery optimisation, and that th
 |---|---|---|
 | Poweramp, YouTube Music, TuneIn | On | Plays are sent to ListenBrainz and Last.fm. |
 | Spotify | Off | Leave off if Spotify is already connected to ListenBrainz or Last.fm, otherwise plays are counted twice. You still see a live preview. |
-| Apple Music | Off | Scrobbling works. To bring in old history, import your Apple Play Activity CSV/ZIP from the menu. |
+| Apple Music | Off | Scrobbling works. To bring in old history, import your Apple Play Activity CSV/ZIP in **Settings -> History & Imports**. |
 
-Spotify history: request your "Extended streaming history" from Spotify privacy settings (it can take days to arrive), then import the ZIP or JSON from the menu.
+Spotify history: request your "Extended streaming history" from Spotify privacy settings (it can take days to arrive), then import the ZIP or JSON in **Settings -> History & Imports**.
 
 ---
 
@@ -39,9 +39,10 @@ Spotify history: request your "Extended streaming history" from Spotify privacy 
   - **Apple Music** (`com.apple.android.music`, default OFF) — MediaSession scrobbling + Play Activity CSV/ZIP import.
 - **Dual Scrobble Destinations + Discogs:** Send plays to **ListenBrainz** and **Last.fm** (tokens/keys stored via Android Keystore AES-256-GCM) with retry queues, plus optional **Discogs** token cross-referencing for styles, landmark albums, and liner notes.
 - **Auto-Sleep / Auto-Wake:** Shuts down the foreground service 15 seconds after enabled players pause/stop, and wakes automatically on playback without letting stale sticky broadcasts re-scrobble.
-- **Live Scrobble History (`Now` tab):** Real-time local + ListenBrainz feed refreshed every 15s and on play events, with cross-source deduplication.
-- **Trends Tab (Zero-Lag On-Device SQLite):** Syncs ListenBrainz, Last.fm, Spotify ZIP/JSON, and Apple Music CSV/ZIP into local SQLite for **7D / 30D / 1Y / All-Time** breakdowns, **24h Listening Clock**, **Taste Evolution (7d vs 30d)**, and interactive subgenre exploration.
-- **Discover & Listening List Tab:** Surfaces **Pathbreaking**, **Fresh Releases**, **Builds On** (including Sonic Bridges), **Weekly Gems**, and **Crate Dig** picks with 1-tap streamer launch and `+ Save` -> auto-clearing Listening List.
+- **Now & Exhaustive History (`Now` tab -> `View all`):** Real-time live track status, Today's Session counter & active destinations, recent plays, plus full-screen keyset-paged History across all logged scrobbles with a persistent right scrollbar, `MMM yyyy` date scrubber, search, and source filters.
+- **Trends Tab (Zero-Lag On-Device SQLite):** Syncs ListenBrainz, Last.fm, Spotify ZIP/JSON, and Apple Music CSV/ZIP into local SQLite for **7D / 30D / 1Y / All-Time** breakdowns, **24h Listening Clock**, **Taste Evolution (7d vs 30d)**, distinct **Jazz / Soul / Blues** genre groups, playback-app **Players** attribution, and subgenre exploration.
+- **Discover Tab:** Surfaces **Deep Cuts** (1-3 play archive + classic labels), **Something Different**, **New Releases**, **Because You Listen**, **Weekly Picks**, and **Listeners Like You**, with a single `Refresh` action scoped cleanly to the selected mode.
+- **Singular Settings Screen (Top-Right Gear):** Holds all accounts, player switches, appearance & accent colors, default music app, History & Imports, permissions, How to Use, Playback & Sync Activity, and Advanced Track Filters.
 
 ---
 

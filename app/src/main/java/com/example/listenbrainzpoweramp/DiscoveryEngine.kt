@@ -35,7 +35,9 @@ private val GENRE_GROUP_TAGS = mapOf(
     "Rock & Alt" to "alternative rock",
     "Acoustic & Singer-Songwriter" to "indie folk",
     "Electronic & Ambient" to "electronic",
-    "Jazz, Soul & Blues" to "jazz fusion",
+    "Jazz" to "jazz",
+    "Soul" to "soul",
+    "Blues" to "blues",
     "Indian & World" to "world",
     "Pop & Hip-Hop" to "indie pop",
 )
@@ -128,11 +130,42 @@ class DiscoveryEngine(
         return (first + second).distinctBy { "${it.artist.lowercase()}|${it.album.lowercase()}" }.take(3)
     }
 
-    suspend fun generateCrateDigPicks(
+    suspend fun generateDeepCutPicks(
         lbToken: String,
         discogsToken: String,
     ): List<DiscoveryPick> {
         val picks = mutableListOf<DiscoveryPick>()
+        val now = System.currentTimeMillis() / 1000L
+        val recentRows = db.queryHistorySince(now - 30L * 86_400L, limit = 5_000)
+        val allHistory = db.queryHistorySince(0L, limit = 30_000)
+        val allPlayedKeys = allHistory.map { "${it.normArtist}|${it.normTitle}" }.toHashSet()
+
+        // 1. Dig into the user's own 1-3 play long-tail archive not heard in the past 14 days
+        val longTailArtists = db.queryLongTailArtists(excludeAfterTs = now - 14L * 86_400L, limit = 6)
+        val tagsMap = db.getAllArtistTagsMap()
+        if (lbToken.isNotBlank()) {
+            for (archiveArtist in longTailArtists.take(2)) {
+                val primary = TrackNormalizer.primaryArtist(archiveArtist)
+                if (primary.isBlank()) continue
+                delay(200L)
+                picks.addAll(
+                    fetchLbRadioPrompt(
+                        prompt = "artist:($primary)",
+                        reason = "Deeper cut from an artist you played 1-3 times: $archiveArtist",
+                        lane = "Deep Cuts",
+                        mode = "hard",
+                        token = lbToken,
+                        excludeKeys = allPlayedKeys,
+                        limit = 3,
+                    )
+                )
+            }
+        }
+
+        // 2. Pair with landmark catalog & iconic label releases in matching or classic deep-cut styles
+        val userLongTailStyle = longTailArtists.firstNotNullOfOrNull { a ->
+            tagsMap[TrackNormalizer.normalizeArtist(a)]?.tags?.firstOrNull { it.length in 3..26 }
+        }
         val crateStyles = listOf(
             "Spiritual Jazz", "Modal Jazz", "Soul-Jazz", "Post-Bop", "Afrobeat",
             "Krautrock", "Dub", "Bossa Nova", "Shoegaze", "Trip Hop", "Desert Blues",
@@ -140,7 +173,7 @@ class DiscoveryEngine(
         val iconicLabels = listOf(
             "Blue Note", "Impulse!", "ECM Records", "Prestige", "Warp Records", "4AD", "Strut",
         )
-        val chosenStyle = crateStyles.random()
+        val chosenStyle = userLongTailStyle ?: crateStyles.random()
         val chosenLabel = iconicLabels.random()
 
         if (discogsToken.isNotBlank()) {
@@ -151,7 +184,7 @@ class DiscoveryEngine(
                         artist = rel.artist,
                         title = rel.album,
                         album = rel.album,
-                        lane = "Pathbreaking",
+                        lane = "Deep Cuts",
                         reason = "Deep cut in $chosenStyle" + if (meta.isNotBlank()) " • $meta" else "",
                     )
                 )
@@ -163,7 +196,7 @@ class DiscoveryEngine(
                         artist = rel.artist,
                         title = rel.album,
                         album = rel.album,
-                        lane = "Builds On",
+                        lane = "Deep Cuts",
                         reason = buildString {
                             append("From the $chosenLabel label")
                             if (rel.year.isNotBlank()) append(" (${rel.year})")
@@ -177,16 +210,16 @@ class DiscoveryEngine(
             picks.addAll(
                 fetchLbRadioPrompt(
                     prompt = "tag:(${chosenStyle.lowercase(java.util.Locale.US)})",
-                    reason = "Rare $chosenStyle cuts most people miss",
-                    lane = "Pathbreaking",
+                    reason = "Rare $chosenStyle cuts most listeners miss",
+                    lane = "Deep Cuts",
                     mode = "hard",
                     token = lbToken,
-                    excludeKeys = emptySet(),
+                    excludeKeys = allPlayedKeys + recentRows.map { "${it.normArtist}|${it.normTitle}" }.toSet(),
                     limit = 5,
                 )
             )
         }
-        val (verified, _) = DynamoQaGate.verifyRecommendations(picks, emptySet())
+        val (verified, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
         return verified
     }
 
@@ -435,6 +468,9 @@ class DiscoveryEngine(
         if (lbUsername.isNotBlank()) {
             fetchCollaborativePicks(lbUsername, allPlayedKeys).forEach { addIfNew(it) }
         }
+
+        // 6. DEEP CUTS: Long-tail 1-3 play artists + iconic label/style cuts (own lane, never replaces main picks)
+        generateDeepCutPicks(lbToken, discogsToken).take(8).forEach { addIfNew(it) }
 
         val (verifiedPicks, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
         return verifiedPicks

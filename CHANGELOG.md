@@ -1,5 +1,17 @@
 # Changelog
 
+> **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
+
+## [0.390] - 2026-12-15
+### Refactored & Added (Council-Guided Architecture & Full History Ledger)
+- **Singular Settings Screen (Top-Right Gear):** Moved every preference, account setup, player toggle, appearance/accent theme selector, default music app picker, History & Imports row, permissions, How to Use, Playback & Sync Activity, and Advanced Track Filters into one unified **Settings** section opened via the top-right gear icon (`btn_open_settings`), retiring the overflow `⋮` menu and separating `Now`, `Trends`, and `Discover` cleanly.
+- **Full-Screen Exhaustive History (`HistoryActivity`):** Replacing the 50-item BottomSheet, **Recently played -> View all** now opens a full-screen `RecyclerView` paged in 300-row SQLite keyset batches (`listened_at < ? OR (listened_at = ? AND id < ?)`) across your entire scrobble history until exhausted, with a persistent right-edge scrollbar, interactive `MMM yyyy` date scrubber, text search, and source filter chips.
+- **Symmetrical `History & Imports`:** Paired `Sync ListenBrainz history` and `Sync full ListenBrainz history` with `Sync Last.fm history` (rate-limit/HTTP 429 safe with persisted timestamp cursor), and paired `Import Spotify history` with `Import Apple Music history`.
+- **Discover `Deep Cuts` Mode + Single `Refresh`:** Replaced the clashing top `Deep Cuts` button (`btn_crate_dig`) with a `Deep Cuts` filter chip backed by your own SQLite 1-3 play long-tail archive plus classic labels, leaving `Refresh` as the single non-destructive refresh action scoped to the active mode.
+
+- **Now Tab Focus (`SettingsNow`):** Moved Settings out to its own top-right gear destination; added Today's Session pulse (`Today: X scrobbles`, active destinations & watched players, 1-tap `Activity`) and expanded `Recently played` to 8 items + unlimited `View all`.
+- **Distinct Genres & Accurate Players (`TrendsCalculator` / `DynamoDbHelper` v4):** Split `Jazz, Soul & Blues` into distinct `Jazz`, `Soul`, and `Blues` groups (DB v4 migrates existing pillars cleanly); excluded non-player cache labels (`ListenBrainz`, `Last.fm`) from `Players` while attributing rows carrying `spotify_uri` / `origin_url` to their real playback app.
+
 ## [3.8.6] - 2026-12-15
 ### Changed
 - **Genres stay plain:** Trends "Your Music Mix" shows only real genre groups (Rock & Alt, Jazz, Soul & Blues, Electronic & Ambient, Acoustic & Singer-Songwriter, Indian & World, Pop & Hip-Hop). Mood labels such as "High-Energy & Anthemic" and Every Noise cluster names no longer appear. Discover's "Because you love ..." reason also uses these names.

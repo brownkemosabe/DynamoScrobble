@@ -100,9 +100,8 @@ class HistorySyncManager(
             val album = meta.optString("release_name", "").trim()
             val info = meta.optJSONObject("additional_info")
             val mbidMap = meta.optJSONObject("mbid_mapping")
-            val player = info?.optString("media_player", "")?.takeIf { it.isNotBlank() }
-                ?: info?.optString("music_service", "")?.takeIf { it.isNotBlank() }
-                ?: "ListenBrainz"
+            val spotifyUri = info?.optString("spotify_id", "").orEmpty()
+            val player = resolveListenSource(info, spotifyUri)
             rows.add(
                 HistoryListenRow(
                     id = 0L,
@@ -118,7 +117,7 @@ class HistorySyncManager(
                         ?: mbidMap?.optString("recording_mbid", "").orEmpty(),
                     releaseMbid = info?.optString("release_mbid", "")?.takeIf { it.isNotBlank() }
                         ?: mbidMap?.optString("release_mbid", "").orEmpty(),
-                    spotifyUri = info?.optString("spotify_id", "").orEmpty(),
+                    spotifyUri = spotifyUri,
                     genres = emptyList(),
                     pillar = "",
                     theme = "",
@@ -211,15 +210,13 @@ class HistorySyncManager(
                 val info = meta.optJSONObject("additional_info")
                 val mbidMap = meta.optJSONObject("mbid_mapping")
 
-                val player = info?.optString("media_player", "")?.takeIf { it.isNotBlank() }
-                    ?: info?.optString("music_service", "")?.takeIf { it.isNotBlank() }
-                    ?: "ListenBrainz"
+                val spotifyUri = info?.optString("spotify_id", "").orEmpty()
+                val player = resolveListenSource(info, spotifyUri)
                 val durMs = info?.optLong("duration_ms", 0L) ?: 0L
                 val recMbid = info?.optString("recording_mbid", "")?.takeIf { it.isNotBlank() }
                     ?: mbidMap?.optString("recording_mbid", "").orEmpty()
                 val relMbid = info?.optString("release_mbid", "")?.takeIf { it.isNotBlank() }
                     ?: mbidMap?.optString("release_mbid", "").orEmpty()
-                val spotifyUri = info?.optString("spotify_id", "").orEmpty()
 
                 rows.add(
                     HistoryListenRow(
@@ -265,6 +262,25 @@ class HistorySyncManager(
         return HistorySyncResult(fetchedTotal, insertedTotal, "Synced $insertedTotal new listen(s)")
     }
 
+    private fun resolveListenSource(info: JSONObject?, spotifyUri: String): String {
+        fun cleanField(key: String): String? =
+            info?.optString(key, "")?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        val raw = cleanField("media_player")
+            ?: cleanField("music_service")
+            ?: cleanField("music_service_name")
+            ?: cleanField("listening_from")
+        if (!raw.isNullOrBlank()) return raw
+        if (spotifyUri.contains("spotify", ignoreCase = true)) return "Spotify"
+        val origin = info?.optString("origin_url", "").orEmpty().lowercase(java.util.Locale.US)
+        return when {
+            "spotify" in origin -> "Spotify"
+            "youtube" in origin || "youtu.be" in origin -> "YouTube Music"
+            "tunein" in origin -> "TuneIn Radio"
+            "music.apple" in origin -> "Apple Music"
+            else -> "ListenBrainz"
+        }
+    }
+
     private fun encPath(segment: String): String =
         java.net.URLEncoder.encode(segment.trim(), "UTF-8").replace("+", "%20")
 
@@ -294,21 +310,46 @@ class HistorySyncManager(
         apiKey: String,
         username: String,
         maxPages: Int = 5,
+        onProgress: (String) -> Unit = {},
     ): HistorySyncResult {
         if (apiKey.isBlank() || username.isBlank()) {
-            return HistorySyncResult(0, 0, "Last.fm not configured")
+            return HistorySyncResult(0, 0, "Connect Last.fm first")
         }
-        val fromSec = db.latestHistoryTs("Last.fm").takeIf { it > 0L }
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val savedCursor = prefs.getLong("lfm_last_synced_ts", 0L)
+        val fromSec = (if (savedCursor > 0L) savedCursor else db.latestHistoryTs("Last.fm")).takeIf { it > 0L }
         var fetched = 0
         var inserted = 0
+        var newestSeen = savedCursor
+        var rateLimited = false
+        var errMsg = ""
         for (page in 1..maxPages) {
-            val batch = client.getRecentTracks(apiKey, username, limit = 200, page = page, fromSec = fromSec)
-            if (batch.isEmpty()) break
-            fetched += batch.size
-            inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L)
-            if (batch.size < 200) break
-            delay(350L)
+            onProgress("Syncing Last.fm page $page ($fetched fetched)...")
+            val res = client.getRecentTracksPage(apiKey, username, limit = 200, page = page, fromSec = fromSec)
+            if (res.rateLimited) {
+                rateLimited = true
+                errMsg = res.errorMessage
+                break
+            }
+            if (res.errorMessage.isNotBlank() && res.rows.isEmpty()) {
+                errMsg = res.errorMessage
+                break
+            }
+            if (res.rows.isEmpty()) break
+            fetched += res.rows.size
+            res.rows.maxOfOrNull { it.listenedAt }?.let { if (it > newestSeen) newestSeen = it }
+            inserted += db.insertHistoryBatch(res.rows, dedupWindowSec = 120L)
+            if (page >= res.totalPages || res.rows.size < 200) break
+            delay(450L)
         }
-        return HistorySyncResult(fetched, inserted, "Last.fm: +$inserted listen(s)")
+        if (newestSeen > savedCursor && !rateLimited && errMsg.isBlank()) {
+            prefs.edit().putLong("lfm_last_synced_ts", newestSeen).apply()
+        }
+        val msg = when {
+            rateLimited -> "Last.fm rate limit reached - saved $inserted new plays so far. Try again in a minute."
+            errMsg.isNotBlank() && fetched == 0 -> errMsg
+            else -> "Last.fm: +$inserted new (${fetched - inserted} already cached)"
+        }
+        return HistorySyncResult(fetched, inserted, msg)
     }
 }

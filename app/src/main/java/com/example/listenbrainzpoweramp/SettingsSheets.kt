@@ -51,29 +51,12 @@ import com.example.listenbrainzpoweramp.SettingsActivity.SettingsFragment
 // Overflow menu, accent picker, connect sheets (ListenBrainz token, Last.fm, Discogs), How to Use, activity log, battery prompt.
 // Members they use are `internal` in SettingsActivity.kt.
 
-internal fun SettingsActivity.showMoreMenu(anchor: View) {
-    val popup = android.widget.PopupMenu(this, anchor)
-    val menu = popup.menu
-    menu.add(0, 1, 0, "Import Spotify History")
-    menu.add(0, 2, 1, "Import Apple Music History")
-    menu.add(0, 3, 2, "Sync Full Listening History")
-    menu.add(0, 4, 3, "Appearance & Accent Color")
-    menu.add(0, 5, 4, "Playback & Sync Activity")
-    menu.add(0, 6, 5, "Default music app: ${defaultStreamerLabel()}")
-    menu.add(0, 7, 6, "How to Use")
-    popup.setOnMenuItemClickListener { item ->
-        when (item.itemId) {
-            1 -> launchSpotifyZipPicker()
-            2 -> appleMusicPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/zip", "*/*"))
-            3 -> runFullBackfillSync()
-            4 -> showAccentThemeSheet()
-            5 -> showActivityLogSheet()
-            6 -> showDefaultStreamerPicker()
-            7 -> showHowToUseSheet()
-        }
-        true
-    }
-    popup.show()
+internal fun SettingsActivity.accentDisplayName(key: String): String = when (key) {
+    "emerald" -> "Vinyl Emerald"
+    "cyan" -> "Electric Cyan"
+    "crimson" -> "Studio Crimson"
+    "violet" -> "Midnight Violet"
+    else -> "Dynamo Amber"
 }
 
 internal fun SettingsActivity.showAccentThemeSheet() {

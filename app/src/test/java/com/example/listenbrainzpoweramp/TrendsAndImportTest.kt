@@ -53,7 +53,9 @@ class TrendsAndImportTest {
         )
         val pillars = listOf(
             UserPillar(1, "Rock & Alt", listOf("rock", "alt"), 1),
-            UserPillar(2, "Jazz, Soul & Blues", listOf("jazz"), 2),
+            UserPillar(2, "Jazz", listOf("jazz"), 2),
+            UserPillar(3, "Soul", listOf("soul"), 3),
+            UserPillar(4, "Blues", listOf("blues"), 4),
         )
         val report = TrendsCalculator.compute(rows, emptyMap(), pillars)
         assertEquals(3, report.totalListens)
@@ -63,6 +65,32 @@ class TrendsAndImportTest {
         assertEquals("Everlong", report.topTracks.first().title)
         assertEquals(2, report.topTracks.first().count)
         assertTrue(report.pillars.any { it.name == "Rock & Alt" && it.count == 2 })
+        assertTrue(report.pillars.any { it.name == "Jazz" && it.count == 1 })
+    }
+
+    @Test
+    fun trendsExcludesListenBrainzFromPlayersAndSegmentsSpotifyUri() {
+        val rows = listOf(
+            HistoryListenRow(1, "Poweramp", "Miles Davis", "So What", "", "miles davis", "so what", 300_000L, 1_700_000_000L, "", "", "", listOf("jazz"), "", "", false),
+            HistoryListenRow(2, "ListenBrainz", "Bill Evans", "Peace Piece", "", "bill evans", "peace piece", 300_000L, 1_700_001_000L, "", "", "https://open.spotify.com/track/123", listOf("jazz"), "", "", false),
+            HistoryListenRow(3, "ListenBrainz", "Otis Redding", "Try a Little Tenderness", "", "otis redding", "try a little tenderness", 200_000L, 1_700_002_000L, "", "", "", listOf("soul"), "", "", false),
+            HistoryListenRow(4, "Last.fm", "B.B. King", "The Thrill Is Gone", "", "bb king", "the thrill is gone", 250_000L, 1_700_003_000L, "", "", "", listOf("blues"), "", "", false),
+        )
+        val pillars = listOf(
+            UserPillar(1, "Jazz", listOf("jazz"), 1),
+            UserPillar(2, "Soul", listOf("soul"), 2),
+            UserPillar(3, "Blues", listOf("blues"), 3),
+        )
+        val report = TrendsCalculator.compute(rows, emptyMap(), pillars)
+        // Only Poweramp (1) and Spotify-URI-attributed ListenBrainz row (1) appear in Players -> 50/50 split.
+        assertEquals(setOf("Poweramp", "Spotify"), report.players.map { it.name }.toSet())
+        assertTrue(report.players.none { it.name == "ListenBrainz" || it.name == "Last.fm" })
+        assertEquals(50, report.players.first { it.name == "Poweramp" }.percent)
+        assertEquals(50, report.players.first { it.name == "Spotify" }.percent)
+        // Jazz, Soul, Blues remain distinct in Music Mix
+        assertTrue(report.pillars.any { it.name == "Jazz" && it.count == 2 })
+        assertTrue(report.pillars.any { it.name == "Soul" && it.count == 1 })
+        assertTrue(report.pillars.any { it.name == "Blues" && it.count == 1 })
     }
 
     @Test
@@ -94,5 +122,36 @@ class TrendsAndImportTest {
         )
         assertEquals(2, verified.size)
         assertEquals(2, rejected)
+    }
+
+    @Test
+    fun lastFmRecentTracksParserHandlesRateLimitsAndSkipsNowPlaying() {
+        val rl = LastFmClient.parseRecentTracksJson(200, """{"error":29,"message":"Rate limit exceeded"}""")
+        assertTrue(rl.rateLimited)
+        assertEquals("Rate limit exceeded", rl.errorMessage)
+
+        val http429 = LastFmClient.parseRecentTracksJson(429, "")
+        assertTrue(http429.rateLimited)
+
+        val ok = LastFmClient.parseRecentTracksJson(
+            200,
+            """
+            {
+              "recenttracks": {
+                "@attr": {"totalPages": "4"},
+                "track": [
+                  {"@attr": {"nowplaying": "true"}, "name": "Live Song", "artist": {"#text": "Bill Evans"}},
+                  {"name": "Blue in Green", "artist": {"#text": "Miles Davis"}, "album": {"#text": "Kind of Blue"}, "date": {"uts": "1735700000"}, "mbid": "abc"}
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+        assertTrue(!ok.rateLimited)
+        assertEquals(4, ok.totalPages)
+        assertEquals(1, ok.rows.size)
+        assertEquals("Miles Davis", ok.rows.first().artist)
+        assertEquals("Blue in Green", ok.rows.first().title)
+        assertEquals(1735700000L, ok.rows.first().listenedAt)
     }
 }

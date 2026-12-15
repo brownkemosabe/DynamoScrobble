@@ -38,7 +38,7 @@ class StressTestSuite {
         }
         val pillars = listOf(
             UserPillar(1, "Rock & Alt", listOf("rock", "alt"), 1),
-            UserPillar(2, "Jazz, Soul & Blues", listOf("jazz"), 2),
+            UserPillar(2, "Jazz", listOf("jazz"), 2),
         )
         val t0 = System.currentTimeMillis()
         val report = TrendsCalculator.compute(rows, emptyMap(), pillars)
