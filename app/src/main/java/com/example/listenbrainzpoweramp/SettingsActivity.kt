@@ -308,7 +308,6 @@ class SettingsActivity : AppCompatActivity() {
 
         // Trends controls
         findViewById<MaterialButton>(R.id.btn_trends_sync).setOnClickListener { triggerHistorySync() }
-        findViewById<MaterialButton>(R.id.btn_trends_import_spotify).setOnClickListener { launchSpotifyZipPicker() }
         findViewById<MaterialButton>(R.id.btn_edit_pillars).setOnClickListener { showEditPillarsDialog() }
         findViewById<ChipGroup>(R.id.chip_group_range).setOnCheckedStateChangeListener { _, checkedIds ->
             selectedTrendsRangeDays = when (checkedIds.firstOrNull()) {
@@ -372,8 +371,17 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.nav_now -> renderNowLiveHistory()
                 R.id.nav_trends -> renderTrends()
                 R.id.nav_discover -> {
-                    if (cachedDiscoveryPicks.isEmpty()) refreshDiscoverPicks(forceNetwork = false)
-                    else renderDiscoverCards()
+                    if (cachedDiscoveryPicks.isEmpty()) {
+                        // Show the last picks instantly, then refresh quietly if they are stale.
+                        val (saved, savedAt) = loadSavedDiscoverPicks()
+                        if (saved.isNotEmpty()) {
+                            cachedDiscoveryPicks = saved
+                            renderDiscoverCards()
+                            if (System.currentTimeMillis() - savedAt > 30 * 60 * 1000L) refreshDiscoverPicks(forceNetwork = false)
+                        } else {
+                            refreshDiscoverPicks(forceNetwork = false)
+                        }
+                    } else renderDiscoverCards()
                 }
             }
             true
@@ -506,7 +514,7 @@ class SettingsActivity : AppCompatActivity() {
             tvTrendsEvolution.text = evolution.summaryLine
 
             if (report.totalListens == 0) {
-                tvTrendsSyncStatus.text = "Independent Explore mode (0 personal listens cached). Tap any style/genre below or Sync History."
+                tvTrendsSyncStatus.text = "Independent Explore mode (0 personal listens cached). Tap any style or genre below, or tap Sync."
                 tvKpiListens.text = "0"
                 tvKpiHours.text = "0.0h"
                 tvKpiArtists.text = "0"
@@ -1110,6 +1118,38 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveDiscoverPicks(picks: List<DiscoveryPick>) {
+        val arr = org.json.JSONArray()
+        picks.forEach {
+            arr.put(
+                org.json.JSONObject()
+                    .put("a", it.artist).put("t", it.title).put("al", it.album).put("l", it.lane)
+                    .put("r", it.reason).put("m", it.recordingMbid).put("s", it.spotifyUri)
+            )
+        }
+        PreferenceManager.getDefaultSharedPreferences(this).edit()
+            .putString("discover_cache", arr.toString())
+            .putLong("discover_cache_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>, Long> {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val raw = prefs.getString("discover_cache", null) ?: return emptyList<DiscoveryPick>() to 0L
+        val picks = runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                DiscoveryPick(
+                    artist = o.optString("a"), title = o.optString("t"), album = o.optString("al"),
+                    lane = o.optString("l"), reason = o.optString("r"),
+                    recordingMbid = o.optString("m"), spotifyUri = o.optString("s"),
+                ).takeIf { it.artist.isNotBlank() && it.title.isNotBlank() }
+            }
+        }.getOrDefault(emptyList())
+        return picks to prefs.getLong("discover_cache_at", 0L)
+    }
+
     private fun refreshDiscoverPicks(forceNetwork: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
@@ -1117,8 +1157,9 @@ class SettingsActivity : AppCompatActivity() {
         val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
         val dgToken = SecurePrefs.getSecret(this, "discogs_token")
 
-        tvDiscoverStatus.text = "Finding music for you..."
-        if (cachedDiscoveryPicks.isEmpty()) {
+        tvDiscoverStatus.text = "Updating picks..."
+        val hadPicks = cachedDiscoveryPicks.isNotEmpty()
+        if (!hadPicks) {
             discoverCardsContainer.removeAllViews()
             addEmptyDiscoverNote("Finding music based on what you play. The first search can take up to a minute.")
         }
@@ -1137,13 +1178,15 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
             if (result == null) {
-                tvDiscoverStatus.text = "Couldn't load picks"
+                tvDiscoverStatus.text = "Couldn't refresh picks"
+                if (hadPicks) return@launch
                 discoverCardsContainer.removeAllViews()
                 addEmptyDiscoverNote("We couldn't reach the music services. Check your connection and tap Refresh to try again.")
                 return@launch
             }
             val (picks, listSize) = result
             cachedDiscoveryPicks = picks
+            saveDiscoverPicks(picks)
             tvDiscoverStatus.text = "${picks.size} new picks • $listSize saved"
             renderDiscoverCards()
         }
@@ -1472,7 +1515,13 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             val filtered = if (selectedDiscoverFilter == "All") {
-                cachedDiscoveryPicks
+                // Mix the categories so the first screen shows variety, not 8 picks from one lane.
+                val groups = cachedDiscoveryPicks.groupBy { it.lane }.values.map { it.toMutableList() }
+                val mixed = ArrayList<DiscoveryPick>(cachedDiscoveryPicks.size)
+                while (groups.any { it.isNotEmpty() }) {
+                    for (g in groups) if (g.isNotEmpty()) mixed.add(g.removeAt(0))
+                }
+                mixed
             } else {
                 cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter }
             }

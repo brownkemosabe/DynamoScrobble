@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.8.3] - 2026-12-15
+### Changed (Trends and Discover)
+- **Discover categories use familiar names:** Something Different, New Releases, Because You Listen, Weekly Picks, Listeners Like You, Deep Cuts. Reasons read as plain sentences ("Because you listen to X", "Played by listeners with a taste like yours").
+- **New source - ListenBrainz collaborative filtering:** recommendations from listeners with similar taste, limited to tracks you have not heard.
+- **Discover loads instantly:** last picks are cached and shown on open, refreshed quietly when older than 30 minutes. First load shows a status line instead of a blank screen; 75s timeout with a retry message. "All" view mixes categories.
+- **Trends:** "How your taste is shifting" is written in plain language. Range chips lead; Sync is a small action beside the cache status. Import Spotify moved out of Trends (menu only).
+- **Discover header:** status line on its own row; Deep Cuts / App / Refresh are equal 48dp buttons.
+
 ## [3.8.2] - 2026-12-15
 ### Fixed (Council + QA review)
 - **Scrobble timestamp (`ScrobbleEngine`):** `listened_at` is now the time playback started, not the time the scrobble threshold was reached. Fixes history ordering and cross-source dedup.
