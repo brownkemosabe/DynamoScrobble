@@ -7,6 +7,7 @@
 - **Touch targets:** every button is at least 48dp.
 - **Smaller app:** release builds shrink code and resources (R8). New `r8check` build type for device-testing the shrinker.
 - **Discover cards:** removed the redundant "Apps" button; Play asks which app when no default is set.
+- **Default music app** moved out of the Discover header into the ⋮ menu ("Default music app: <name>"). Discover's header is now just Deep Cuts and Refresh.
 
 ## [3.8.3] - 2026-12-15
 ### Changed (Trends and Discover)

@@ -112,7 +112,6 @@ class SettingsActivity : AppCompatActivity() {
 
     // Discover Tab Views
     private lateinit var tvDiscoverStatus: TextView
-    private lateinit var btnDefaultStreamer: MaterialButton
     private lateinit var discoverCardsContainer: LinearLayout
     private var cachedDiscoveryPicks: List<DiscoveryPick> = emptyList()
     private var selectedDiscoverFilter: String = "All"
@@ -274,10 +273,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btn_now_view_all_history).setOnClickListener { showAllHistorySheet() }
 
         tvDiscoverStatus = findViewById(R.id.tv_discover_status)
-        btnDefaultStreamer = findViewById(R.id.btn_default_streamer)
         discoverCardsContainer = findViewById(R.id.discover_cards_container)
-        updateDefaultStreamerLabel()
-        btnDefaultStreamer.setOnClickListener { showDefaultStreamerPicker() }
 
         val moreBtn = findViewById<ImageButton>(R.id.btn_more_menu)
         moreBtn.setOnClickListener { showMoreMenu(moreBtn) }
@@ -1219,7 +1215,8 @@ class SettingsActivity : AppCompatActivity() {
         menu.add(0, 3, 2, "Sync Full Listening History")
         menu.add(0, 4, 3, "Appearance & Accent Color")
         menu.add(0, 5, 4, "Playback & Sync Activity")
-        menu.add(0, 6, 5, "How to Use")
+        menu.add(0, 6, 5, "Default music app: ${defaultStreamerLabel()}")
+        menu.add(0, 7, 6, "How to Use")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> launchSpotifyZipPicker()
@@ -1227,7 +1224,8 @@ class SettingsActivity : AppCompatActivity() {
                 3 -> runFullBackfillSync()
                 4 -> showAccentThemeSheet()
                 5 -> showActivityLogSheet()
-                6 -> showHowToUseSheet()
+                6 -> showDefaultStreamerPicker()
+                7 -> showHowToUseSheet()
             }
             true
         }
@@ -1621,7 +1619,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateDefaultStreamerLabel() {
+    private fun defaultStreamerLabel(): String {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val saved = prefs.getString("preferred_streamer_pkg", "").orEmpty()
         val label = when {
@@ -1629,7 +1627,7 @@ class SettingsActivity : AppCompatActivity() {
             saved == "WEB" -> "Web"
             else -> DiscoveryEngine.getInstalledStreamers(this).firstOrNull { it.packageName == saved }?.label ?: "Ask"
         }
-        btnDefaultStreamer.text = "App: $label"
+        return label
     }
 
     private fun launchTrackWithPreference(artist: String, title: String, album: String, spotifyUri: String) {
@@ -1682,7 +1680,6 @@ class SettingsActivity : AppCompatActivity() {
                         val value = opt.packageName ?: "WEB"
                         PreferenceManager.getDefaultSharedPreferences(this@SettingsActivity)
                             .edit().putString("preferred_streamer_pkg", value).apply()
-                        updateDefaultStreamerLabel()
                     }
                     dialog.dismiss()
                     val ok = DiscoveryEngine.openInStreamerPackage(
@@ -1707,7 +1704,6 @@ class SettingsActivity : AppCompatActivity() {
                 val value = if (which == 0) "" else (options[which - 1].packageName ?: "WEB")
                 PreferenceManager.getDefaultSharedPreferences(this)
                     .edit().putString("preferred_streamer_pkg", value).apply()
-                updateDefaultStreamerLabel()
             }
             .show()
     }
