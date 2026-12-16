@@ -55,7 +55,10 @@ class ArtworkRepository private constructor(context: Context) {
     @Volatile
     private var mediaStoreIndexAt: Long = 0L
 
-    private val networkGate = Semaphore(4)
+    // Image downloads and metadata lookups use separate gates so a slow lookup chain never blocks cached covers.
+    private val downloadGate = Semaphore(8)
+    private val lookupGate = Semaphore(3)
+    private val thumbDir = File(appContext.cacheDir, "art_thumbs").apply { mkdirs() }
     private val httpCacheDir = File(appContext.cacheDir, "art_http")
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .cache(Cache(httpCacheDir, 256L * 1024L * 1024L))
@@ -75,24 +78,63 @@ class ArtworkRepository private constructor(context: Context) {
     }
 
     fun getCacheSizeBytes(): Long = runCatching {
-        httpClient.cache?.size() ?: 0L
+        (httpClient.cache?.size() ?: 0L) + thumbBytes()
     }.getOrDefault(0L)
+
+    private fun thumbBytes(): Long = thumbDir.listFiles()?.sumOf { it.length() } ?: 0L
+
+    private fun thumbFile(key: String): File {
+        val digest = java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray(Charsets.UTF_8))
+        return File(thumbDir, digest.joinToString("") { "%02x".format(it) } + ".webp")
+    }
+
+    /** Decoded cover from the on-disk thumbnail cache: no network, no gate, no re-decode of a large image. */
+    private fun readThumb(key: String): Bitmap? = runCatching {
+        val f = thumbFile(key)
+        if (!f.exists()) return null
+        if (System.currentTimeMillis() - f.lastModified() > POSITIVE_TTL_SEC * 1000L) { f.delete(); return null }
+        BitmapFactory.decodeFile(f.absolutePath)
+    }.getOrNull()
+
+    private fun writeThumb(key: String, bmp: Bitmap) {
+        runCatching {
+            val f = thumbFile(key)
+            if (f.exists()) return
+            val tmp = File(thumbDir, f.name + ".tmp")
+            val ok = tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 88, it) }
+            if (!ok || !tmp.renameTo(f)) tmp.delete()
+        }
+    }
+
+    private fun pruneThumbs(maxBytes: Long) {
+        val files = thumbDir.listFiles()?.filter { it.isFile } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= maxBytes) return
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (total <= (maxBytes * 8L) / 10L) break
+            total -= f.length()
+            f.delete()
+        }
+    }
 
     fun clearAllCache() {
         memCache.evictAll()
         liveBitmaps.evictAll()
         runCatching { httpClient.cache?.evictAll() }
+        runCatching { thumbDir.listFiles()?.forEach { it.delete() } }
         runCatching { db.clearAllArtworkCache() }
     }
 
     fun enforceCacheCeiling() {
         val maxBytes = getCacheCeilingMb().toLong() * 1024L * 1024L
+        runCatching { pruneThumbs(maxBytes / 2L) }
         val cache = httpClient.cache
         if (cache != null) {
             runCatching {
                 var curSize = cache.size()
-                if (curSize > maxBytes) {
-                    val target = (maxBytes * 8L) / 10L
+                val httpBudget = (maxBytes - thumbBytes()).coerceAtLeast(maxBytes / 4L)
+                if (curSize > httpBudget) {
+                    val target = (httpBudget * 8L) / 10L
                     val urls = cache.urls()
                     while (urls.hasNext() && curSize > target) {
                         urls.next()
@@ -106,7 +148,7 @@ class ArtworkRepository private constructor(context: Context) {
     }
 
     init {
-        val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 8L).toInt().coerceIn(4096, 20480)
+        val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 6L).toInt().coerceIn(8192, 49152)
         memCache = object : LruCache<String, Bitmap>(maxKb) {
             override fun sizeOf(key: String, value: Bitmap): Int =
                 (value.byteCount / 1024).coerceAtLeast(1)
@@ -224,6 +266,7 @@ class ArtworkRepository private constructor(context: Context) {
             val bmp = resolveUncached(cacheKey, entityType, artist, albumOrTitle, directUrl, discogsToken)
             if (bmp != null && !bmp.isRecycled) {
                 memCache.put(cacheKey, bmp)
+                writeThumb(if (directUrl.isBlank()) cacheKey else "$cacheKey|$directUrl", bmp)
             }
             deferred.complete(bmp)
             bmp
@@ -244,9 +287,13 @@ class ArtworkRepository private constructor(context: Context) {
         directUrl: String,
         discogsToken: String,
     ): Bitmap? {
+        // 0. On-disk decoded thumbnail (fastest path)
+        val thumbKey = if (directUrl.isBlank()) cacheKey else "$cacheKey|$directUrl"
+        readThumb(thumbKey)?.let { return it }
+
         // 1. Direct caller URL (e.g. Wikipedia thumbnail or pre-fetched card URL)
         if (directUrl.startsWith("http", ignoreCase = true)) {
-            networkGate.withPermit { downloadBitmap(directUrl) }?.let { return it }
+            downloadGate.withPermit { downloadBitmap(directUrl) }?.let { return it }
         }
 
         // 2. Local Android MediaStore album art (zero-network, works offline)
@@ -259,7 +306,7 @@ class ArtworkRepository private constructor(context: Context) {
         val cached = db.getArtworkCache(cacheKey)
         if (cached != null) {
             if (cached.status == "OK" && cached.imageUrl.isNotBlank() && (nowSec - cached.updatedAt) < POSITIVE_TTL_SEC) {
-                networkGate.withPermit { downloadBitmap(cached.imageUrl) }?.let { return it }
+                downloadGate.withPermit { downloadBitmap(cached.imageUrl) }?.let { return it }
             }
             if (cached.status == "MISS" && (nowSec - cached.updatedAt) < NEGATIVE_TTL_SEC) {
                 return null
@@ -267,7 +314,7 @@ class ArtworkRepository private constructor(context: Context) {
         }
 
         // 4. Remote lookup bounded by concurrency gate
-        return networkGate.withPermit {
+        return lookupGate.withPermit {
             val primary = TrackNormalizer.primaryArtist(artist)
             val meta = when (entityType) {
                 "artist" -> lookupDeezerArtistPic(primary) ?: lookupItunesAlbumMeta(primary, "")

@@ -26,7 +26,7 @@ class CatalogSeedRepository(
         val now = System.currentTimeMillis() / 1000L
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
 
-        // 1. One-time / version-safe seed from bundled Kemosabe Drive artist_catalog.json (162 artists / 538 albums)
+        // 1. One-time / version-safe seed from optional bundled seed asset (not shipped in the public repo)
         val seededDrive = prefs.getBoolean("kemosabe_drive_seeded_v1", false)
         if (!seededDrive) {
             val driveEntries = runCatching {

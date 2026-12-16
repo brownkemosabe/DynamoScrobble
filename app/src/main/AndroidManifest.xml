@@ -92,6 +92,7 @@
 
         <activity
             android:name=".SettingsActivity"
+            android:screenOrientation="portrait"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
@@ -102,11 +103,13 @@
 
         <activity
             android:name=".HistoryActivity"
+            android:screenOrientation="portrait"
             android:exported="false"
             android:label="@string/history_title" />
 
         <activity
             android:name=".LocalPlayerChooserActivity"
+            android:screenOrientation="portrait"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"

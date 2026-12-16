@@ -17,7 +17,7 @@ Summary of modifications:
   - Added dual-destination dispatch (ListenBrainz + Last.fm), Android Keystore
     AES-256-GCM credential storage, and SQLite WAL store.
   - Added streaming Spotify ZIP/JSON and Apple Music CSV/ZIP importers, on-device
-    Trends (Standard Genres, Specific Styles, Listening Palette, Custom Pillars),
+    Trends (Genres, Styles, Listening Palette, Custom Pillars),
     Discover record-store carousels with Today in Music History, single-nest
     Recommended Artists, backend cover cross-verification, Listening List CSV/JSON
     export, LRU cache ceiling, guided spotlight walkthrough, and GitHub Releases

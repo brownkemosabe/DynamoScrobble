@@ -33,7 +33,7 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 
 ## Glossary
 - **Now**: live playback, active targets, and your latest plays (tap **View all** for full paged history).
-- **Trends**: 24-hour listening clock, **Listening Palette**, strictly separated **Standard Genres** and **Specific Styles**, playback apps, top artists, and top tracks.
+- **Trends**: 24-hour listening clock, **Listening Palette**, separate **Genres** and **Styles**, playback apps, top artists, and top tracks.
 - **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists* with single-level related-artist dropdown, *Albums Worth Hearing* filtered by un-scrobbled status, *Because You Listen*, *New Releases*, *Styles, Bridges & Eras*, *Listeners Like You*, and *Deep Cuts*).
 - **Listening List**: tracks and albums you saved to play later, with one-tap **Export CSV** and **Export JSON** (formatted for Soundiiz, TuneMyMusic, and Playlist Buddy).
 
@@ -89,5 +89,12 @@ All external metadata, artwork, and third-party libraries are cited in-app under
 - **Wikipedia / Wikimedia REST API (`On This Day` & Summaries):** Article text is **CC BY-SA 4.0** with attribution; thumbnails carry their individual Wikimedia Commons licenses and are fetched on demand.
 - **Deezer Public API & iTunes Search API (Apple):** Used on demand for artist portraits, related artists, and album metadata/cover thumbnails under their respective public API terms, never bulk-scraped or redistributed.
 - **Last.fm API:** Accessed only when the user supplies their own Last.fm API key & session.
-- **Every Noise at Once (Glenn McDonald):** The bundled `enao_genres.json` is an original 82-line normalized genre-proximity table inspired by the Every Noise map concept; the app does not contact or scrape `everynoise.com`.
+- **Every Noise at Once (Glenn McDonald):** The bundled `enao_genres.json` is a small app-specific genre grouping table (78 genres with approximate coordinates) modelled on the idea of the Every Noise map; the app does not contact or scrape `everynoise.com`.
 - **AndroidX, Material Components, OkHttp, Kotlin / `kotlinx.coroutines`:** All licensed under **Apache License 2.0**, compatible with GPL-3.0.
+
+---
+
+## Trademarks, Images & Privacy
+- DynamoScrobble is an independent project. It is not affiliated with, endorsed by, or sponsored by Spotify, Apple, Tidal, Google/YouTube, TuneIn, Last.fm, Discogs, MetaBrainz/ListenBrainz or Poweramp. All product names are trademarks of their owners and are used only to say which services the app works with.
+- Screenshots in this README show third-party album covers and Wikimedia photos fetched on demand by the app, for illustration only. Each remains the property of its rights holder or its Wikimedia Commons licence.
+- Privacy: see [`PRIVACY.md`](PRIVACY.md). Security reports: see [`SECURITY.md`](SECURITY.md).
