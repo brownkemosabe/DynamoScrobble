@@ -5,20 +5,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Record body -->
+    <!-- Vinyl record body -->
     <path
-        android:fillColor="#0D0E18"
-        android:pathData="M54,54m-29,0a29,29 0,1 1,58 0a29,29 0,1 1,-58 0" />
-    <!-- Glowing rim: Dynamo orange to violet -->
+        android:fillColor="#0A0B13"
+        android:pathData="M54,54m-33,0a33,33 0,1 1,66,0a33,33 0,1 1,-66,0" />
+    <!-- Edge: Dynamo orange to violet -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,54m-29,0a29,29 0,1 1,58 0a29,29 0,1 1,-58 0"
-        android:strokeWidth="3.4">
+        android:pathData="M54,54m-32.4,0a32.4,32.4 0,1 1,64.8,0a32.4,32.4 0,1 1,-64.8,0"
+        android:strokeWidth="1.6">
         <aapt:attr name="android:strokeColor">
             <gradient
                 android:type="linear"
-                android:startX="28" android:startY="26"
-                android:endX="80" android:endY="82">
+                android:startX="24" android:startY="22"
+                android:endX="84" android:endY="86">
                 <item android:offset="0" android:color="#FF9A5C" />
                 <item android:offset="0.55" android:color="#F0605F" />
                 <item android:offset="1" android:color="#A78BFA" />
@@ -28,36 +28,67 @@
     <!-- Grooves -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,54m-22.5,0a22.5,22.5 0,1 1,45 0a22.5,22.5 0,1 1,-45 0"
-        android:strokeWidth="0.9"
-        android:strokeColor="#2D3148" />
+        android:pathData="M54,54m-29.5,0a29.5,29.5 0,1 1,59.0,0a29.5,29.5 0,1 1,-59.0,0"
+        android:strokeWidth="0.8"
+        android:strokeColor="#262A40" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,54m-17.5,0a17.5,17.5 0,1 1,35 0a17.5,17.5 0,1 1,-35 0"
-        android:strokeWidth="0.9"
-        android:strokeColor="#2D3148" />
-    <!-- Scrobble sweep arcs -->
+        android:pathData="M54,54m-26.5,0a26.5,26.5 0,1 1,53.0,0a26.5,26.5 0,1 1,-53.0,0"
+        android:strokeWidth="0.8"
+        android:strokeColor="#1D2033" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M34.5,42.75A22.5,22.5 0,0 1,61.7,32.85"
-        android:strokeWidth="2.4"
-        android:strokeColor="#FF9A5C"
+        android:pathData="M54,54m-23.5,0a23.5,23.5 0,1 1,47.0,0a23.5,23.5 0,1 1,-47.0,0"
+        android:strokeWidth="0.8"
+        android:strokeColor="#262A40" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-20.5,0a20.5,20.5 0,1 1,41.0,0a20.5,20.5 0,1 1,-41.0,0"
+        android:strokeWidth="0.8"
+        android:strokeColor="#1D2033" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-17.5,0a17.5,17.5 0,1 1,35.0,0a17.5,17.5 0,1 1,-35.0,0"
+        android:strokeWidth="0.8"
+        android:strokeColor="#262A40" />
+    <!-- Light sheen -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M60.73,28.89A26,26 0,0 1,76.52,41.00"
+        android:strokeWidth="7"
+        android:strokeColor="#26FFFFFF"
         android:strokeLineCap="round" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M73.5,65.25A22.5,22.5 0,0 1,46.3,75.14"
-        android:strokeWidth="2.4"
-        android:strokeColor="#A78BFA"
+        android:pathData="M47.27,79.11A26,26 0,0 1,31.48,67.00"
+        android:strokeWidth="7"
+        android:strokeColor="#26FFFFFF"
         android:strokeLineCap="round" />
-    <!-- Dynamo bolt -->
-    <path android:pathData="M58.5,35.5L45.5,56.5L52.8,56.5L49,73L63,50.5L55.2,50.5L60.5,35.5Z">
+    <!-- Centre label -->
+    <path android:pathData="M54,54m-11,0a11,11 0,1 1,22,0a11,11 0,1 1,-22,0">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="52" android:startY="35"
-                android:endX="56" android:endY="73">
+                android:startX="43" android:startY="43"
+                android:endX="65" android:endY="65">
+                <item android:offset="0" android:color="#FF9A5C" />
+                <item android:offset="1" android:color="#A78BFA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Lightning bolt -->
+    <path
+        android:pathData="M59.5,31.4L43.6,57.0L52.5,57.0L47.9,77.2L65.0,49.7L55.5,49.7L61.9,31.4Z"
+        android:strokeWidth="1.4"
+        android:strokeColor="#0A0B13"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54" android:startY="30"
+                android:endX="54" android:endY="78">
                 <item android:offset="0" android:color="#FFFFFF" />
-                <item android:offset="1" android:color="#FFC4A0" />
+                <item android:offset="1" android:color="#FFD2B3" />
             </gradient>
         </aapt:attr>
     </path>

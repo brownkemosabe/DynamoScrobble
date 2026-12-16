@@ -2,9 +2,12 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.423] - 2026-12-16
+- **Icon:** full vinyl-record backdrop (grooves, sheen, centre label) with a bolder Dynamo bolt on top. Themed (monochrome) icon updated to match.
+
 ## [0.422] - 2026-12-16
 - **Streaming Services umbrella:** Players settings now has a **Streaming Services** group (Spotify, Apple Music) beside **Local Players & Radio**, with a **ListenBrainz Music Services** shortcut. Guidance now says Spotify can record listens on ListenBrainz (keep it OFF here to avoid duplicates), while Apple Music links there for playback only (keep it ON here).
-- **New icon:** record with a gradient rim and a Dynamo bolt, plus a proper single-colour themed (monochrome) icon.
+- **New icon:** record with a gradient rim, plus a proper single-colour themed (monochrome) icon.
 - **Listening List:** Export CSV / Export JSON buttons now sit at the end of the list instead of the top.
 - **Wording:** plain-language settings text ("cache size" not "LRU"), consistent "Always ask" labels, shorter Spotify import summary.
 - **OTA hardening:** update downloads must be HTTPS from a GitHub host (every redirect hop is re-checked), are written to a temporary file, size-checked, then renamed; FileProvider exposes only the update folder.
