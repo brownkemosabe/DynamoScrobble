@@ -40,6 +40,10 @@ android {
             // Signing comes from ~/.gradle/gradle.properties (never from this repo): RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD.
             if (project.hasProperty('RELEASE_STORE_FILE')) {
                 signingConfig signingConfigs.release
+            } else {
+                // No release keystore yet: sign with the debug key so the build installs over the existing app
+                // (same signature, no uninstall, local data kept). Still non-debuggable and shrunk.
+                signingConfig signingConfigs.debug
             }
             minifyEnabled true
             shrinkResources true
