@@ -56,7 +56,7 @@ class HistorySyncManager(
             .url("https://api.listenbrainz.org/1/user/${encPath(user)}/playing-now")
             .apply {
                 if (lbToken.isNotBlank()) header("Authorization", "Token $lbToken")
-                header("User-Agent", "DynamoScrobble/3.8")
+                header("User-Agent", AppMeta.USER_AGENT)
             }.get().build()
         runCatching {
             executeCancellable(npReq) { resp -> if (resp.isSuccessful) resp.body?.string().orEmpty() else "" }
@@ -79,7 +79,7 @@ class HistorySyncManager(
             .url("https://api.listenbrainz.org/1/user/${encPath(user)}/listens?count=30")
             .apply {
                 if (lbToken.isNotBlank()) header("Authorization", "Token $lbToken")
-                header("User-Agent", "DynamoScrobble/3.8")
+                header("User-Agent", AppMeta.USER_AGENT)
             }.get().build()
         val bodyStr = runCatching {
             executeCancellable(req) { resp -> if (resp.isSuccessful) resp.body?.string().orEmpty() else "" }
@@ -164,7 +164,7 @@ class HistorySyncManager(
             }
             val req = Request.Builder().url(url).apply {
                 if (token.isNotBlank()) header("Authorization", "Token $token")
-                header("User-Agent", "DynamoScrobble/3.2")
+                header("User-Agent", AppMeta.USER_AGENT)
             }.get().build()
 
             val bodyStr = runCatching {

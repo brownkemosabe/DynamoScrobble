@@ -23,7 +23,7 @@ private data class WalkthroughStep(
 
 internal fun SettingsActivity.launchGuidedWalkthroughIfFirstRun() {
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-    if (prefs.getBoolean("walkthrough_done_v1", false)) return
+    if (prefs.getBoolean("walkthrough_done_v1", false) && prefs.getBoolean("privacy_accepted_v1", false)) return
     findViewById<View>(R.id.root_container)?.post {
         if (!isFinishing && !isDestroyed) {
             launchGuidedWalkthrough(fromSandbox = false)
@@ -116,6 +116,13 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             bottomMargin = dp(8)
         }
     }
+    val privacyCheck = android.widget.CheckBox(this).apply {
+        text = "I have read and agree to the Privacy Policy (all data stays on this device and the services I connect)."
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 12.5f
+        visibility = View.GONE
+        setPadding(dp(4), dp(4), dp(4), dp(10))
+    }
     val navRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.END
@@ -140,23 +147,28 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
     col.addView(bodyTv)
     col.addView(actionBtn)
     col.addView(secondaryBtn)
+    col.addView(privacyCheck)
     col.addView(navRow)
     card.addView(col)
     host.addView(card)
     decor.addView(host)
 
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    var privacyAccepted = prefs.getBoolean("privacy_accepted_v1", false)
+
     fun dismissTour() {
-        PreferenceManager.getDefaultSharedPreferences(this)
-            .edit().putBoolean("walkthrough_done_v1", true).apply()
+        prefs.edit().putBoolean("walkthrough_done_v1", true).apply()
         decor.removeView(host)
     }
 
     val steps = listOf(
         WalkthroughStep(
             title = "Welcome to DynamoScrobble",
-            body = "Listen deeper, discover further. Track plays from local players, YouTube Music, TuneIn, Tidal, and more, explore personal Trends, and crate-dig in Discover.",
+            body = "Built for listeners who care about what's behind the music. Track every play across your local players and streams, explore how your taste shifts, and dig through liner notes and record-store crates - with zero ads or tracking.",
             targetProvider = { null },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
+            primaryActionLabel = "Read Privacy Policy",
+            primaryAction = { showPrivacyPolicySheet() },
         ),
         WalkthroughStep(
             title = "Link ListenBrainz & Avoid Duplicates",
@@ -214,6 +226,23 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             secondaryBtn.visibility = View.GONE
         }
         nextBtn.text = if (idx == steps.lastIndex) "Finish" else "Next"
+
+        if (idx == 0 && !fromSandbox) {
+            privacyCheck.visibility = View.VISIBLE
+            privacyCheck.isChecked = privacyAccepted
+            nextBtn.isEnabled = privacyAccepted
+            skipBtn.visibility = if (privacyAccepted) View.VISIBLE else View.GONE
+            privacyCheck.setOnCheckedChangeListener { _, checked ->
+                privacyAccepted = checked
+                prefs.edit().putBoolean("privacy_accepted_v1", checked).apply()
+                nextBtn.isEnabled = checked
+                skipBtn.visibility = if (checked) View.VISIBLE else View.GONE
+            }
+        } else {
+            privacyCheck.visibility = View.GONE
+            nextBtn.isEnabled = true
+            skipBtn.visibility = View.VISIBLE
+        }
 
         host.post {
             if (isFinishing || isDestroyed || !host.isAttachedToWindow) return@post

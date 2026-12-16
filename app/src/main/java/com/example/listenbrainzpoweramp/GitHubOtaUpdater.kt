@@ -39,13 +39,13 @@ object GitHubOtaUpdater {
 
     fun currentVersionName(context: Context): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    }.getOrDefault("0.420").ifBlank { "0.420" }
+    }.getOrDefault(AppMeta.VERSION_NAME).ifBlank { AppMeta.VERSION_NAME }
 
     fun fetchLatestRelease(): Result<GitHubReleaseInfo> = runCatching {
         val req = Request.Builder()
             .url(REPO_LATEST_URL)
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "DynamoScrobble/0.420")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -113,7 +113,7 @@ object GitHubOtaUpdater {
         val outFile = File(dir, "DynamoScrobble-update.apk")
         val req = Request.Builder()
             .url(downloadUrl)
-            .header("User-Agent", "DynamoScrobble/${currentVersionName(context)}")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
         client.newCall(req).execute().use { resp ->

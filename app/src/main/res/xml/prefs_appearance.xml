@@ -1,0 +1,30 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Theme &amp; Navigation">
+        <Preference
+            app:key="appearance_accent_row"
+            app:title="Appearance &amp; accent color"
+            app:summary="AMOLED black • Dynamo Amber" />
+
+        <Preference
+            app:key="nav_bar_style_row"
+            app:title="Navigation bar style"
+            app:summary="Detached Pill (AMOLED)" />
+
+        <Preference
+            app:key="nav_glass_frost_row"
+            app:title="Glass frost intensity"
+            app:summary="Balanced" />
+
+        <SwitchPreferenceCompat
+            app:key="nav_show_labels"
+            app:title="Show navigation labels"
+            app:summary="Turn off for a compact icon-only pill"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="nav_glass_accent_border"
+            app:title="Accent-tinted glass border"
+            app:summary="Use your accent color for the floating pill rim"
+            app:defaultValue="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

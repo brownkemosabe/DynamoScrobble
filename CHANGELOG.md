@@ -2,6 +2,12 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.421] - 2026-12-16
+- **Primary -> Secondary Settings Hierarchy:** Reorganized Settings into 6 primary sub-screens (`Accounts & Destinations`, `Players & Playback`, `Appearance & Navigation`, `History, Imports & Export`, `Permissions, Battery & Cache`, `Advanced Track Filters`) plus `Help, Updates & About`.
+- **About, Privacy Policy & Onboarding Consent Gate:** Replaced standalone `Credits & Licenses` row with **About** (housing **Privacy Policy**, **Credits & Data Sources**, and **View Source on GitHub**). First-run onboarding now presents a warm welcome message, a **Read Privacy Policy** button, and a required consent checkbox before proceeding.
+- **Default Local Music Player Picker:** Deduplicated Poweramp package variants and expanded the picker to list the top 4-5 popular local players (`Poweramp`, `PlayerPro`, `Musicolet`, `Oto Music`, `Pulsar`).
+- **API User-Agent & Citation Compliance:** Standardized all 30 network `User-Agent` headers to `DynamoScrobble/0.421 (https://github.com/brownkemosabe/DynamoScrobble)` across MusicBrainz, ListenBrainz, Cover Art Archive, Discogs, Wikipedia, Last.fm, and OTA checks.
+
 ## [0.420] - 2026-12-16
 - **Broad Player Support & Notification Switcher:** Renamed Poweramp toggle to `Local Music Player (Poweramp, PlayerPro, etc.)`, expanded `MediaSession` / notification listener support to standard local players (PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Samsung Music, VLC), added **Tidal** (`com.aspiro.tidal`) scrobbling & search routing, and added a **Listening** action button on the persistent notification launching `LocalPlayerChooserActivity` (`PendingIntent.getActivity`, Android 12+ trampoline-safe).
 - **Branding & How-To-Use:** Updated tagline to `"Listen deeper, discover further."` across app strings, onboarding, and README; added direct clickable buttons in **How to Use** to open ListenBrainz User Token settings and ListenBrainz Music Services (Spotify linking).

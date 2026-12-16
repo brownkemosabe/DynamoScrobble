@@ -489,7 +489,7 @@ class ArtworkRepository private constructor(context: Context) {
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Discogs token=${token.trim()}")
-            .header("User-Agent", "DynamoScrobble/0.400 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val body = runCatching {
             httpClient.newCall(req).execute().use { resp ->
@@ -502,7 +502,7 @@ class ArtworkRepository private constructor(context: Context) {
     private fun executeGetText(url: String): String? = runCatching {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "DynamoScrobble/0.400 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         httpClient.newCall(req).execute().use { resp ->
             if (resp.isSuccessful) resp.body?.string() else null
@@ -512,7 +512,7 @@ class ArtworkRepository private constructor(context: Context) {
     private fun downloadBitmap(url: String): Bitmap? = runCatching {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "DynamoScrobble/0.400")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null

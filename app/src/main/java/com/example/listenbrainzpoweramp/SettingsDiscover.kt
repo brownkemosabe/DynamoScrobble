@@ -1169,20 +1169,21 @@ internal fun SettingsActivity.showStreamerChooserSheet(
 internal fun SettingsActivity.defaultLocalPlayerLabel(): String {
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
     val saved = prefs.getString("preferred_local_player_pkg", "").orEmpty()
-    if (saved.isBlank()) return "Always ask"
-    return DiscoveryEngine.getInstalledLocalPlayers(this).firstOrNull { it.packageName == saved }?.label ?: "Always ask"
+    if (saved.isBlank()) return "Always ask (Android chooser)"
+    return DiscoveryEngine.getInstalledLocalPlayers(this).firstOrNull { it.packageName == saved }?.label
+        ?: "Always ask (Android chooser)"
 }
 
 internal fun SettingsActivity.showDefaultLocalPlayerPicker() {
     val options = DiscoveryEngine.getInstalledLocalPlayers(this)
-    val labels = (listOf("Always ask me") + options.map { it.label }).toTypedArray()
+    val labels = (listOf("Always ask (Android chooser)") + options.map { it.label }).toTypedArray()
     AlertDialog.Builder(this)
         .setTitle("Default local music player")
         .setItems(labels) { _, which ->
             val value = if (which == 0) "" else (options[which - 1].packageName ?: "")
             PreferenceManager.getDefaultSharedPreferences(this)
                 .edit().putString("preferred_local_player_pkg", value).apply()
-            (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+            refreshAllSettingsSummaries()
         }
         .show()
 }

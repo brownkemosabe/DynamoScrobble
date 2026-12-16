@@ -176,7 +176,11 @@ class SettingsActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (isSettingsOpen) {
-                    closeSettingsPane()
+                    if (supportFragmentManager.backStackEntryCount > 0) {
+                        supportFragmentManager.popBackStack()
+                    } else {
+                        closeSettingsPane()
+                    }
                 } else if (bottomNav.selectedItemId != R.id.nav_now) {
                     bottomNav.selectedItemId = R.id.nav_now
                 } else {
@@ -319,7 +323,13 @@ class SettingsActivity : AppCompatActivity() {
         discoverCardsContainer = findViewById(R.id.discover_cards_container)
 
         btnOpenSettings.setOnClickListener { openSettingsPane() }
-        findViewById<ImageButton>(R.id.btn_settings_back).setOnClickListener { closeSettingsPane() }
+        findViewById<ImageButton>(R.id.btn_settings_back).setOnClickListener {
+            if (supportFragmentManager.backStackEntryCount > 0) {
+                supportFragmentManager.popBackStack()
+            } else {
+                closeSettingsPane()
+            }
+        }
         val accent = currentAccentColor()
         tvKpiListens.setTextColor(accent)
         val navIconStates = ColorStateList(
@@ -557,17 +567,33 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    internal fun openSettingsSubScreen(xmlRes: Int, title: String) {
+        supportFragmentManager
+            .beginTransaction()
+            .replace(R.id.settings, SettingsFragment.newInstance(xmlRes, title))
+            .addToBackStack(title)
+            .commit()
+    }
+
+    internal fun refreshAllSettingsSummaries() {
+        (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+    }
+
     internal fun openSettingsPane() {
         isSettingsOpen = true
         btnOpenSettings.visibility = View.INVISIBLE
         bottomNav.visibility = View.GONE
         bottomNavPillCard.visibility = View.GONE
         bottomNavDivider.visibility = View.GONE
-        (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+        refreshAllSettingsSummaries()
         transitionToPanel(tabSettings)
     }
 
     internal fun closeSettingsPane() {
+        while (supportFragmentManager.backStackEntryCount > 0) {
+            supportFragmentManager.popBackStackImmediate()
+        }
+        findViewById<TextView>(R.id.tv_settings_title)?.text = getString(R.string.ui_settings)
         isSettingsOpen = false
         btnOpenSettings.visibility = View.VISIBLE
         bottomNav.visibility = View.VISIBLE
@@ -784,10 +810,10 @@ class SettingsActivity : AppCompatActivity() {
             lp.setMargins(0, 0, 0, dp(16))
             bottomNavPillCard.layoutParams = lp
             val fontScale = resources.configuration.fontScale
-            navLp.height = if (fontScale > 1.15f) android.view.ViewGroup.LayoutParams.WRAP_CONTENT else dp(if (showLabels) 62 else 50)
-            bottomNav.minimumHeight = dp(if (showLabels) 62 else 50)
+            navLp.height = if (fontScale > 1.15f) android.view.ViewGroup.LayoutParams.WRAP_CONTENT else dp(if (showLabels) 64 else 50)
+            bottomNav.minimumHeight = dp(if (showLabels) 64 else 50)
             bottomNav.layoutParams = navLp
-            bottomNavPillCard.radius = dp(30).toFloat()
+            bottomNavPillCard.radius = dp(32).toFloat()
             bottomNavPillCard.cardElevation = dp(10).toFloat()
             bottomNavPillCard.strokeWidth = dp(1)
             bottomNavDivider.visibility = View.GONE
@@ -849,7 +875,33 @@ class SettingsActivity : AppCompatActivity() {
         private lateinit var documentTreeOpener: ActivityResultLauncher<Uri?>
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(R.xml.root_preferences, rootKey)
+            val prefRes = arguments?.getInt(ARG_PREF_RES, R.xml.root_preferences) ?: R.xml.root_preferences
+            setPreferencesFromResource(prefRes, rootKey)
+
+            findPreference<Preference>("sub_accounts")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.openSettingsSubScreen(R.xml.prefs_accounts, "Accounts & Destinations")
+                true
+            }
+            findPreference<Preference>("sub_players")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.openSettingsSubScreen(R.xml.prefs_players, "Players & Playback")
+                true
+            }
+            findPreference<Preference>("sub_appearance")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.openSettingsSubScreen(R.xml.prefs_appearance, "Appearance & Navigation")
+                true
+            }
+            findPreference<Preference>("sub_history")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.openSettingsSubScreen(R.xml.prefs_history, "History, Imports & Export")
+                true
+            }
+            findPreference<Preference>("sub_system")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.openSettingsSubScreen(R.xml.prefs_system, "Permissions, Battery & Cache")
+                true
+            }
+            findPreference<Preference>("sub_filters")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.openSettingsSubScreen(R.xml.prefs_filters, "Advanced Track Filters")
+                true
+            }
 
             documentTreeOpener =
                 registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -978,6 +1030,10 @@ class SettingsActivity : AppCompatActivity() {
                 (activity as? SettingsActivity)?.launchGuidedWalkthrough(fromSandbox = true)
                 true
             }
+            findPreference<Preference>("about_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showAboutSheet()
+                true
+            }
             findPreference<Preference>("credits_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showCreditsSheet()
                 true
@@ -1029,7 +1085,21 @@ class SettingsActivity : AppCompatActivity() {
 
         override fun onResume() {
             super.onResume()
+            val title = arguments?.getString(ARG_TITLE) ?: getString(R.string.ui_settings)
+            activity?.findViewById<TextView>(R.id.tv_settings_title)?.text = title
             refreshDynamicSummaries()
+        }
+
+        companion object {
+            private const val ARG_PREF_RES = "pref_res"
+            private const val ARG_TITLE = "pref_title"
+
+            fun newInstance(prefRes: Int, title: String): SettingsFragment = SettingsFragment().apply {
+                arguments = Bundle().apply {
+                    putInt(ARG_PREF_RES, prefRes)
+                    putString(ARG_TITLE, title)
+                }
+            }
         }
 
         fun refreshDynamicSummaries() {

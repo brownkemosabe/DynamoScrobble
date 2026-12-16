@@ -115,7 +115,7 @@ class TagEnrichmentEngine(
         val encoded = URLEncoder.encode("artist:\"$artist\"", "UTF-8")
         val url = "https://musicbrainz.org/ws/2/artist?query=$encoded&limit=1&fmt=json"
         val req = Request.Builder().url(url)
-            .header("User-Agent", "DynamoScrobble/3.1 (https://github.com/brownkemosabe/DynamoScrobble)")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         return runCatching {
             httpClient.newCall(req).execute().use { resp ->

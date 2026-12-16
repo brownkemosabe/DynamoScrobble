@@ -1,0 +1,40 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Cloud Sync &amp; Archives">
+        <Preference
+            app:key="sync_lb_history"
+            app:title="Sync ListenBrainz history"
+            app:summary="Pull recent plays from ListenBrainz into Trends" />
+
+        <Preference
+            app:key="sync_lb_backfill"
+            app:title="Sync full ListenBrainz history"
+            app:summary="Pull your entire older archive from ListenBrainz" />
+
+        <Preference
+            app:key="sync_lastfm_history"
+            app:title="Sync Last.fm history"
+            app:summary="Pull recent plays from your connected Last.fm account" />
+
+        <Preference
+            app:key="import_spotify_zip"
+            app:title="Import Spotify history &amp; followed artists"
+            app:summary="Load Spotify export ZIP, StreamingHistory JSON, Follow.json, or YourLibrary.json" />
+
+        <Preference
+            app:key="import_apple_zip"
+            app:title="Import Apple Music history"
+            app:summary="Load your Apple Music Play Activity CSV or ZIP export" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Listening List Export">
+        <Preference
+            app:key="export_list_csv"
+            app:title="Export Listening List (CSV)"
+            app:summary="Playlist-converter ready (Soundiiz, TuneMyMusic, Playlist Buddy)" />
+
+        <Preference
+            app:key="export_list_json"
+            app:title="Export Listening List (JSON)"
+            app:summary="Structured JSON with track, artist, album, timestamp and MBID" />
+    </PreferenceCategory>
+</PreferenceScreen>

@@ -328,7 +328,7 @@ class LastFmClient(
         }.build()
         val req = Request.Builder()
             .url(baseUrl)
-            .header("User-Agent", "DynamoScrobble/3.0")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .post(form)
             .build()
         return try {

@@ -650,7 +650,7 @@ class DiscoveryEngine(
         val enc = URLEncoder.encode(username.trim(), "UTF-8").replace("+", "%20")
         val recReq = Request.Builder()
             .url("https://api.listenbrainz.org/1/cf/recommendation/user/$enc/recording?count=100")
-            .header("User-Agent", "DynamoScrobble/3.8")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val recBody = runCatching {
             executeCancellable(recReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -669,7 +669,7 @@ class DiscoveryEngine(
         val json = JSONObject().put("recording_mbids", org.json.JSONArray(unheard)).put("inc", "artist release").toString()
         val metaReq = Request.Builder()
             .url("https://api.listenbrainz.org/1/metadata/recording/")
-            .header("User-Agent", "DynamoScrobble/3.8")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .post(json.toRequestBody("application/json".toMediaType()))
             .build()
         val metaBody = runCatching {
@@ -727,7 +727,7 @@ class DiscoveryEngine(
         val url = "https://api.listenbrainz.org/1/user/$username/playlists/createdfor"
         val req = Request.Builder().url(url).apply {
             if (token.isNotBlank()) header("Authorization", "Token $token")
-            header("User-Agent", "DynamoScrobble/3.0")
+            header("User-Agent", AppMeta.USER_AGENT)
         }.get().build()
 
         val body = runCatching {
@@ -747,7 +747,7 @@ class DiscoveryEngine(
             val plUrl = "https://api.listenbrainz.org/1/playlist/$mbid"
             val plReq = Request.Builder().url(plUrl).apply {
                 if (token.isNotBlank()) header("Authorization", "Token $token")
-                header("User-Agent", "DynamoScrobble/3.0")
+                header("User-Agent", AppMeta.USER_AGENT)
             }.get().build()
             val plBody = runCatching {
                 executeCancellable(plReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -795,7 +795,7 @@ class DiscoveryEngine(
         val url = "https://api.listenbrainz.org/1/explore/lb-radio?prompt=$encoded&mode=$mode"
         val req = Request.Builder().url(url)
             .header("Authorization", "Token $token")
-            .header("User-Agent", "DynamoScrobble/3.3")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val body = runCatching {
             executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -835,7 +835,7 @@ class DiscoveryEngine(
         }
         val req = Request.Builder().url(url).apply {
             if (token.isNotBlank()) header("Authorization", "Token $token")
-            header("User-Agent", "DynamoScrobble/3.3")
+            header("User-Agent", AppMeta.USER_AGENT)
         }.get().build()
         val body = runCatching {
             executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -872,7 +872,7 @@ class DiscoveryEngine(
         val enc = URLEncoder.encode(seedArtist.trim(), "UTF-8")
         val searchReq = Request.Builder()
             .url("https://api.deezer.com/search/artist?q=$enc&limit=2")
-            .header("User-Agent", "DynamoScrobble/0.400")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val searchBody = runCatching {
             executeCancellable(searchReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -884,7 +884,7 @@ class DiscoveryEngine(
 
         val relReq = Request.Builder()
             .url("https://api.deezer.com/artist/$artistId/related?limit=${(limit * 2).coerceAtMost(12)}")
-            .header("User-Agent", "DynamoScrobble/0.400")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val relBody = runCatching {
             executeCancellable(relReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -898,7 +898,7 @@ class DiscoveryEngine(
         val enc = URLEncoder.encode("artist:\"$seedArtist\"", "UTF-8")
         val searchReq = Request.Builder()
             .url("https://musicbrainz.org/ws/2/artist?query=$enc&limit=1&fmt=json")
-            .header("User-Agent", "DynamoScrobble/0.400 (https://github.com/brownkemosabe/DynamoScrobble)")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val searchBody = runCatching {
             executeCancellable(searchReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -911,7 +911,7 @@ class DiscoveryEngine(
         delay(1_100L) // Respect MusicBrainz 1 req/sec policy
         val relReq = Request.Builder()
             .url("https://musicbrainz.org/ws/2/artist/$mbid?inc=artist-rels+tags&fmt=json")
-            .header("User-Agent", "DynamoScrobble/0.400 (https://github.com/brownkemosabe/DynamoScrobble)")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val relBody = runCatching {
             executeCancellable(relReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -931,7 +931,7 @@ class DiscoveryEngine(
             val enc = URLEncoder.encode(clean, "UTF-8")
             val req = Request.Builder()
                 .url("https://itunes.apple.com/search?term=$enc&entity=album&limit=4")
-                .header("User-Agent", "DynamoScrobble/0.400")
+                .header("User-Agent", AppMeta.USER_AGENT)
                 .get().build()
             val body = runCatching {
                 executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -1002,7 +1002,7 @@ class DiscoveryEngine(
         // Tier 1: Query Wikipedia OnThisDay REST feed (concerts, releases, awards, anecdotes, births/memorials)
         val wikiReq = Request.Builder()
             .url("https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/$mm/$dd")
-            .header("User-Agent", "DynamoScrobble/0.420 (https://github.com/brownkemosabe/DynamoScrobble)")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val wikiBody = runCatching {
             executeCancellable(wikiReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
@@ -1285,6 +1285,7 @@ class DiscoveryEngine(
             val label: String,
             val packageName: String?,
             val accentColor: Int,
+            val isInstalled: Boolean = true,
         )
 
         fun getInstalledStreamers(context: Context): List<StreamerOption> {
@@ -1317,14 +1318,21 @@ class DiscoveryEngine(
 
         fun getInstalledLocalPlayers(context: Context): List<StreamerOption> {
             val pm = context.packageManager
-            val out = linkedMapOf<String, StreamerOption>()
+            val seenLabels = HashSet<String>()
+            val out = mutableListOf<StreamerOption>()
+            fun isPkgInstalled(pkg: String): Boolean = runCatching {
+                pm.getPackageInfo(pkg, 0)
+                true
+            }.getOrDefault(false)
+
             for ((pkg, label) in ScrobbleSource.LOCAL_AUDIO_PLAYERS) {
-                val installed = runCatching { pm.getPackageInfo(pkg, 0); true }.getOrDefault(false)
-                if (installed && !out.containsKey(pkg)) {
-                    out[pkg] = StreamerOption(label, pkg, 0xFFF0834B.toInt())
+                val key = label.lowercase(java.util.Locale.US)
+                if (key !in seenLabels && isPkgInstalled(pkg)) {
+                    seenLabels.add(key)
+                    out.add(StreamerOption(label, pkg, 0xFFF0834B.toInt(), isInstalled = true))
                 }
             }
-            return out.values.toList()
+            return out
         }
 
         fun buildPlaySearchQuery(

@@ -1,0 +1,36 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Permissions &amp; Battery">
+        <Preference
+            app:key="auto_wake"
+            app:title="Background detection &amp; auto-sleep"
+            app:summary="Notification access lets the app sleep when idle and follow active players" />
+
+        <SwitchPreferenceCompat
+            app:key="battery_safe_pulse"
+            app:title="Battery-friendly playback check"
+            app:summary="Checks for active playback only when awake and sleeps 15s after pause"
+            app:defaultValue="true" />
+
+        <Preference
+            app:key="battery_opt"
+            app:title="Background battery usage (optional)"
+            app:summary="Keep default optimization or set Unrestricted if OEM kills long tracks" />
+
+        <Preference
+            app:key="dirperm"
+            app:title="Music folder access (optional)"
+            app:summary="Only needed if Android blocks direct audio tag reads on a folder" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Artwork &amp; Metadata Cache">
+        <Preference
+            app:key="cache_ceiling_mb"
+            app:title="Artwork &amp; metadata cache ceiling"
+            app:summary="Auto-purge oldest cache above 64 MB" />
+
+        <Preference
+            app:key="clear_cache_row"
+            app:title="Clear cache"
+            app:summary="Tap to purge cached artwork and metadata" />
+    </PreferenceCategory>
+</PreferenceScreen>

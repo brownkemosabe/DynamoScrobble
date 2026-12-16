@@ -21,7 +21,7 @@ data class DiveLink(val url: String, val label: String)
  * Never throws. Every network step is time-boxed.
  */
 object DiveDeeperResolver {
-    private const val UA = "DynamoScrobble/0.410 (+https://github.com/brownkemosabe/DynamoScrobble)"
+    private const val UA = AppMeta.USER_AGENT
     private val http = OkHttpClient.Builder()
         .callTimeout(6, TimeUnit.SECONDS)
         .build()

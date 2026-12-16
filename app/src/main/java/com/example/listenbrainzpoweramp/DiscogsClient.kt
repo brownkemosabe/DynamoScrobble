@@ -52,7 +52,7 @@ class DiscogsClient(
         val req = Request.Builder()
             .url("https://api.discogs.com/oauth/identity")
             .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/3.2 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
         return runCatching {
@@ -85,7 +85,7 @@ class DiscogsClient(
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/3.2 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
         return runCatching {
@@ -167,7 +167,7 @@ class DiscogsClient(
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/0.400 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
         return runCatching {
@@ -240,7 +240,7 @@ class DiscogsClient(
         val searchReq = Request.Builder()
             .url(searchUrl)
             .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
         val artistId = runCatching {
@@ -254,7 +254,7 @@ class DiscogsClient(
         val detailReq = Request.Builder()
             .url("https://api.discogs.com/artists/$artistId")
             .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
         val rawProfile = runCatching {
@@ -270,7 +270,7 @@ class DiscogsClient(
             val req = Request.Builder()
                 .url("https://api.discogs.com/artists/$id")
                 .header("Authorization", "Discogs token=$token")
-                .header("User-Agent", "DynamoScrobble/3.5 +https://github.com/brownkemosabe/DynamoScrobble")
+                .header("User-Agent", AppMeta.USER_AGENT)
                 .get().build()
             val nm = runCatching {
                 executeCancellable(req) { resp ->
@@ -292,7 +292,7 @@ class DiscogsClient(
         val searchReq = Request.Builder()
             .url("https://api.discogs.com/database/search?q=${URLEncoder.encode(artist, "UTF-8")}&type=artist&per_page=3")
             .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/0.410 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val hit = runCatching {
             executeCancellable(searchReq) { resp ->
@@ -314,7 +314,7 @@ class DiscogsClient(
         val detailReq = Request.Builder()
             .url("https://api.discogs.com/artists/$id")
             .header("Authorization", "Discogs token=$token")
-            .header("User-Agent", "DynamoScrobble/0.410 +https://github.com/brownkemosabe/DynamoScrobble")
+            .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val profile = runCatching {
             executeCancellable(detailReq) { resp ->

@@ -1,0 +1,35 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Destinations &amp; Accounts">
+        <SwitchPreferenceCompat
+            app:key="enable_listenbrainz"
+            app:title="Scrobble to ListenBrainz"
+            app:summary="Primary open-source scrobble &amp; MBID target"
+            app:defaultValue="true" />
+
+        <Preference
+            app:key="connect_token_row"
+            app:title="@string/signature_title"
+            app:summary="Tap to connect or update your ListenBrainz token" />
+
+        <SwitchPreferenceCompat
+            app:key="enable_lastfm"
+            app:title="Scrobble to Last.fm"
+            app:summary="Also sends live plays (last 14 days) to Last.fm"
+            app:defaultValue="false" />
+
+        <Preference
+            app:key="connect_lastfm_row"
+            app:title="Last.fm account"
+            app:summary="Tap to connect Last.fm API key &amp; sign in" />
+
+        <Preference
+            app:key="connect_discogs_row"
+            app:title="Discogs account (genres &amp; styles)"
+            app:summary="Tap to add Discogs token for release genre cross-referencing" />
+
+        <Preference
+            app:key="verify_flush"
+            app:title="Check accounts &amp; sync queue"
+            app:summary="Verify accounts and flush any queued offline listens" />
+    </PreferenceCategory>
+</PreferenceScreen>

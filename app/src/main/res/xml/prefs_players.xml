@@ -1,0 +1,57 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Watched Players">
+        <SwitchPreferenceCompat
+            app:key="scrobble_poweramp"
+            app:title="Local Music Player (Poweramp, PlayerPro, etc.)"
+            app:summary="Scrobbles Poweramp (full tags &amp; MBIDs) and other local Android audio players"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_yt_music"
+            app:title="YouTube Music"
+            app:summary="Scrobbles music tracks only (regular YouTube stays ignored)"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_tunein"
+            app:title="TuneIn Radio"
+            app:summary="Scrobbles recognized songs after 30s on live radio"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_tidal"
+            app:title="Tidal"
+            app:summary="Scrobbles via Tidal playback notification"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_spotify"
+            app:title="Spotify"
+            app:summary="Do not select if Spotify is directly connected to Last.fm or ListenBrainz"
+            app:defaultValue="false" />
+
+        <SwitchPreferenceCompat
+            app:key="ignore_spotify_connect"
+            app:title="Ignore remote Spotify Connect"
+            app:summary="Skip Spotify playback playing on PC, TV, or speakers"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_apple_music"
+            app:title="Apple Music"
+            app:summary="Scrobbles via Apple Music playback notification"
+            app:defaultValue="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Default Playback Apps">
+        <Preference
+            app:key="default_streaming_row"
+            app:title="Default streaming app"
+            app:summary="Always ask" />
+
+        <Preference
+            app:key="default_local_player_row"
+            app:title="Default local music player"
+            app:summary="Always ask" />
+    </PreferenceCategory>
+</PreferenceScreen>

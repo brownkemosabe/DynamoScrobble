@@ -487,6 +487,88 @@ internal fun SettingsActivity.showActivityLogSheet() {
     dialog.show()
 }
 
+internal fun SettingsActivity.showAboutSheet() {
+    val dialog = BottomSheetDialog(this)
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(18), dp(20), dp(24))
+        setBackgroundColor(getColor(R.color.app_card))
+    }
+    val ver = GitHubOtaUpdater.currentVersionName(this)
+    root.addView(TextView(this).apply {
+        text = getString(R.string.about_title)
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 20f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+    })
+    root.addView(TextView(this).apply {
+        text = "v$ver • Listen deeper, discover further."
+        setTextColor(currentAccentColor())
+        textSize = 13f
+        setPadding(0, dp(2), 0, dp(10))
+    })
+    root.addView(TextView(this).apply {
+        text = getString(R.string.credits_b_app)
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 13f
+        setLineSpacing(dp(2).toFloat(), 1f)
+        setPadding(0, 0, 0, dp(14))
+    })
+    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = getString(R.string.privacy_policy_title)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        }
+        setOnClickListener { showPrivacyPolicySheet() }
+    })
+    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = getString(R.string.credits_title)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        }
+        setOnClickListener { showCreditsSheet() }
+    })
+    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = getString(R.string.credits_open_source)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        setOnClickListener { openWebLink(AppMeta.REPO_URL) }
+    })
+    showScrollableSheet(dialog, root)
+}
+
+internal fun SettingsActivity.showPrivacyPolicySheet() {
+    val dialog = BottomSheetDialog(this)
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(18), dp(20), dp(24))
+        setBackgroundColor(getColor(R.color.app_card))
+    }
+    root.addView(TextView(this).apply {
+        text = getString(R.string.privacy_policy_title)
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 20f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(0, 0, 0, dp(10))
+    })
+    root.addView(TextView(this).apply {
+        text = getString(R.string.privacy_policy_body)
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 13.5f
+        setLineSpacing(dp(2).toFloat(), 1f)
+        setPadding(0, 0, 0, dp(14))
+    })
+    root.addView(MaterialButton(this).apply {
+        text = getString(R.string.ui_ok)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        setOnClickListener { dialog.dismiss() }
+    })
+    showScrollableSheet(dialog, root)
+}
+
 internal fun SettingsActivity.requestIgnoreBatteryOptimization() {
     if (isIgnoringBatteryOptimizations()) {
         AlertDialog.Builder(this)

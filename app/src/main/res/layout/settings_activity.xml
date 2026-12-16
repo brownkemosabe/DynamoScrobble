@@ -1322,6 +1322,7 @@
                         app:tint="@color/app_text_primary" />
 
                     <TextView
+                        android:id="@+id/tv_settings_title"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
@@ -1353,7 +1354,7 @@
             android:layout_gravity="bottom|center_horizontal"
             android:layout_marginBottom="16dp"
             app:cardBackgroundColor="#FF14151B"
-            app:cardCornerRadius="30dp"
+            app:cardCornerRadius="32dp"
             app:cardElevation="10dp"
             app:strokeColor="#FF262A36"
             app:strokeWidth="1dp">
@@ -1361,16 +1362,16 @@
             <com.google.android.material.bottomnavigation.BottomNavigationView
                 android:id="@+id/bottom_nav"
                 android:layout_width="match_parent"
-                android:layout_height="62dp"
+                android:layout_height="64dp"
                 android:background="@android:color/transparent"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
                 app:elevation="0dp"
                 app:itemActiveIndicatorStyle="@style/Widget.Material3.BottomNavigationView.ActiveIndicator"
                 app:itemIconSize="20dp"
                 app:itemIconTint="?attr/colorPrimary"
-                app:itemPaddingBottom="8dp"
-                app:itemPaddingTop="8dp"
+                app:itemPaddingBottom="9dp"
+                app:itemPaddingTop="9dp"
                 app:itemTextColor="@color/app_text_primary"
                 app:menu="@menu/bottom_nav_menu" />
         </com.google.android.material.card.MaterialCardView>
