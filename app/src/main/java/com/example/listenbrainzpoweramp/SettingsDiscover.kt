@@ -111,7 +111,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         val parts = listOfNotNull(
             pick.genres.takeIf { it.isNotEmpty() }?.let { "Genres: ${it.joinToString(", ")}" },
             pick.styles.takeIf { it.isNotEmpty() }?.let { "Styles: ${it.joinToString(", ")}" },
-            pick.formatInfo.takeIf { it.isNotBlank() },
+            cleanFormatInfo(pick.formatInfo).takeIf { it.isNotBlank() },
         )
         text = parts.joinToString(" • ")
         setTextColor(getColor(R.color.app_text_secondary))
@@ -417,6 +417,9 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
     }
 }
 
+/** Bump whenever pick generation, tagging or display rules change (3: recommendations cross-reference several similar-artist sources). */
+internal const val DISCOVER_CACHE_SCHEMA = 3
+
 internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>) {
     val arr = org.json.JSONArray()
     picks.forEach {
@@ -431,12 +434,15 @@ internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>) {
     }
     PreferenceManager.getDefaultSharedPreferences(this).edit()
         .putString("discover_cache", arr.toString())
+        .putInt("discover_cache_schema", DISCOVER_CACHE_SCHEMA)
         .putLong("discover_cache_at", System.currentTimeMillis())
         .apply()
 }
 
 internal fun SettingsActivity.loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>, Long> {
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    // Picks saved under older generation rules are dropped, so a fix is not hidden behind a stale cache.
+    if (prefs.getInt("discover_cache_schema", 0) != DISCOVER_CACHE_SCHEMA) return emptyList<DiscoveryPick>() to 0L
     val raw = prefs.getString("discover_cache", null) ?: return emptyList<DiscoveryPick>() to 0L
     val picks = runCatching {
         val arr = org.json.JSONArray(raw)
@@ -683,6 +689,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                         albumOrTitle = p.album.ifBlank { p.title },
                         directUrl = p.imageUrl,
                         discogsToken = dgToken,
+                        hints = ArtHints(p.spotifyUri, p.recordingMbid),
                     )
                 }
 
@@ -951,19 +958,27 @@ private class DiscoverCrateAdapter(
             directUrl = pick.imageUrl,
             discogsToken = discogsToken,
             cornerRadiusDp = if (isArtist) 16 else 10,
+            hints = ArtHints(pick.spotifyUri, pick.recordingMbid),
         )
         // Badge only carries new information (a year). The section title already says "Artists", "Albums", etc.
         val badgeLabel = if (pick.entityType == "artist") "" else pick.year.trim()
         holder.badge.text = badgeLabel
         holder.badge.visibility = if (badgeLabel.isBlank()) View.GONE else View.VISIBLE
         holder.title.text = TextFix.line(pick.title)
-        holder.artist.text = if (isArtist) (pick.genres.firstOrNull() ?: "Recommended Artist") else TextFix.line(pick.artist)
+        holder.artist.text = when {
+            isArtist -> pick.genres.firstOrNull() ?: "Artist"
+            pick.entityType == "history" && TextFix.line(pick.artist).equals(TextFix.line(pick.title), ignoreCase = true) -> ""
+            else -> TextFix.line(pick.artist)
+        }
 
         val lines = mutableListOf<String>()
         val taxLine = (pick.genres.take(1) + pick.styles.take(2)).distinct().joinToString(" • ")
         if (taxLine.isNotBlank()) lines.add(taxLine)
-        if (pick.formatInfo.isNotBlank()) lines.add(pick.formatInfo)
-        if (lines.isEmpty() || isArtist || pick.entityType == "history") lines.add(pick.reason)
+        cleanFormatInfo(pick.formatInfo).takeIf { it.isNotBlank() }?.let { lines.add(it) }
+        if (lines.isEmpty() || isArtist || pick.entityType == "history") {
+            // The year already shows as a badge on the photo; do not repeat it in the text.
+            lines.add(if (pick.entityType == "history") pick.reason.replace(Regex("^\\d{4}\\s*[•-]\\s*"), "") else pick.reason)
+        }
         holder.meta.text = lines.joinToString("\n") { TextFix.line(it) }
 
         val key = TrackNormalizer.buildKey(pick.artist, pick.title)
@@ -1356,4 +1371,13 @@ internal fun SettingsActivity.openNotificationAccessWithDisclosure() {
         }
         .setNegativeButton(android.R.string.cancel, null)
         .show()
+}
+
+
+/** Discogs format strings ("Vinyl, LP, Album") are noise on a card; keep only edition notes worth reading. */
+internal fun cleanFormatInfo(raw: String): String {
+    val noise = setOf("vinyl", "lp", "album", "cd", "file", "mp3", "flac", "wav", "7\"", "10\"", "12\"", "stereo", "mono", "cassette", "digital")
+    return raw.split(",").map { it.trim() }
+        .filter { it.isNotBlank() && it.lowercase(java.util.Locale.US) !in noise }
+        .distinct().joinToString(" • ")
 }

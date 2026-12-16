@@ -60,11 +60,14 @@ Spotify history: request your "Extended streaming history" from Spotify privacy 
 
 ---
 
-## Key Features (v0.420)
+## Key Features (v0.428)
 - **Broad Player Support & Notification Switcher:** Umbrella local player support (`Poweramp`, `PlayerPro`, `Musicolet`, `Oto`, `GoneMAD`, `Pulsar`, `BlackPlayer`, `Neutron`, `Symfonium`, `foobar2000`, `Retro Music`, `Samsung Music`, `VLC`), **Tidal**, YouTube Music, TuneIn, Spotify, and Apple Music, plus a **Listening** notification action button to switch local players.
 - **Dual Scrobble Destinations + Discogs:** ListenBrainz + optional Last.fm with Android Keystore AES-256-GCM credential storage (`allowBackup=false`), retry queues, and Discogs cross-referencing.
 - **Smooth 90Hz/120Hz & Low-Animation-Scale Navigation:** Hardware-layered panel transitions respecting `TRANSITION_ANIMATION_SCALE` (including `0.5x` or `0x`), shared `RecyclerView.RecycledViewPool`, and prefetched horizontal carousels.
 - **Discover & Backend Cross-Verification:** Deeper *Today in Music History* (live concerts, 5/10/25+ year album milestones, awards, anecdotes), single-nest *Recommended Artists* dropdown, un-scrobbled *Albums Worth Hearing*, taste-palette *Deep Cuts*, local-vs-streaming playback flyout, clean artist search queries, and backend MusicBrainz/Discogs/Wikipedia cover-art cross-verification.
+- **Covers from the best open source first (v0.428):** ListenBrainz and MusicBrainz identifiers resolve the exact release and its Cover Art Archive image first. If that has nothing, the app tries Spotify's public oEmbed (when the listen carries a Spotify link), then iTunes, Deezer and Discogs, and for artists Wikipedia. Every candidate must match the artist and album asked for.
+- **Recommendations cross-referenced from several sources (v0.428):** similar artists come from ListenBrainz listening data, Last.fm (if you connect it), Music Map and Deezer. An artist that several sources agree on ranks above one source's top pick, and each card shows which sources agreed. Candidates far from the seed on the app's genre map are dropped.
+- **Throwbacks Shuffle (v0.428):** the Trends tab can reshuffle your old favourites instead of always showing the same five.
 - **Cache Ceiling & Guided Onboarding:** Configurable size-limited artwork/metadata cache ceiling (32–256 MB) with manual **Clear cache** + size readout, and a 5-step interactive spotlight walkthrough (replayable anytime from Settings).
 
 ---
@@ -96,6 +99,9 @@ All external metadata, artwork, and third-party libraries are cited in-app under
 - **Wikipedia / Wikimedia REST API (`On This Day` & Summaries):** Article text is **CC BY-SA 4.0** with attribution; thumbnails carry their individual Wikimedia Commons licenses and are fetched on demand.
 - **Deezer Public API & iTunes Search API (Apple):** Used on demand for artist portraits, related artists, and album metadata/cover thumbnails under their respective public API terms, never bulk-scraped or redistributed.
 - **Last.fm API:** Accessed only when the user supplies their own Last.fm API key & session.
+- **Music Map (music-map.com):** No API exists, so the app reads the public page for an artist name only: generic app User-Agent, one request every 3 seconds, 30-day cache, and an off switch in Settings > Accounts & Destinations > Recommendations.
+- **Spotify oEmbed:** Public cover thumbnails for tracks that carry a Spotify link in your own listens. No account or key is used.
+- **Rate Your Music:** Not used. Its terms prohibit automated access.
 - **Every Noise at Once (Glenn McDonald):** The bundled `enao_genres.json` is a small app-specific genre grouping table (78 genres with approximate coordinates) modelled on the idea of the Every Noise map; the app does not contact or scrape `everynoise.com`.
 - **AndroidX, Material Components, OkHttp, Kotlin / `kotlinx.coroutines`:** All licensed under **Apache License 2.0**, compatible with GPL-3.0.
 

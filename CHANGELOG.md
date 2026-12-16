@@ -2,6 +2,14 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.428] - 2026-12-16
+- **Covers:** ListenBrainz / MusicBrainz / Cover Art Archive are tried first, then Spotify's public oEmbed (when a listen has a Spotify link), then iTunes, Deezer and Discogs; artists also try Wikipedia. Every source must match the artist and album, so wrong covers (for example a different album by the same artist) are rejected, and a source that fails no longer ends the search. Wrong covers saved by older versions are dropped once.
+- **Recommendations:** Recommended Artists and Because You Listen now cross-reference ListenBrainz similar artists, Last.fm (if connected), Music Map and Deezer. Artists several sources agree on rank first, cards say which sources agreed, and artists far from the seed on the genre map are dropped. Recommended artists no longer borrow the seed artist's genre tags. Music Map can be switched off in Settings.
+- **Today in Music History:** no longer all birthdays; at most two of any one kind in the first picks. The year and name are no longer repeated on the card.
+- **Throwbacks:** new **Shuffle** button on the Trends tab.
+- **Consistency fixes:** the Listening Palette and Genres card share one definition of your genres; Players states how many plays include player info; shares never show 0% for a non-zero count; "Today: 25 scrobbles" uses real plurals; Spotify shows as "Spotify" everywhere, including View all; Discogs format strings ("Vinyl, LP, Album") are hidden; the duplicate Settings header is renamed General; Now, Trends and Discover have room above the floating pill; one rule removes repeat rows on both Now and View all.
+- **Under the hood:** the cover cache and saved Discover picks carry a rules version so a fix is never hidden behind old cached results. 62 unit tests, including tests for these rules and a stress test of the recommendation pipeline.
+
 ## [0.427] - 2026-12-16
 - **Space-saving buttons:** short actions now sit side by side in equal-width pairs instead of one per row. Pick sheet is a 2x2 grid (Play / Save, Dive Deeper / Find Similar) with Hide beneath; genre sheet pairs Explore with Dive Deeper; local pick sheet pairs Play Local with Stream; the guide pairs Get Token with Connect Services. All use 48dp height and 8dp gaps.
 

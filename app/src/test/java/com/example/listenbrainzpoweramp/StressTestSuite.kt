@@ -102,4 +102,29 @@ class StressTestSuite {
         scrobbles += tick2.count { it is EngineAction.SubmitScrobble }
         assertEquals(2, scrobbles)
     }
+
+    @Test
+    fun recommendationPipelineSurvivesHostileInput() {
+        val rnd = java.util.Random(428)
+        val sources = listOf("ListenBrainz", "Last.fm", "Music Map", "Deezer", "Unknown Source")
+        val names = (0 until 400).map { "Artist ${it % 250}" } + listOf("", "   ", "Bill Evans", "bill  evans", "ÄÖÜ ✓ \u0000", "x".repeat(5000))
+        val cands = (0 until 20_000).map {
+            SimilarCandidate(names[rnd.nextInt(names.size)], sources[rnd.nextInt(sources.size)], rnd.nextInt(60), rnd.nextInt(60))
+        }
+        val t0 = System.nanoTime()
+        val merged = SimilarArtistConsensus.merge(cands, "Bill Evans", exclude = setOf(TrackNormalizer.normalizeArtist("Artist 7")))
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("merge took ${ms}ms", ms < 3_000)
+        assertTrue(merged.none { TrackNormalizer.normalizeArtist(it.name) == TrackNormalizer.normalizeArtist("Bill Evans") })
+        assertTrue(merged.none { TrackNormalizer.normalizeArtist(it.name) == TrackNormalizer.normalizeArtist("Artist 7") })
+        assertEquals(merged.size, merged.map { TrackNormalizer.normalizeArtist(it.name) }.toSet().size)
+        assertTrue(merged.zipWithNext().all { (a, b) -> a.score >= b.score })
+        // Hostile page content never throws and never invents names.
+        assertEquals(emptyList<String>(), MusicMapParser.parse("<a id=s0>" .repeat(1000), "Bill Evans"))
+        assertEquals(emptyList<String>(), MusicMapParser.parse("", ""))
+        // Dedup and shuffle on large inputs.
+        assertEquals(5, ThrowbackPicker.pick((1..100_000).toList(), 7L).size)
+        assertEquals(0, ThrowbackPicker.pick(emptyList<Int>(), 7L).size)
+        assertEquals(10, Diversify.byBucket((1..1000).map { "same" to it }, { it.first }, limit = 10).size)
+    }
 }

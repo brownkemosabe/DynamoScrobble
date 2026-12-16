@@ -124,6 +124,7 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var trendsTopArtistsContainer: LinearLayout
     internal lateinit var trendsTopTracksContainer: LinearLayout
     internal lateinit var trendsThrowbacksContainer: LinearLayout
+    internal var throwbackSeed: Long = 0L
     internal var selectedTrendsRangeDays: Int = 7 // 7, 30, 365, -1 (All)
 
     // Discover Tab Views
@@ -309,6 +310,10 @@ class SettingsActivity : AppCompatActivity() {
         trendsTopArtistsContainer = findViewById(R.id.trends_top_artists_container)
         trendsTopTracksContainer = findViewById(R.id.trends_top_tracks_container)
         trendsThrowbacksContainer = findViewById(R.id.trends_throwbacks_container)
+        findViewById<View>(R.id.btn_throwbacks_shuffle).setOnClickListener {
+            throwbackSeed = System.nanoTime()
+            renderTrends()
+        }
 
         tvNowLbLive = findViewById(R.id.tv_now_lb_live)
         tvNowTodayCount = findViewById(R.id.tv_now_today_count)

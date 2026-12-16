@@ -69,7 +69,7 @@ class DiscoveryEngine(
         .build(),
 ) {
 
-    fun generateLocalPicks(): List<DiscoveryPick> {
+    fun generateLocalPicks(shuffleSeed: Long = 0L): List<DiscoveryPick> {
         val picks = mutableListOf<DiscoveryPick>()
         val seenKeys = mutableSetOf<String>()
         val now = System.currentTimeMillis() / 1000L
@@ -87,7 +87,7 @@ class DiscoveryEngine(
         allHistory.groupBy { "${it.normArtist}|${it.normTitle}" }.values
             .filter { list -> list.size >= 3 && list.maxOf { it.listenedAt } < ninetyDaysAgo }
             .sortedByDescending { it.size }
-            .take(5)
+            .let { ThrowbackPicker.pick(it, shuffleSeed) }
             .forEach { list ->
                 val sample = list.first()
                 addIfNew(
@@ -111,7 +111,7 @@ class DiscoveryEngine(
             .filter { it.source.contains("TuneIn", ignoreCase = true) }
             .filter { "${it.normArtist}|${it.normTitle}" !in nonRadioPlayed }
             .distinctBy { "${it.normArtist}|${it.normTitle}" }
-            .take(5)
+            .let { ThrowbackPicker.pick(it, shuffleSeed) }
             .forEach { r ->
                 addIfNew(
                     DiscoveryPick(
@@ -173,7 +173,7 @@ class DiscoveryEngine(
                 picks.addAll(
                     fetchLbRadioPrompt(
                         prompt = "artist:($primary)",
-                        reason = "Lesser-known cut in your taste palette: $archiveArtist",
+                        reason = "Deep cut in the vein of $archiveArtist",
                         lane = "Deep Cuts",
                         mode = "hard",
                         token = lbToken,
@@ -396,6 +396,8 @@ class DiscoveryEngine(
             seedProfile.entries.filter { "SPOTIFY" in it.sourceMask || "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }
                 .shuffled().take(5).map { it.displayArtist }).distinct().take(6)
         val recArtistCount = mutableListOf<String>()
+        // Artists you already play often are not recommendations.
+        val knownArtistKeys = seedRows.groupBy { it.normArtist }.filter { it.value.size >= 3 }.keys
         for (seedArt in seedArtistsForRecs) {
             if (recArtistCount.size >= 12) break
             val primary = TrackNormalizer.primaryArtist(seedArt)
@@ -406,29 +408,38 @@ class DiscoveryEngine(
                     seedProfile.entries.firstOrNull { it.normArtist == TrackNormalizer.normalizeArtist(seedArt) }?.styles.orEmpty()
             )
             delay(180L)
-            fetchDeezerRelatedArtists(primary, limit = 6).forEach { rel ->
-                if (TrackNormalizer.normalizeArtist(rel.artist) != TrackNormalizer.normalizeArtist(seedArt) &&
-                    TrackNormalizer.normalizeArtist(rel.artist) !in recArtistCount
-                ) {
-                    recArtistCount.add(TrackNormalizer.normalizeArtist(rel.artist))
-                    val genreLine = sGenres.take(2).joinToString(", ").ifBlank { topGenreHint ?: "Jazz & Groove" }
-                    val styleLine = sStyles.take(2).joinToString(", ").ifBlank { "Adjacent scene" }
-                    val detail = buildString {
-                        append("Why: Listeners and players connected to $seedArt also follow this artist.\n")
-                        append("Genres: $genreLine • Distinct Styles: $styleLine.\n")
-                        append("Sound: Close to what you already play, with a different angle.\n")
-                        append("Start here: Tap Play to open their essential LP or track in your default player.")
-                    }
-                    addIfNew(
-                        rel.copy(
-                            lane = "Recommended Artists",
-                            reason = "Fans of $seedArt • $styleLine",
-                            genres = sGenres,
-                            styles = sStyles,
-                            editorialDetail = detail,
-                        )
-                    )
+            val artistEnao: (String) -> EnaoCoord? = { n ->
+                artistTagsMap[TrackNormalizer.normalizeArtist(n)]?.tags?.let { tagEngine.findEnaoCoord(it) }
+            }
+            consensusSimilarArtists(seedArt, lastFmApiKey, knownArtistKeys + recArtistCount, artistEnao, limit = 6).forEach { rel ->
+                val relKey = TrackNormalizer.normalizeArtist(rel.name)
+                if (relKey in recArtistCount) return@forEach
+                recArtistCount.add(relKey)
+                val genreLine = sGenres.take(2).joinToString(", ").ifBlank { topGenreHint ?: "Jazz & Groove" }
+                val styleLine = sStyles.take(2).joinToString(", ").ifBlank { "Adjacent scene" }
+                // Tags belong to the recommended artist only if we hold them; the seed's tags are context, not a label.
+                val relTags = artistTagsMap[relKey]?.tags.orEmpty()
+                val (relGenres, relStyles) = TagEnrichmentEngine.splitGenresAndStyles(relTags)
+                val via = rel.sources.joinToString(", ")
+                val detail = buildString {
+                    append("Why: ${rel.sources.size} independent source(s) ($via) link this artist to $seedArt.\n")
+                    append("Seed ($seedArt) genres: $genreLine • styles: $styleLine.\n")
+                    append("Sound: Close to what you already play, with a different angle.\n")
+                    append("Start here: Tap Play to open their essential LP or track in your default player.")
                 }
+                addIfNew(
+                    DiscoveryPick(
+                        artist = rel.name,
+                        title = rel.name,
+                        album = "",
+                        lane = "Recommended Artists",
+                        reason = "Fans of $seedArt • $via",
+                        entityType = "artist",
+                        genres = relGenres,
+                        styles = relStyles,
+                        editorialDetail = detail,
+                    )
+                )
             }
         }
         // MusicBrainz Sideman / Collaborator Bridge on top #1 artist
@@ -559,15 +570,24 @@ class DiscoveryEngine(
                 }
             }
         } else {
-            // Zero-key lateral discovery: Deezer Related Artists + ListenBrainz Radio
+            // Zero-key lateral discovery: ListenBrainz + Music Map + Deezer (cross-referenced) and ListenBrainz Radio
             for (seedArtist in trends30d.topArtists.take(3).map { it.name }) {
                 delay(150L)
-                fetchDeezerRelatedArtists(TrackNormalizer.primaryArtist(seedArtist), limit = 5).forEach { sim ->
+                val artistEnao: (String) -> EnaoCoord? = { n ->
+                    artistTagsMap[TrackNormalizer.normalizeArtist(n)]?.tags?.let { tagEngine.findEnaoCoord(it) }
+                }
+                val known = seedRows.groupBy { it.normArtist }.filter { it.value.size >= 3 }.keys
+                consensusSimilarArtists(seedArtist, lastFmApiKey, known, artistEnao, limit = 5).forEach { sim ->
+                    val via = sim.sources.joinToString(", ")
                     addIfNew(
-                        sim.copy(
+                        DiscoveryPick(
+                            artist = sim.name,
+                            title = sim.name,
+                            album = "",
                             lane = "Builds On",
-                            reason = "Similar to $seedArtist",
-                            editorialDetail = "An artist who sits close to $seedArtist, whom you played recently.",
+                            reason = "Similar to $seedArtist • $via",
+                            entityType = "artist",
+                            editorialDetail = "An artist linked to $seedArtist by: $via.",
                         )
                     )
                 }
@@ -865,6 +885,95 @@ class DiscoveryEngine(
             }
         }
         return out
+    }
+
+    // ---- Similar-artist sources (each returns closest-first names; SimilarArtistConsensus cross-references them) ----
+
+    private val artistMbidCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val musicMapCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
+    private var musicMapLastMs = 0L
+
+    /** MusicBrainz artist id by exact name match only; a fuzzy "first hit" would seed the wrong artist. */
+    private suspend fun lookupArtistMbid(name: String): String {
+        val key = TrackNormalizer.normalizeArtist(name)
+        if (key.isBlank()) return ""
+        artistMbidCache[key]?.let { return it }
+        val enc = URLEncoder.encode("artist:\"$name\"", "UTF-8")
+        val req = Request.Builder().url("https://musicbrainz.org/ws/2/artist?query=$enc&limit=5&fmt=json")
+            .header("User-Agent", AppMeta.USER_AGENT).get().build()
+        delay(1_100L) // MusicBrainz: at most one request per second
+        val body = runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
+        val id = runCatching {
+            val arr = JSONObject(body).optJSONArray("artists")
+            (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }
+                .firstOrNull { TrackNormalizer.normalizeArtist(it.optString("name", "")) == key && it.optInt("score", 0) >= 90 }
+                ?.optString("id", "").orEmpty()
+        }.getOrDefault("")
+        if (id.isNotBlank()) artistMbidCache[key] = id
+        return id
+    }
+
+    /** ListenBrainz "similar artists" (labs): derived from what real listeners play together. No account needed. */
+    private suspend fun similarFromListenBrainz(seed: String): List<String> {
+        val mbid = lookupArtistMbid(seed)
+        if (mbid.isBlank()) return emptyList()
+        val algo = "session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30"
+        val req = Request.Builder().url("https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=$mbid&algorithm=$algo")
+            .header("User-Agent", AppMeta.USER_AGENT).get().build()
+        val body = runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
+        return runCatching {
+            val arr = org.json.JSONArray(body)
+            (0 until arr.length()).map { arr.getJSONObject(it).optString("name", "") }.filter { it.isNotBlank() }.take(20)
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Music Map has no API, so this reads its public page politely: generic app User-Agent, one request every 3 s,
+     * 30-day cache, and the whole source can be switched off in Settings (use_music_map). It reads names only.
+     */
+    private suspend fun similarFromMusicMap(seed: String): List<String> {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        if (!prefs.getBoolean("use_music_map", true)) return emptyList()
+        val key = TrackNormalizer.normalizeArtist(seed)
+        val now = System.currentTimeMillis()
+        musicMapCache[key]?.let { (at, names) -> if (now - at < 30L * 86_400_000L) return names }
+        val wait = 3_000L - (now - musicMapLastMs)
+        if (wait > 0) delay(wait)
+        musicMapLastMs = System.currentTimeMillis()
+        val slug = URLEncoder.encode(seed.trim().lowercase(java.util.Locale.US), "UTF-8")
+        val req = Request.Builder().url("https://www.music-map.com/$slug")
+            .header("User-Agent", AppMeta.USER_AGENT).get().build()
+        val html = runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
+        val names = MusicMapParser.parse(html, seed)
+        if (html.isNotBlank()) musicMapCache[key] = System.currentTimeMillis() to names
+        return names
+    }
+
+    /**
+     * All similar-artist sources for [seed], cross-referenced into one ranked, vetted list.
+     * Every source is optional: a source that is off, offline or unkeyed simply contributes nothing.
+     */
+    suspend fun consensusSimilarArtists(
+        seed: String,
+        lastFmApiKey: String,
+        exclude: Set<String>,
+        enaoLookup: (String) -> EnaoCoord?,
+        limit: Int = 6,
+    ): List<ConsensusArtist> {
+        val primary = TrackNormalizer.primaryArtist(seed)
+        val cands = mutableListOf<SimilarCandidate>()
+        fun add(source: String, names: List<String>) =
+            names.forEachIndexed { i, n -> cands.add(SimilarCandidate(n, source, i, names.size)) }
+        add("ListenBrainz", runCatching { similarFromListenBrainz(primary) }.getOrDefault(emptyList()))
+        if (lastFmApiKey.isNotBlank()) {
+            add("Last.fm", runCatching { lastFmClient.getSimilarArtists(lastFmApiKey, primary, limit = 20).map { it.name } }.getOrDefault(emptyList()))
+        }
+        add("Music Map", runCatching { similarFromMusicMap(primary) }.getOrDefault(emptyList()))
+        add("Deezer", runCatching { fetchDeezerRelatedArtists(primary, limit = 8).map { it.artist } }.getOrDefault(emptyList()))
+        val seedCoord = enaoLookup(seed)
+        return SimilarArtistConsensus.merge(cands, seed, exclude)
+            .filter { RecommendationVet.sonicOk(seedCoord, enaoLookup(it.name)) }
+            .take(limit)
     }
 
     private suspend fun fetchDeezerRelatedArtists(seedArtist: String, limit: Int = 5): List<DiscoveryPick> {
@@ -1224,7 +1333,7 @@ class DiscoveryEngine(
             )
             val milestoneTerms = setOf("concert", "festival", "live", "album", "released", "grammy", "award", "hall of fame", "recorded", "tour")
             val buckets = listOf("events" to "On This Day", "selected" to "Historic Moment", "births" to "Birthday", "deaths" to "Memorial")
-            val candidates = mutableListOf<Pair<Int, MusicHistoryEvent>>()
+            val candidates = mutableListOf<Triple<Int, MusicHistoryEvent, String>>()
             for ((key, tagLabel) in buckets) {
                 val arr = root.optJSONArray(key) ?: continue
                 for (i in 0 until arr.length()) {
@@ -1262,7 +1371,7 @@ class DiscoveryEngine(
                         (if (isConcertOrMilestone) 5 else 0) + anniversaryBonus + (if (thumb.isNotBlank()) 2 else 0)
                     val prefix = if (yr > 0) "$yr • $eventLabel" else eventLabel
                     candidates.add(
-                        score to MusicHistoryEvent(
+                        Triple(score, MusicHistoryEvent(
                             eventDate = mmDd,
                             cacheKey = "wiki_${key}_$yr|${pageTitle.take(28)}",
                             title = pageTitle.take(60),
@@ -1274,11 +1383,12 @@ class DiscoveryEngine(
                             imageUrl = thumb,
                             sourceLabel = prefix,
                             updatedAt = nowSec,
-                        )
+                        ), key)
                     )
                 }
             }
-            candidates.sortedByDescending { it.first }.map { it.second }.distinctBy { it.title.lowercase(java.util.Locale.US) }.take(limit)
+            val ranked = candidates.sortedByDescending { it.first }.distinctBy { it.second.title.lowercase(java.util.Locale.US) }
+            Diversify.byBucket(ranked, { it.third }, limit).map { it.second }
         }.getOrDefault(emptyList())
 
         data class StreamerOption(

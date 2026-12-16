@@ -272,9 +272,9 @@ internal fun SettingsActivity.syncNowLive(showToast: Boolean) {
             !lbEchoesInactiveLocal && snap.nowPlayingArtist.isNotBlank() && snap.nowPlayingTrack.isNotBlank() ->
                 "Live (${snap.nowPlayingSource}): ${snap.nowPlayingArtist} - ${snap.nowPlayingTrack}"
             snap.insertedCount > 0 ->
-                "Synced +${snap.insertedCount} from ListenBrainz • $total plays cached"
+                "Synced +${snap.insertedCount} from ListenBrainz • ${String.format(Locale.US, "%,d", total)} plays cached"
             else ->
-                "Real-time ListenBrainz sync active • $total plays cached"
+                "Real-time ListenBrainz sync active • ${String.format(Locale.US, "%,d", total)} plays cached"
         }
         renderNowLiveHistory()
         if (showToast) {
@@ -290,11 +290,7 @@ internal fun SettingsActivity.syncNowLive(showToast: Boolean) {
 internal fun SettingsActivity.collapseCrossSourceDuplicates(rawRecent: List<HistoryListenRow>, maxItems: Int): List<HistoryListenRow> {
     val recent = mutableListOf<HistoryListenRow>()
     for (r in rawRecent) {
-        val dup = recent.any {
-            it.normArtist == r.normArtist && it.normTitle == r.normTitle &&
-                kotlin.math.abs(it.listenedAt - r.listenedAt) <= 600L &&
-                !it.source.equals(r.source, ignoreCase = true)
-        }
+        val dup = recent.any { ListenDedup.isDuplicate(it, r) }
         if (!dup) recent.add(r)
         if (recent.size >= maxItems) break
     }
@@ -332,7 +328,11 @@ internal fun SettingsActivity.renderNowLiveHistory() {
             db.historyCountSince(startOfDaySec) to db.queryHistorySince(0L, limit = 24)
         }
         if (isFinishing || isDestroyed) return@launch
-        tvNowTodayCount.text = getString(R.string.now_today_scrobbles, todayCount)
+        tvNowTodayCount.text = if (todayCount == 1) {
+            getString(R.string.now_today_scrobble_one)
+        } else {
+            getString(R.string.now_today_scrobbles, todayCount)
+        }
         val recent = collapseCrossSourceDuplicates(rawRecent, maxItems = 8)
         nowLiveHistoryContainer.removeAllViews()
         if (recent.isEmpty()) {
@@ -375,6 +375,7 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
         albumOrTitle = r.album.ifBlank { r.title },
         discogsToken = SecurePrefs.getSecret(this, "discogs_token"),
         cornerRadiusDp = 8,
+        hints = ArtHints(r.spotifyUri, r.recordingMbid),
     )
     val badgeColor = when {
         r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
@@ -402,7 +403,7 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
         ellipsize = android.text.TextUtils.TruncateAt.END
     })
     col.addView(TextView(this).apply {
-        text = "${TextFix.line(r.artist)} • ${r.source.ifBlank { "ListenBrainz" }}"
+        text = "${TextFix.line(r.artist)} • ${TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri)}"
         setTextColor(getColor(R.color.app_text_secondary))
         textSize = 12f
         maxLines = 1

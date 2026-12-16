@@ -11,7 +11,7 @@ Your scrobble history, Listening List, taste trends, and cached artwork stay on 
 Your ListenBrainz token, Last.fm session/API keys, and Discogs token are encrypted with Android Keystore AES-256-GCM and sent only to the service you choose to connect.
 
 3. On-demand metadata & artwork
-When loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to MusicBrainz, Cover Art Archive, Discogs, Deezer, iTunes Search, and Wikipedia. Those lookup services see only the name being looked up (and, as with any web request, your IP address). Your account and listening history are never sent to them.
+When loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to ListenBrainz (public metadata and similar-artist lookups), MusicBrainz, Cover Art Archive, Discogs, Deezer, iTunes Search, Wikipedia, and Music Map (an artist name, to find similar artists; switch it off under Settings > Accounts & Destinations > Recommendations). When a listen carries a Spotify link, the app asks Spotify's public oEmbed page for that cover; no Spotify account or login is used. Those lookup services see only the name or link being looked up (and, as with any web request, your IP address). Your account and listening history are never sent to them.
 
 4. Notifications & local audio
 Notification Access is used strictly to read media playback from the players you enable (Spotify can also show a local live preview while its switch is OFF; nothing is sent from that preview). Music folder access (optional) reads audio tags locally and never uploads files.

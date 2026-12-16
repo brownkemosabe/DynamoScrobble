@@ -256,11 +256,7 @@ class HistoryActivity : AppCompatActivity() {
             lastCursorId = last.id
             hasMore = page.size >= PAGE_SIZE
             for (r in page) {
-                val dup = loadedRows.takeLast(12).any {
-                    it.normArtist == r.normArtist && it.normTitle == r.normTitle &&
-                        kotlin.math.abs(it.listenedAt - r.listenedAt) <= 600L &&
-                        !it.source.equals(r.source, ignoreCase = true)
-                }
+                val dup = loadedRows.takeLast(12).any { ListenDedup.isDuplicate(it, r) }
                 if (!dup) loadedRows.add(r)
             }
         } else {
@@ -434,6 +430,7 @@ private class HistoryPageAdapter(
                 albumOrTitle = r.album.ifBlank { r.title },
                 discogsToken = discogsToken,
                 cornerRadiusDp = 8,
+                hints = ArtHints(r.spotifyUri, r.recordingMbid),
             )
             val badgeColor = when {
                 r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
@@ -449,7 +446,7 @@ private class HistoryPageAdapter(
                 setColor(badgeColor)
             }
             title.text = TextFix.line(r.title)
-            val src = r.source.ifBlank { "ListenBrainz" }
+            val src = TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri)
             sub.text = if (r.album.isNotBlank()) "${TextFix.line(r.artist)} • ${TextFix.line(r.album)} • $src" else "${TextFix.line(r.artist)} • $src"
             val nowSec = System.currentTimeMillis() / 1000L
             val age = (nowSec - r.listenedAt).coerceAtLeast(0L)

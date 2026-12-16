@@ -138,11 +138,11 @@ object TrendsCalculator {
 
         fun toShares(map: Map<String, Int>, limit: Int): List<CountShare> =
             map.entries.sortedByDescending { it.value }.take(limit).map { (k, v) ->
-                CountShare(k, v, ((v * 100.0) / total).toInt().coerceIn(0, 100))
+                CountShare(k, v, pctOf(v, total))
             }
 
         val topArtists = artistCounts.entries.sortedByDescending { it.value }.take(8).map { (k, v) ->
-            CountShare(artistDisplay[k] ?: k, v, ((v * 100.0) / total).toInt())
+            CountShare(artistDisplay[k] ?: k, v, pctOf(v, total))
         }
 
         val topTracks = trackCounts.entries.sortedByDescending { it.value }.take(10).mapNotNull { (k, v) ->
@@ -152,7 +152,7 @@ object TrendsCalculator {
 
         val attributedTotal = playerCounts.values.sum().coerceAtLeast(1)
         val playersList = playerCounts.entries.sortedByDescending { it.value }.take(6).map { (k, v) ->
-            CountShare(k, v, ((v * 100.0) / attributedTotal).toInt().coerceIn(0, 100))
+            CountShare(k, v, pctOf(v, attributedTotal))
         }
 
         return TrendsReport(
@@ -179,14 +179,16 @@ object TrendsCalculator {
         baseline30d: TrendsReport,
         overall: TrendsReport = baseline30d,
         rangeLabel: String = "the last 30 days",
+        genreGroups: Set<String>? = null,
     ): EvolutionSnapshot {
         val hasCoords = recent7d.avgEnaoX != null && baseline30d.avgEnaoX != null &&
             recent7d.avgEnaoY != null && baseline30d.avgEnaoY != null
         val dx = if (hasCoords) recent7d.avgEnaoX!! - baseline30d.avgEnaoX!! else 0.0
         val dy = if (hasCoords) recent7d.avgEnaoY!! - baseline30d.avgEnaoY!! else 0.0
-        val baseGenrePct = baseline30d.genres.associate { it.name to it.percent }
-        val risingGenres = recent7d.genres
-            .filter { !it.name.equals("Unclassified", true) && it.percent > (baseGenrePct[it.name] ?: 0) }
+        fun canonicalGenres(rep: TrendsReport): List<CountShare> = headlineGenres(rep, genreGroups)
+        val baseGenrePct = canonicalGenres(baseline30d).associate { it.name to it.percent }
+        val risingGenres = canonicalGenres(recent7d)
+            .filter { it.percent > (baseGenrePct[it.name] ?: 0) }
             .take(3)
             .map { it.name }
         val baseArtistMap = baseline30d.topArtists.associate { it.name to it.count }
@@ -200,8 +202,8 @@ object TrendsCalculator {
 
         val parts = mutableListOf<String>()
 
-        // 1. The palette itself: dominant genres coloured by specific styles.
-        val topGenres = overall.genres.filter { !it.name.equals("Unclassified", true) }.take(2).map { it.name }
+        // 1. The palette itself: dominant genres coloured by specific styles (aligned with Genres card).
+        val topGenres = canonicalGenres(overall).take(2).map { it.name }
         val topStyles = overall.styles.filter { !it.name.equals("Unclassified", true) }.take(2).map { it.name }
         if (topGenres.isNotEmpty()) {
             val base = "Across $rangeLabel: mostly ${topGenres.joinToString(" and ")}"
@@ -260,6 +262,36 @@ object TrendsCalculator {
         return EvolutionSnapshot(dx, dy, risingGenres, surgingArtists, summary)
     }
 
+    /**
+     * The one definition of "the genres this listener is into". The Genres card and the Listening Palette sentence
+     * both call this, so they cannot disagree. Pillars (the user's genre groups) win; raw genre tags are the fallback.
+     */
+    fun headlineGenres(rep: TrendsReport, genreGroups: Set<String>? = null): List<CountShare> {
+        fun CountShare.usable() = !name.equals("Unclassified", true) && !name.equals("Other", true)
+        val pillars = rep.pillars.filter { it.usable() && (genreGroups == null || it.name in genreGroups) }
+        return pillars.ifEmpty { rep.genres.filter { it.usable() } }
+    }
+
+    /** Rounded share, never 0% for a non-zero count. */
+    internal fun pctOf(count: Int, total: Int): Int =
+        if (count <= 0 || total <= 0) 0 else kotlin.math.round((count * 100.0) / total).toInt().coerceIn(1, 100)
+
+    fun formatPlayerDisplay(rawSource: String, spotifyUri: String = ""): String {
+        val low = rawSource.trim().lowercase(Locale.US)
+        val uriLow = spotifyUri.trim().lowercase(Locale.US)
+        return when {
+            "poweramp" in low -> "Poweramp"
+            "youtube" in low || "yt music" in low || "ytmusic" in low -> "YouTube Music"
+            "spotify" in low || "spotify" in uriLow -> "Spotify"
+            "tunein" in low -> "TuneIn Radio"
+            "tidal" in low -> "Tidal"
+            "apple" in low -> "Apple Music"
+            "last.fm" in low || "lastfm" in low -> "Last.fm"
+            low.isBlank() || "listenbrainz" in low -> "ListenBrainz"
+            else -> rawSource.trim()
+        }
+    }
+
     private fun normalizeAttributedPlayer(row: HistoryListenRow): String? {
         val low = row.source.trim().lowercase(Locale.US)
         val uriLow = row.spotifyUri.trim().lowercase(Locale.US)
@@ -268,6 +300,7 @@ object TrendsCalculator {
             "youtube" in low || "yt music" in low || "ytmusic" in low -> "YouTube Music"
             "spotify" in low || "spotify" in uriLow -> "Spotify"
             "tunein" in low -> "TuneIn Radio"
+            "tidal" in low -> "Tidal"
             "apple" in low -> "Apple Music"
             "netflix" in low -> "Other Media"
             // ListenBrainz and Last.fm are scrobble stores/caches, not playback apps.

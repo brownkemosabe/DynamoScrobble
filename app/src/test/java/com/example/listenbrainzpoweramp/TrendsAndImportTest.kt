@@ -239,4 +239,122 @@ class TrendsAndImportTest {
         assertEquals("Bill Evans", wiki.first().artist)
         assertEquals("https://wiki/evans.jpg", wiki.first().imageUrl)
     }
+
+    @Test
+    fun qaRegressionsV0427() {
+        // 1 of 102 plays must not show as 0%.
+        assertEquals(1, TrendsCalculator.pctOf(1, 102))
+        assertEquals(0, TrendsCalculator.pctOf(0, 102))
+        assertEquals(62, TrendsCalculator.pctOf(63, 102))
+        // iTunes: an album by the right artist must not stand in for a different, unmatched album.
+        val wrong = ArtworkRepository.parseItunesAlbumJson(
+            """{"results":[{"artistName":"Pink Floyd","collectionName":"The Wall","artworkUrl100":"https://img.example/100x100bb.jpg"}]}""",
+            "Pink Floyd", "Dogs (early version rough mix)",
+        )
+        assertEquals(null, wrong)
+        // Discogs: skip a result by another artist.
+        val dg = ArtworkRepository.parseDiscogsCoverJson(
+            """{"results":[{"title":"Freddie Hubbard - Out To Lunch","cover_image":"https://img.example/hubbard.jpg"},{"title":"Eric Dolphy - Out To Lunch!","cover_image":"https://img.example/dolphy.jpg"}]}""",
+            "Eric Dolphy", "Out To Lunch!",
+        )
+        assertEquals("https://img.example/dolphy.jpg", dg?.imageUrl)
+        assertEquals("", cleanFormatInfo("Vinyl, LP, Album"))
+        assertEquals("Reissue • Remastered", cleanFormatInfo("Vinyl, LP, Album, Reissue, Remastered"))
+    }
+
+    // ---- Invariants: rules that must hold for the whole app, not single bugs ----
+
+    @Test
+    fun artworkGateRejectsWrongArtistAndWrongAlbumForEveryProvider() {
+        val m = ArtworkRepository.Companion::candidateMatches
+        assertTrue(m("Eric Dolphy", "Out To Lunch!", "Eric Dolphy", "Out to Lunch", ""))
+        assertTrue(!m("Eric Dolphy", "Out To Lunch!", "Freddie Hubbard", "Out To Lunch", ""))
+        assertTrue(!m("Pink Floyd", "Dogs (early version rough mix)", "Pink Floyd", "The Wall", ""))
+        assertTrue(!m("Pink Floyd", "Animals", "", "", ""))
+        assertTrue(m("Bill Evans", "Waltz for Debby", "Bill Evans Trio", "Waltz For Debby", ""))
+    }
+
+    @Test
+    fun headlineGenresIsOneDefinitionForCardAndPalette() {
+        fun rep(pillars: List<CountShare>, genres: List<CountShare>) = TrendsReport(
+            totalListens = 10, totalHours = 1.0, uniqueArtists = 3, uniqueTracks = 3, pillars = pillars, themes = emptyList(),
+            genres = genres, players = emptyList(), topArtists = emptyList(), topTracks = emptyList(), peakHour = null,
+        )
+        val r = rep(listOf(CountShare("Jazz", 5, 50), CountShare("Unclassified", 3, 30)), listOf(CountShare("Funk", 6, 60)))
+        assertEquals(listOf("Jazz"), TrendsCalculator.headlineGenres(r, setOf("Jazz", "Rock")).map { it.name })
+        // No pillars: fall back to genres, never to nothing.
+        val r2 = rep(emptyList(), listOf(CountShare("Funk", 6, 60), CountShare("Other", 1, 10)))
+        assertEquals(listOf("Funk"), TrendsCalculator.headlineGenres(r2).map { it.name })
+    }
+
+    @Test
+    fun noRawPluralHacksInUserFacingStrings() {
+        val xml = java.io.File("src/main/res/values/strings.xml").readText()
+        val bad = Regex(">[^<]*\\w\\(s\\)[^<]*<").findAll(xml).map { it.value }.toList()
+        assertTrue("Use a real plural, not \"(s)\": $bad", bad.isEmpty())
+    }
+
+    @Test
+    fun listenDedupIsOneRuleForEveryFeed() {
+        fun row(id: Long, src: String, at: Long) =
+            HistoryListenRow(id, src, "Marlena Shaw", "Feel Like Makin' Love", "", "marlena shaw", "feel like makin love", 200_000L, at, "", "", "", emptyList(), "", "", false)
+        val base = row(1, "Poweramp", 1_000L)
+        assertTrue(ListenDedup.isDuplicate(base, row(2, "Poweramp", 1_060L)))      // same source, 60 s
+        assertTrue(ListenDedup.isDuplicate(base, row(3, "Spotify", 1_400L)))       // other source, 400 s
+        assertTrue(!ListenDedup.isDuplicate(base, row(4, "Poweramp", 1_400L)))     // same source, 400 s: a real replay
+    }
+
+    @Test
+    fun sourceLabelsNeverShowRawDomains() {
+        assertEquals("Spotify", TrendsCalculator.formatPlayerDisplay("spotify.com"))
+        assertEquals("ListenBrainz", TrendsCalculator.formatPlayerDisplay(""))
+        assertEquals("Poweramp", TrendsCalculator.formatPlayerDisplay("Poweramp"))
+    }
+
+    // ---- Recommendation curation ----
+
+    @Test
+    fun consensusRanksAgreementAboveASingleSourceWinner() {
+        fun c(n: String, src: String, r: Int, size: Int = 10) = SimilarCandidate(n, src, r, size)
+        val merged = SimilarArtistConsensus.merge(
+            listOf(
+                c("Solo Pick", "ListenBrainz", 0), c("Agreed Pick", "ListenBrainz", 3),
+                c("Agreed Pick", "Music Map", 2), c("Agreed Pick", "Last.fm", 5),
+                c("Bill Evans", "Deezer", 0), // the seed itself must never be recommended back
+                c("Already Known", "ListenBrainz", 1),
+            ),
+            seed = "Bill Evans", exclude = setOf(TrackNormalizer.normalizeArtist("Already Known")),
+        )
+        assertEquals(listOf("Agreed Pick", "Solo Pick"), merged.map { it.name })
+        assertEquals(listOf("Last.fm", "ListenBrainz", "Music Map"), merged.first().sources)
+    }
+
+    @Test
+    fun musicMapParserRejectsPagesAboutADifferentArtist() {
+        val html = """<a href="x" class="S" id="s0">Bill Evans</a><a id="s2" href="y">Ahmad Jamal</a><a id="s1" href="z">Oscar Peterson</a><a id="s3">Tom &amp; Jerry</a>"""
+        assertEquals(listOf("Oscar Peterson", "Ahmad Jamal", "Tom & Jerry"), MusicMapParser.parse(html, "Bill Evans"))
+        assertEquals(emptyList<String>(), MusicMapParser.parse(html, "Someone Else"))
+        assertEquals(emptyList<String>(), MusicMapParser.parse("<html>nothing</html>", "Bill Evans"))
+    }
+
+    @Test
+    fun sonicVetDropsFarCandidatesButNotUnknownOnes() {
+        val trio = EnaoCoord(0.15, 0.36, "Jazz & Soul")
+        assertTrue(RecommendationVet.sonicOk(trio, EnaoCoord(0.19, 0.44, "Jazz & Soul")))   // hard bop: near
+        assertTrue(!RecommendationVet.sonicOk(trio, EnaoCoord(0.82, 0.64, "Electronic")))    // electronic: far
+        assertTrue(RecommendationVet.sonicOk(trio, null))                                    // unknown is not evidence against
+    }
+
+    @Test
+    fun diversifyAndShuffleBehave() {
+        val ranked = listOf("b1", "b2", "b3", "b4", "e1", "m1").map { it to it.take(1) }
+        val picked = Diversify.byBucket(ranked, { it.second }, limit = 4)
+        assertEquals(4, picked.size)
+        assertTrue(picked.count { it.second == "b" } <= 2)
+        assertEquals((1..5).toList(), ThrowbackPicker.pick((1..40).toList(), 0L))
+        val shuffled = ThrowbackPicker.pick((1..40).toList(), 42L)
+        assertEquals(5, shuffled.size)
+        assertTrue(shuffled.all { it in 1..ThrowbackPicker.POOL })
+        assertEquals(shuffled, ThrowbackPicker.pick((1..40).toList(), 42L)) // same seed, same result
+    }
 }

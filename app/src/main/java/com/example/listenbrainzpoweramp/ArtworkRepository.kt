@@ -22,6 +22,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -30,6 +32,9 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+/** Extra identifiers a caller already holds (from ListenBrainz listens/picks); they unlock better cover sources. */
+data class ArtHints(val spotifyUri: String = "", val recordingMbid: String = "")
 
 data class ResolvedArtworkMeta(
     val imageUrl: String,
@@ -168,9 +173,10 @@ class ArtworkRepository private constructor(context: Context) {
     fun buildCacheKey(entityType: String, artist: String, albumOrTitle: String): String {
         val normA = TrackNormalizer.normalizeArtist(artist)
         val normB = TrackNormalizer.normalizeTitle(albumOrTitle)
+        // ART_RULES_VERSION: bump when matching rules change so covers resolved under old rules are not reused.
         return when (entityType) {
-            "artist" -> "artist:$normA"
-            else -> "album:$normA|${normB.ifBlank { normA }}"
+            "artist" -> "$ART_RULES_VERSION|artist:$normA"
+            else -> "$ART_RULES_VERSION|album:$normA|${normB.ifBlank { normA }}"
         }
     }
 
@@ -201,6 +207,7 @@ class ArtworkRepository private constructor(context: Context) {
         discogsToken: String = "",
         cornerRadiusDp: Int = 8,
         placeholderRes: Int = R.drawable.ic_music_note,
+        hints: ArtHints = ArtHints(),
     ) {
         applyRoundedClip(imageView, cornerRadiusDp)
         imageView.animate().cancel()
@@ -232,7 +239,7 @@ class ArtworkRepository private constructor(context: Context) {
 
         scope.launch {
             val bmp = withContext(Dispatchers.IO) {
-                resolveBitmap(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken)
+                resolveBitmap(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken, hints)
             }
             if (imageView.tag == key && bmp != null && !bmp.isRecycled) {
                 imageView.imageTintList = null
@@ -253,12 +260,13 @@ class ArtworkRepository private constructor(context: Context) {
         albumOrTitle: String,
         directUrl: String = "",
         discogsToken: String = "",
+        hints: ArtHints = ArtHints(),
     ) {
         if (artist.isBlank() && directUrl.isBlank()) return
         val key = buildCacheKey(entityType, artist, albumOrTitle)
         if (memCache.get(key) != null || liveBitmaps.get(key) != null) return
         scope.launch(Dispatchers.IO) {
-            resolveBitmap(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken)
+            resolveBitmap(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken, hints)
         }
     }
 
@@ -269,6 +277,7 @@ class ArtworkRepository private constructor(context: Context) {
         albumOrTitle: String,
         directUrl: String = "",
         discogsToken: String = "",
+        hints: ArtHints = ArtHints(),
     ): Bitmap? {
         memCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
         liveBitmaps.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
@@ -285,7 +294,7 @@ class ArtworkRepository private constructor(context: Context) {
         }
 
         return try {
-            val bmp = resolveUncached(cacheKey, entityType, artist, albumOrTitle, directUrl, discogsToken)
+            val bmp = resolveUncached(cacheKey, entityType, artist, albumOrTitle, directUrl, discogsToken, hints)
             if (bmp != null && !bmp.isRecycled) {
                 memCache.put(cacheKey, bmp)
                 writeThumb(if (directUrl.isBlank()) cacheKey else "$cacheKey|$directUrl", bmp)
@@ -308,6 +317,7 @@ class ArtworkRepository private constructor(context: Context) {
         albumOrTitle: String,
         directUrl: String,
         discogsToken: String,
+        hints: ArtHints,
     ): Bitmap? {
         // 0. On-disk decoded thumbnail (fastest path)
         val thumbKey = if (directUrl.isBlank()) cacheKey else "$cacheKey|$directUrl"
@@ -335,25 +345,41 @@ class ArtworkRepository private constructor(context: Context) {
             }
         }
 
-        // 4. Remote lookup bounded by concurrency gate
+        // 4. Remote lookup bounded by concurrency gate.
+        // Principle: open, identifier-based sources first (ListenBrainz / MusicBrainz / Cover Art Archive), then any
+        // streamer catalogue that needs no account, then keyed services. Every candidate passes `candidateMatches`,
+        // and a candidate whose image will not download does not end the search: the next source is tried.
         return lookupGate.withPermit {
             lookupHadError.set(false)
             val primary = TrackNormalizer.primaryArtist(artist)
-            val meta = when (entityType) {
-                "artist" -> lookupDeezerArtistPic(primary) ?: lookupItunesAlbumMeta(primary, "")
-                else -> {
-                    val verifiedAlbum = crossVerifyTrackAlbum(primary, albumOrTitle, discogsToken)
-                    val targetAlbum = verifiedAlbum.ifBlank { albumOrTitle }
-                    val itunes = lookupItunesAlbumMeta(primary, targetAlbum)
-                    itunes
-                        ?: lookupDiscogsAlbumMeta(discogsToken, primary, targetAlbum)
-                        ?: lookupDeezerAlbumMeta(primary, targetAlbum)
-                        ?: lookupCoverArtArchive(primary, targetAlbum)
-                }
+            val sources: List<Pair<String, () -> ResolvedArtworkMeta?>> = if (entityType == "artist") {
+                listOf(
+                    "deezer" to { lookupDeezerArtistPic(primary) },
+                    "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "artist") },
+                    "wikipedia" to { lookupWikipediaArtistThumb(primary) },
+                    "itunes" to { lookupItunesAlbumMeta(primary, "") },
+                )
+            } else {
+                // Cross-verification costs three network calls: run it only if an identifier-based source did not answer.
+                val targetAlbum by lazy { crossVerifyTrackAlbum(primary, albumOrTitle, discogsToken).ifBlank { albumOrTitle } }
+                listOf(
+                    "listenbrainz" to { lookupListenBrainzCover(primary, albumOrTitle, hints.recordingMbid) },
+                    "musicbrainz" to { lookupCoverArtArchive(primary, targetAlbum) },
+                    "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "track") },
+                    "itunes" to { lookupItunesAlbumMeta(primary, targetAlbum) },
+                    "deezer" to { lookupDeezerAlbumMeta(primary, targetAlbum) },
+                    "discogs" to { lookupDiscogsAlbumMeta(discogsToken, primary, targetAlbum) },
+                )
             }
 
-            // Download first: a URL that 404s (e.g. no Cover Art Archive image) must be cached as MISS, not OK.
-            val bmp = if (meta != null && meta.imageUrl.isNotBlank()) downloadBitmap(meta.imageUrl) else null
+            var meta: ResolvedArtworkMeta? = null
+            var bmp: Bitmap? = null
+            for ((_, lookup) in sources) {
+                val m = runCatching { lookup() }.getOrNull()
+                if (m == null || m.imageUrl.isBlank()) continue
+                val b = downloadBitmap(m.imageUrl)
+                if (b != null) { meta = m; bmp = b; break }
+            }
             if (meta != null && bmp != null) {
                 db.upsertArtworkCache(
                     ArtworkCacheEntry(
@@ -371,8 +397,7 @@ class ArtworkRepository private constructor(context: Context) {
                 bmp
             } else {
                 // A network error, rate limit or failed download is not proof that no cover exists: retry next time.
-                val transient = lookupHadError.get() == true || (meta != null && meta.imageUrl.isNotBlank())
-                if (!transient) {
+                if (lookupHadError.get() != true) {
                     db.upsertArtworkCache(
                         ArtworkCacheEntry(
                             cacheKey = cacheKey,
@@ -480,11 +505,9 @@ class ArtworkRepository private constructor(context: Context) {
         val body = executeGetText("https://api.deezer.com/search/album?q=$q&limit=3") ?: return null
         return runCatching {
             val data = JSONObject(body).optJSONArray("data") ?: return null
-            val normArtist = TrackNormalizer.normalizeArtist(artist)
             for (i in 0 until data.length()) {
                 val o = data.optJSONObject(i) ?: continue
-                val an = TrackNormalizer.normalizeArtist(o.optJSONObject("artist")?.optString("name").orEmpty())
-                if (an.isNotBlank() && normArtist.isNotBlank() && !(an.contains(normArtist) || normArtist.contains(an))) continue
+                if (!candidateMatches(artist, album, o.optJSONObject("artist")?.optString("name").orEmpty(), o.optString("title", ""))) continue
                 val cover = o.optString("cover_big", "").ifBlank { o.optString("cover_medium", "") }
                 if (cover.isNotBlank()) return ResolvedArtworkMeta(imageUrl = cover)
             }
@@ -505,16 +528,106 @@ class ArtworkRepository private constructor(context: Context) {
     }
 
     /** MusicBrainz release-group search then Cover Art Archive front image (open, no key; last resort - MB asks for 1 req/s). */
+    /** MusicBrainz release-group search, vetted: artist credit and title must match, never "first hit". */
     private fun lookupCoverArtArchive(artist: String, album: String): ResolvedArtworkMeta? {
         if (artist.isBlank() || album.isBlank()) return null
         val q = URLEncoder.encode("releasegroup:\"$album\" AND artist:\"$artist\"", "UTF-8")
         throttleMusicBrainz()
-        val body = executeGetText("https://musicbrainz.org/ws/2/release-group?query=$q&fmt=json&limit=1") ?: return null
-        val id = runCatching {
-            JSONObject(body).optJSONArray("release-groups")?.optJSONObject(0)?.optString("id", "").orEmpty()
-        }.getOrDefault("")
-        if (id.isBlank()) return null
-        return ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release-group/$id/front-500")
+        val body = executeGetText("https://musicbrainz.org/ws/2/release-group?query=$q&fmt=json&limit=6") ?: return null
+        val groups = runCatching { JSONObject(body).optJSONArray("release-groups") }.getOrNull() ?: return null
+        for (i in 0 until groups.length()) {
+            val g = groups.optJSONObject(i) ?: continue
+            val credit = g.optJSONArray("artist-credit")
+            val creditName = buildString {
+                if (credit != null) for (k in 0 until credit.length()) {
+                    val c = credit.optJSONObject(k) ?: continue
+                    append(c.optString("name", c.optJSONObject("artist")?.optString("name", "").orEmpty()))
+                    append(c.optString("joinphrase", ""))
+                }
+            }
+            if (!candidateMatches(artist, album, creditName, g.optString("title", ""))) continue
+            val id = g.optString("id", "")
+            if (id.isNotBlank()) return ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release-group/$id/front-500")
+        }
+        return null
+    }
+
+    /**
+     * ListenBrainz first. With a recording MBID (any ListenBrainz listen or pick has one) the public metadata endpoint
+     * names the exact release and its Cover Art Archive image id. Without one, the authenticated lookup uses the
+     * user's own token (entered once in Settings, stored encrypted on this device only).
+     */
+    private fun lookupListenBrainzCover(artist: String, album: String, recordingMbid: String): ResolvedArtworkMeta? {
+        if (recordingMbid.isNotBlank()) {
+            val json = JSONObject().put("recording_mbids", org.json.JSONArray().put(recordingMbid)).put("inc", "release").toString()
+            val req = Request.Builder().url("https://api.listenbrainz.org/1/metadata/recording/")
+                .header("User-Agent", AppMeta.USER_AGENT)
+                .post(json.toRequestBody("application/json".toMediaType())).build()
+            val body = runCatching {
+                httpClient.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) { if (r.code == 429 || r.code >= 500) lookupHadError.set(true); null } else r.body?.string()
+                }
+            }.onFailure { lookupHadError.set(true) }.getOrNull() ?: return null
+            val rel = runCatching { JSONObject(body).optJSONObject(recordingMbid)?.optJSONObject("release") }.getOrNull() ?: return null
+            coverFromLbRelease(rel, artist, album)?.let { return it }
+        }
+        val token = SecurePrefs.getSecret(appContext, "lb_token")
+        if (token.isNotBlank() && artist.isNotBlank() && album.isNotBlank()) {
+            val url = "https://api.listenbrainz.org/1/metadata/lookup/?artist_name=${URLEncoder.encode(artist, "UTF-8")}" +
+                "&recording_name=${URLEncoder.encode(album, "UTF-8")}"
+            val req = Request.Builder().url(url).header("User-Agent", AppMeta.USER_AGENT)
+                .header("Authorization", "Token ${token.trim()}").get().build()
+            val body = runCatching {
+                httpClient.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) { if (r.code == 429 || r.code >= 500) lookupHadError.set(true); null } else r.body?.string()
+                }
+            }.getOrNull() ?: return null
+            val o = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val relMbid = o.optString("release_mbid", "")
+            // The lookup is fuzzy: require its own answer to match what we asked for before trusting it.
+            if (relMbid.isNotBlank() && candidateMatches(artist, "", o.optString("artist_credit_name", ""), "") &&
+                TrackNormalizer.normalizeTitle(o.optString("recording_name", "")).let { it.isNotBlank() && it == TrackNormalizer.normalizeTitle(album) }
+            ) {
+                return ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/$relMbid/front-500", year = o.optInt("year", 0))
+            }
+        }
+        return null
+    }
+
+    private fun coverFromLbRelease(rel: JSONObject, wantArtist: String, wantAlbum: String): ResolvedArtworkMeta? {
+        val caaRelease = rel.optString("caa_release_mbid", "")
+        val caaId = rel.optLong("caa_id", 0L)
+        // The release named by ListenBrainz belongs to the recording, so vet it only against the artist.
+        if (!candidateMatches(wantArtist, "", rel.optString("album_artist_name", wantArtist), "")) return null
+        val yr = rel.optInt("year", 0)
+        return when {
+            caaRelease.isNotBlank() && caaId > 0L -> ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/$caaRelease/$caaId-500.jpg", year = yr)
+            rel.optString("mbid", "").isNotBlank() -> ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/${rel.optString("mbid")}/front-500", year = yr)
+            else -> null
+        }
+    }
+
+    /** Spotify's public oEmbed needs no account or key; the track URI comes from the user's own ListenBrainz/Spotify listens. */
+    private fun lookupSpotifyOEmbed(spotifyUri: String, wantType: String): ResolvedArtworkMeta? {
+        val m = Regex("(?:spotify:|open\\.spotify\\.com/)(track|album|artist)[:/]([A-Za-z0-9]{10,})").find(spotifyUri) ?: return null
+        if (wantType == "artist" && m.groupValues[1] != "artist") return null
+        val body = executeGetText("https://open.spotify.com/oembed?url=spotify:${m.groupValues[1]}:${m.groupValues[2]}") ?: return null
+        val thumb = runCatching { JSONObject(body).optString("thumbnail_url", "") }.getOrDefault("")
+        return thumb.takeIf { it.startsWith("https://") }?.let { ResolvedArtworkMeta(imageUrl = it) }
+    }
+
+    /** Wikipedia page thumbnail for an artist (freely licensed in most cases). Accepted only if the page is about a musician. */
+    private fun lookupWikipediaArtistThumb(artist: String): ResolvedArtworkMeta? {
+        if (artist.isBlank()) return null
+        val title = URLEncoder.encode(artist.trim().replace(" ", "_"), "UTF-8")
+        val body = executeGetText("https://en.wikipedia.org/api/rest_v1/page/summary/$title") ?: return null
+        val o = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val blurb = (o.optString("description", "") + " " + o.optString("extract", "").take(240)).lowercase(Locale.US)
+        val musical = listOf("musician", "singer", "band", "pianist", "saxophon", "guitarist", "drummer", "composer", "trumpet", "rapper", "vocalist", "duo", "trio", "group")
+        if (musical.none { it in blurb }) return null
+        if (!candidateMatches(artist, "", o.optString("title", ""), "")) return null
+        val src = o.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+        return src.takeIf { it.startsWith("https://") }?.let { ResolvedArtworkMeta(imageUrl = it) }
     }
 
     private fun lookupItunesAlbumMeta(artist: String, album: String): ResolvedArtworkMeta? {
@@ -557,9 +670,9 @@ class ArtworkRepository private constructor(context: Context) {
         val aEnc = URLEncoder.encode(artist, "UTF-8")
         val rEnc = URLEncoder.encode(album, "UTF-8")
         val url = if (album.isNotBlank()) {
-            "https://api.discogs.com/database/search?artist=$aEnc&release_title=$rEnc&type=master&per_page=2"
+            "https://api.discogs.com/database/search?artist=$aEnc&release_title=$rEnc&type=master&per_page=5"
         } else {
-            "https://api.discogs.com/database/search?artist=$aEnc&type=master&sort=have&sort_order=desc&per_page=2"
+            "https://api.discogs.com/database/search?artist=$aEnc&type=master&sort=have&sort_order=desc&per_page=5"
         }
         val req = Request.Builder()
             .url(url)
@@ -571,7 +684,7 @@ class ArtworkRepository private constructor(context: Context) {
                 if (resp.isSuccessful) resp.body?.string() else null
             }
         }.getOrNull() ?: return null
-        return parseDiscogsCoverJson(body)
+        return parseDiscogsCoverJson(body, artist, album)
     }
 
     /** Set when a lookup hit a network error or a rate limit/server error, so the miss is not cached as "no art exists". */
@@ -610,11 +723,15 @@ class ArtworkRepository private constructor(context: Context) {
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@use null
+            if (!resp.isSuccessful) {
+                // 404 means "this source has no image"; anything else may be temporary.
+                if (resp.code == 403 || resp.code == 429 || resp.code >= 500) lookupHadError.set(true)
+                return@use null
+            }
             val bytes = resp.body?.bytes() ?: return@use null
             decodeDownsampled(bytes, 280)
         }
-    }.getOrNull()
+    }.onFailure { lookupHadError.set(true) }.getOrNull()
 
     private fun decodeDownsampled(bytes: ByteArray, targetPx: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -711,6 +828,30 @@ class ArtworkRepository private constructor(context: Context) {
                 instance ?: ArtworkRepository(context).also { instance = it }
             }
 
+        /** 3: LB/MB/CAA first, Spotify/Wikipedia fallbacks, every candidate vetted by [candidateMatches]; v1 took the first hit. */
+        const val ART_RULES_VERSION = "v3"
+
+        /**
+         * The single gate for any cover candidate from any provider. A candidate is accepted only if its artist matches
+         * and, when an album/track was asked for, its album (or track) matches too. Blank candidate fields are not
+         * evidence of a match when the target is set.
+         */
+        internal fun candidateMatches(
+            targetArtist: String, targetAlbum: String,
+            candArtist: String, candAlbum: String, candTrack: String = "",
+        ): Boolean {
+            val wantA = TrackNormalizer.normalizeArtist(targetArtist)
+            val wantAlb = TrackNormalizer.normalizeTitle(targetAlbum)
+            val gotA = TrackNormalizer.normalizeArtist(candArtist)
+            val gotAlb = TrackNormalizer.normalizeTitle(candAlbum)
+            val gotTrack = TrackNormalizer.normalizeTitle(candTrack)
+            val artistOk = wantA.isBlank() || (gotA.isNotBlank() && (gotA == wantA || wantA in gotA || gotA in wantA))
+            if (!artistOk) return false
+            if (wantAlb.isBlank()) return true
+            val albumOk = gotAlb.isNotBlank() && (gotAlb == wantAlb || wantAlb in gotAlb || gotAlb in wantAlb)
+            return albumOk || (gotTrack.isNotBlank() && gotTrack == wantAlb)
+        }
+
         fun parseDeezerArtistPicJson(json: String, targetArtist: String): ResolvedArtworkMeta? = runCatching {
             val data = JSONObject(json).optJSONArray("data") ?: return null
             val normTarget = TrackNormalizer.normalizeArtist(targetArtist)
@@ -728,9 +869,6 @@ class ArtworkRepository private constructor(context: Context) {
 
         fun parseItunesAlbumJson(json: String, targetArtist: String, targetAlbum: String): ResolvedArtworkMeta? = runCatching {
             val arr = JSONObject(json).optJSONArray("results") ?: return null
-            val normTargetA = TrackNormalizer.normalizeArtist(targetArtist)
-            val normTargetAlb = TrackNormalizer.normalizeTitle(targetAlbum)
-            var fallback: ResolvedArtworkMeta? = null
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val art100 = o.optString("artworkUrl100", "").trim()
@@ -740,22 +878,21 @@ class ArtworkRepository private constructor(context: Context) {
                 val yr = relDate.take(4).toIntOrNull() ?: 0
                 val genre = o.optString("primaryGenreName", "").trim()
                 val meta = ResolvedArtworkMeta(url, relDate, yr, genre)
-                val resA = TrackNormalizer.normalizeArtist(o.optString("artistName", ""))
-                val resAlb = TrackNormalizer.normalizeTitle(o.optString("collectionName", ""))
-                val artistMatch = normTargetA.isBlank() || resA == normTargetA || normTargetA in resA || resA in normTargetA
-                val albMatch = normTargetAlb.isBlank() || resAlb == normTargetAlb || normTargetAlb in resAlb
-                if (artistMatch && albMatch) return meta
-                if (fallback == null && artistMatch) fallback = meta
+                if (candidateMatches(targetArtist, targetAlbum, o.optString("artistName", ""),
+                        o.optString("collectionName", ""), o.optString("trackName", ""))) return meta
             }
-            fallback
+            null
         }.getOrNull()
 
-        fun parseDiscogsCoverJson(json: String): ResolvedArtworkMeta? = runCatching {
+        fun parseDiscogsCoverJson(json: String, targetArtist: String = "", targetAlbum: String = ""): ResolvedArtworkMeta? = runCatching {
             val arr = JSONObject(json).optJSONArray("results") ?: return null
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val cover = o.optString("cover_image", "").ifBlank { o.optString("thumb", "") }.trim()
                 if (cover.isBlank() || cover.endsWith("spacer.gif")) continue
+                // Discogs titles read "Artist - Album". Skip results that are not the artist/album asked for.
+                val title = o.optString("title", "")
+                if (!candidateMatches(targetArtist, targetAlbum, title.substringBefore(" - ", ""), title.substringAfter(" - ", title))) continue
                 val yr = o.optString("year", "").toIntOrNull() ?: 0
                 val genre = o.optJSONArray("genre")?.optString(0)?.trim().orEmpty()
                 return ResolvedArtworkMeta(imageUrl = cover, year = yr, genre = genre)

@@ -53,6 +53,7 @@ import com.example.listenbrainzpoweramp.SettingsActivity.SettingsFragment
 
 internal fun SettingsActivity.renderTrends() {
     renderTrendsJob?.cancel()
+    findViewById<TextView>(R.id.btn_throwbacks_shuffle).setTextColor(currentAccentColor())
     renderTrendsJob = lifecycleScope.launch {
         val (triple, throwbacks) = withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis() / 1000L
@@ -65,8 +66,8 @@ internal fun SettingsActivity.renderTrends() {
             val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
             val rep7 = TrendsCalculator.compute(rows7d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
             val rep30 = TrendsCalculator.compute(rows30d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
-            val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (selectedTrendsRangeDays > 0) "the last $selectedTrendsRangeDays days" else "your whole history")
-            Triple(comp, db.historyCount(), evo) to discoveryEngine.generateLocalPicks()
+            val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (selectedTrendsRangeDays > 0) "the last $selectedTrendsRangeDays days" else "your whole history", pillars.map { it.name }.toSet())
+            Triple(comp, db.historyCount(), evo) to discoveryEngine.generateLocalPicks(throwbackSeed)
         }
         val (report, cacheCount, evolution) = triple
         tvTrendsEvolution.text = evolution.summaryLine
@@ -145,7 +146,7 @@ internal fun SettingsActivity.renderTrends() {
         tvTrendsPillars.visibility = View.GONE
         val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt(), 0xFFF2C94C.toInt())
         val genreGroups = db.getUserPillars().map { it.name }.toSet()
-        val mixItems = (report.pillars.filter { it.name in genreGroups }.takeIf { it.isNotEmpty() } ?: report.genres).take(8)
+        val mixItems = TrendsCalculator.headlineGenres(report, genreGroups).take(8)
         mixItems.forEachIndexed { idx, item ->
             trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size]) {
                 val tag = item.name.lowercase(Locale.US)
@@ -235,6 +236,16 @@ internal fun SettingsActivity.renderTrends() {
                 setTextColor(getColor(R.color.app_text_secondary))
                 textSize = 12f
             })
+        } else {
+            val attributedSum = report.players.sumOf { it.count }
+            if (attributedSum < report.totalListens) {
+                trendsPlayersLegend.addView(TextView(this@renderTrends).apply {
+                    text = getString(R.string.ui_players_attributed_note, attributedSum, report.totalListens)
+                    setTextColor(getColor(R.color.app_text_secondary))
+                    textSize = 11f
+                    setPadding(0, dp(6), 0, 0)
+                })
+            }
         }
 
         // 5. Top Artists (ranked bars)
