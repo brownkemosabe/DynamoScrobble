@@ -175,7 +175,7 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             body = "If you link Spotify to record listens in ListenBrainz Music Services, keep Spotify OFF in Settings > Players & Playback > Streaming Services to avoid duplicates (Apple Music links there for playback only, so turn it ON if you play Apple Music on this phone). Then copy your ListenBrainz User Token and paste it into DynamoScrobble.",
             targetProvider = { if (cardSetup.visibility == View.VISIBLE) btnSetupToken else pillAccount },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
-            primaryActionLabel = "Open ListenBrainz Token Page",
+            primaryActionLabel = "Get Token",
             primaryAction = { openWebLink(getString(R.string.listenbrainz_settings_url)) },
             secondaryActionLabel = "Paste Token Now",
             secondaryAction = {

@@ -192,14 +192,14 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
                 renderDiscoverCards()
                 Toast.makeText(
                     this@showLinerNotesSheet,
-                    if (nowSaved) "Added to Listening List" else "Removed from Listening List",
+                    if (nowSaved) "Saved" else "Removed",
                     Toast.LENGTH_SHORT,
                 ).show()
             }
         }
     }
     val moreBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.ui_dive_deeper_read, TextFix.line(pick.artist))
+        text = getString(R.string.ui_dive_deeper_read)
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -220,7 +220,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         }
     }
     val similarBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.ui_find_more_like, TextFix.line(TrackNormalizer.primaryArtist(pick.artist)))
+        text = getString(R.string.ui_find_more_like)
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(6)
@@ -231,7 +231,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         }
     }
     val dismissBtn = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-        text = "Hide this pick"
+        text = "Hide"
         minHeight = dp(44); minimumHeight = dp(44); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         setOnClickListener {
             val key = TrackNormalizer.buildKey(pick.artist, pick.title)
@@ -311,7 +311,7 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
     }
     root.addView(exploreBtn)
     val readBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.ui_dive_deeper_read, genreLabel)
+        text = getString(R.string.ui_dive_deeper_read)
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(10)
@@ -664,6 +664,16 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 sec.findViewById<TextView>(R.id.tv_crate_section_sub).text = subtitle
                 sec.findViewById<TextView>(R.id.tv_crate_section_count).text = "${items.size}"
                 val rv = sec.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel)
+                items.take(8).forEach { p ->
+                    artRepo.prefetch(
+                        scope = lifecycleScope,
+                        entityType = if (p.entityType == "artist") "artist" else "album",
+                        artist = p.artist,
+                        albumOrTitle = p.album.ifBlank { p.title },
+                        directUrl = p.imageUrl,
+                        discogsToken = dgToken,
+                    )
+                }
 
                 if (!isRecommendedArtists) {
                     bindCrateRecycler(
@@ -870,7 +880,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                         savedFlag to db.getListeningList().size
                     }
                     DynamoQaGate.verifyButtonAction(
-                        if (nowSaved) "Save to Listening List" else "Remove from Listening List",
+                        if (nowSaved) "Save" else "Remove",
                         true,
                         "${pick.artist} - ${pick.title}",
                     )
@@ -878,7 +888,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                     tvDiscoverStatus.text = getString(R.string.ui_new_picks_saved, cachedDiscoveryPicks.size, totalSaved)
                     Toast.makeText(
                         this@renderDiscoverCards,
-                        if (nowSaved) "Saved to Listening List" else "Removed from Listening List",
+                        if (nowSaved) "Saved" else "Removed",
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -1048,7 +1058,7 @@ internal fun SettingsActivity.showLocalOrStreamingFlyout(pick: DiscoveryPick, lo
         setPadding(0, dp(2), 0, dp(14))
     })
     root.addView(MaterialButton(this).apply {
-        text = "Play Locally"
+        text = "Play Local"
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -1079,7 +1089,7 @@ internal fun SettingsActivity.showLocalOrStreamingFlyout(pick: DiscoveryPick, lo
         }
     })
     root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = "Open in Streaming"
+        text = "Stream"
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         setOnClickListener {

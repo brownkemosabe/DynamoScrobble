@@ -43,7 +43,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:minHeight="48dp"
-            android:text="Get ListenBrainz User Token (listenbrainz.org/settings)" />
+            android:text="Get Token" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_howto_lb_services"

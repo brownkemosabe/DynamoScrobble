@@ -57,7 +57,7 @@ class ArtworkRepository private constructor(context: Context) {
 
     // Image downloads and metadata lookups use separate gates so a slow lookup chain never blocks cached covers.
     private val downloadGate = Semaphore(8)
-    private val lookupGate = Semaphore(3)
+    private val lookupGate = Semaphore(5)
     private val thumbDir = File(appContext.cacheDir, "art_thumbs").apply { mkdirs() }
     private val httpCacheDir = File(appContext.cacheDir, "art_http")
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -203,6 +203,8 @@ class ArtworkRepository private constructor(context: Context) {
         placeholderRes: Int = R.drawable.ic_music_note,
     ) {
         applyRoundedClip(imageView, cornerRadiusDp)
+        imageView.animate().cancel()
+        imageView.alpha = 1f
         val placeholderTint = android.content.res.ColorStateList.valueOf(
             androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_text_secondary)
         )
@@ -236,7 +238,27 @@ class ArtworkRepository private constructor(context: Context) {
                 imageView.imageTintList = null
                 imageView.scaleType = ImageView.ScaleType.CENTER_CROP
                 imageView.setImageBitmap(bmp)
+                // Soft fade-in so covers appear smoothly instead of popping in.
+                imageView.alpha = 0f
+                imageView.animate().alpha(1f).setDuration(160L).start()
             }
+        }
+    }
+
+    /** Warms the memory cache for covers that are about to scroll into view, so they bind instantly. */
+    fun prefetch(
+        scope: CoroutineScope,
+        entityType: String,
+        artist: String,
+        albumOrTitle: String,
+        directUrl: String = "",
+        discogsToken: String = "",
+    ) {
+        if (artist.isBlank() && directUrl.isBlank()) return
+        val key = buildCacheKey(entityType, artist, albumOrTitle)
+        if (memCache.get(key) != null || liveBitmaps.get(key) != null) return
+        scope.launch(Dispatchers.IO) {
+            resolveBitmap(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken)
         }
     }
 

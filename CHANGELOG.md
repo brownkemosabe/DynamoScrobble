@@ -2,6 +2,11 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.425] - 2026-12-16
+- **Shorter buttons:** action buttons no longer repeat the artist or album name. Pick sheet: **Play**, **+ Save** / **Remove**, **Dive Deeper**, **Find Similar**, **Hide**. Genre sheet: **Explore**, **Dive Deeper**. Setup buttons: **Get Token**, **Get API Key**, **Connect Services**. Local pick sheet: **Play Local**, **Stream**. Cards use **+ Save**; **Sync now** is **Sync**.
+- **Faster covers:** covers for the first picks in each row are fetched ahead of scrolling, up to five lookups run at once, and covers fade in instead of popping in.
+- **Smoother swiping:** the tab now follows your finger while you swipe between Now, Trends and Discover, springs back if you let go early, and a shorter swipe or flick is enough to switch.
+
 ## [0.424] - 2026-12-16
 - **Faster images:** covers and photos are now kept as small decoded thumbnails on disk (instant on the second view, no network), downloads and metadata lookups no longer queue behind each other, and the in-memory image cache is about 2.5x larger. "Clear cache" and the cache size limit include the thumbnails.
 - **Public-repo hygiene:** the bundled sample library seed was removed (fresh installs start with an empty taste seed; existing installs keep theirs). Privacy text now states the daily update check, the lookup services' view, and the image cache accurately; added PRIVACY.md, SECURITY.md and a trademark note.

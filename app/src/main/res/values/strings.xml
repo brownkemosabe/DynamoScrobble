@@ -10,7 +10,7 @@
     <string name="card_artist_name">Artist Name</string>
     <string name="card_play">Play</string>
     <string name="card_local">Local</string>
-    <string name="card_list">+ List</string>
+    <string name="card_list">+ Save</string>
     <string name="main_your_listening_tracked">Listen deeper, discover further.</string>
     <string name="main_more_options">More options</string>
     <string name="main_auto_sleep_ready">Auto-sleep ready</string>
@@ -22,7 +22,7 @@
     <string name="main_none_yet">None yet</string>
     <string name="main_all_synced">All synced</string>
     <string name="main_recently_played">Recently played</string>
-    <string name="main_sync_now">Sync now</string>
+    <string name="main_sync_now">Sync</string>
     <string name="main_view_all">View all</string>
     <string name="main_local_plays_real_time_listenbrainz">Local plays &amp; real-time ListenBrainz sync</string>
     <string name="main_quick_setup">Quick Setup</string>
@@ -81,21 +81,21 @@
     <string name="log_copy">Copy</string>
     <string name="discogs_connect_discogs">Connect Discogs</string>
     <string name="discogs_cross_references_official_discogs">Cross-references official Discogs genres &amp; styles for sharper Trends and Lateral discovery.</string>
-    <string name="discogs_open_discogs_com_settings_develope">Open discogs.com/settings/developers</string>
+    <string name="discogs_open_discogs_com_settings_develope">Get Token</string>
     <string name="discogs_discogs_personal_access_token">Discogs Personal Access Token</string>
     <string name="discogs_paste">Paste</string>
     <string name="discogs_save_verify">Save &amp; Verify</string>
     <string name="lastfm_connect_last_fm">Connect Last.fm</string>
     <string name="lastfm_last_fm_requires_an_api_key_shared" formatted="false">Last.fm requires an API Key &amp; Shared Secret. ListenBrainz Trends &amp; Discover work 100% free without Last.fm.</string>
-    <string name="lastfm_get_api_key_at_last_fm_api">Get API Key at last.fm/api</string>
+    <string name="lastfm_get_api_key_at_last_fm_api">Get API Key</string>
     <string name="lastfm_last_fm_api_key">Last.fm API Key</string>
     <string name="lastfm_last_fm_shared_secret">Last.fm Shared Secret</string>
     <string name="lastfm_1_authorize">1. Authorize</string>
     <string name="lastfm_2_finish_sign_in">2. Finish Sign-In</string>
     <string name="token_connect_listenbrainz">Connect ListenBrainz</string>
     <string name="token_your_user_token_links_this_app_to">Your User Token links this app to your ListenBrainz profile. Follow these 3 steps:</string>
-    <string name="token_1_tap_open_listenbrainz_settings_b">1. Tap Open ListenBrainz Settings below and log in.\n2. Copy your User Token from the page.\n3. Paste it below and tap Save &amp; Verify.</string>
-    <string name="token_open_listenbrainz_org_settings">Open listenbrainz.org/settings</string>
+    <string name="token_1_tap_open_listenbrainz_settings_b">1. Tap Get Token below and log in.\n2. Copy your User Token from the page.\n3. Paste it below and tap Save &amp; Verify.</string>
+    <string name="token_open_listenbrainz_org_settings">Get Token</string>
     <string name="token_listenbrainz_user_token">ListenBrainz User Token</string>
     <string name="howto_how_to_use_dynamoscrobble">How to Use DynamoScrobble</string>
     <string name="howto_1_connect_listenbrainz_last_fm">1. Connect ListenBrainz &amp; Last.fm</string>
@@ -123,23 +123,23 @@
     <string name="ui_connect_discogs_for_artist_lin">Connect Discogs for artist liner notes.</string>
     <string name="ui_loading_discogs_liner_notes">Loading Discogs liner notes...</string>
     <string name="ui_no_additional_discogs_profile">No additional Discogs profile notes.</string>
-    <string name="ui_play_now">Play Now</string>
-    <string name="ui_add_to_listening_list">+ Add to Listening List</string>
-    <string name="ui_remove_from_listening_list">Remove from Listening List</string>
+    <string name="ui_play_now">Play</string>
+    <string name="ui_add_to_listening_list">+ Save</string>
+    <string name="ui_remove_from_listening_list">Remove</string>
     <string name="ui_dive_deeper_on">Dive Deeper on %1$s</string>
-    <string name="ui_dive_deeper_read">Dive deeper: read about %1$s</string>
+    <string name="ui_dive_deeper_read">Dive Deeper</string>
     <string name="ui_notif_access_title">Notification access</string>
     <string name="ui_notif_access_body">To detect what you play, DynamoScrobble reads the media notification of the music apps you enable (title, artist, album and play state). It does not read other notifications. Track details are sent only to the ListenBrainz or Last.fm accounts you connect. Next you will see Android\'s Notification Access screen: switch DynamoScrobble on there.</string>
     <string name="ui_continue">Continue</string>
     <string name="ui_finding_a_page">Finding a page...</string>
     <string name="ui_opening_on">Opening %1$s</string>
-    <string name="ui_find_more_like">Find more like %1$s</string>
+    <string name="ui_find_more_like">Find Similar</string>
     <string name="ui_no_browser_found">No web browser found on this phone</string>
     <string name="ui_dive_deeper_into_landmark_albu">Landmark albums, deep cuts and related styles for %1$s</string>
     <string name="ui_matching_artists_in_your_libra">Matching artists in your library: loading...</string>
     <string name="ui_explore_new_territory_in">Explore new territory in %1$s</string>
     <string name="ui_in_your_library">In your library: %1$s</string>
-    <string name="ui_explore_landmark_albums_tracks">Explore Landmark Albums &amp; Tracks</string>
+    <string name="ui_explore_landmark_albums_tracks">Explore</string>
     <string name="ui_nearby_styles_on_every_noise">Nearby styles:</string>
     <string name="ui_connect_listenbrainz_to_dive_d">Connect ListenBrainz to dive deeper on %1$s</string>
     <string name="ui_diving_deeper_from">Diving deeper from %1$s...</string>
@@ -157,7 +157,7 @@
     <string name="ui_connect_listenbrainz_first">Connect ListenBrainz first</string>
     <string name="ui_starting_full_listenbrainz_bac">Starting full ListenBrainz backfill...</string>
     <string name="ui_full_backfill_added_total_cach">Full backfill: +%1$d added. Total cache: %2$d listens.</string>
-    <string name="ui_no_recent_scrobbles_yet_play_a">No recent scrobbles yet. Play a track or tap Sync now.</string>
+    <string name="ui_no_recent_scrobbles_yet_play_a">No recent scrobbles yet. Play a track or tap Sync.</string>
     <string name="ui_real_time_scrobble_history">Real-Time Scrobble History</string>
     <string name="ui_picks_saved">%1$d picks • %2$d saved</string>
     <string name="ui_your_listening_list_is_empty_t">Your Listening List is empty. Tap + Save on any recommendation to keep it here.</string>
@@ -245,5 +245,5 @@
     <string name="about_title">About DynamoScrobble</string>
     <string name="privacy_policy_title">Privacy Policy</string>
     <string name="privacy_policy_body">DynamoScrobble is free, open-source software (GPL-3.0) with zero ads, zero analytics, and zero tracking.\n\n1. On-device storage\nYour scrobble history, Listening List, taste trends, and cached artwork stay on your phone in private app storage (a SQLite database, dynamoscrobble.db, plus a small image cache) with Android cloud backup disabled (allowBackup=false).\n\n2. Accounts &amp; tokens\nYour ListenBrainz token, Last.fm session/API keys, and Discogs token are encrypted with Android Keystore AES-256-GCM and sent only to the service you choose to connect.\n\n3. On-demand metadata &amp; artwork\nWhen loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to MusicBrainz, Cover Art Archive, Discogs, Deezer, iTunes Search, and Wikipedia. Those lookup services see only the name being looked up (and, as with any web request, your IP address). Your account and listening history are never sent to them.\n\n4. Notifications &amp; local audio\nNotification Access is used strictly to read media playback from the players you enable (Spotify can also show a local live preview while its switch is OFF; nothing is sent from that preview). Music folder access (optional) reads audio tags locally and never uploads files.\n\nUpdate checks (at most once a day when the app opens, and whenever you tap Check for updates) contact the GitHub Releases API for this project; no personal data is sent.\n\n5. Your control\nYou can clear cached artwork, export your Listening List (CSV/JSON), or revoke Notification Access at any time in Settings.</string>
-    <string name="howto_open_music_services">Open ListenBrainz Music Services (Spotify, Apple Music)</string>
+    <string name="howto_open_music_services">Connect Services</string>
 </resources>

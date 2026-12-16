@@ -448,18 +448,22 @@ class SettingsActivity : AppCompatActivity() {
             }
             android.view.MotionEvent.ACTION_MOVE -> {
                 swipeVelocityTracker?.addMovement(ev)
-                if (swipeActive) return true
+                if (swipeActive) {
+                    dragCurrentPanel(ev.rawX - swipeDownX)
+                    return true
+                }
                 if (!swipeIgnoreGesture) {
                     val dx = ev.rawX - swipeDownX
                     val dy = ev.rawY - swipeDownY
                     val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
-                    if (kotlin.math.abs(dx) > slop * 2f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
+                    if (kotlin.math.abs(dx) > slop * 1.75f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) {
                         swipeActive = true
                         val cancelEv = android.view.MotionEvent.obtain(ev).apply {
                             action = android.view.MotionEvent.ACTION_CANCEL
                         }
                         super.dispatchTouchEvent(cancelEv)
                         cancelEv.recycle()
+                        dragCurrentPanel(dx)
                         return true
                     }
                 }
@@ -474,12 +478,14 @@ class SettingsActivity : AppCompatActivity() {
                     val dx = ev.rawX - swipeDownX
                     swipeActive = false
                     swipeIgnoreGesture = false
-                    if (kotlin.math.abs(dx) >= dp(52) &&
-                        (kotlin.math.abs(dx) >= dp(96) || kotlin.math.abs(vx) >= 350f)
+                    var switched = false
+                    if (kotlin.math.abs(dx) >= dp(40) &&
+                        (kotlin.math.abs(dx) >= dp(84) || kotlin.math.abs(vx) >= 250f)
                     ) {
                         val cur = contentTabIndex(bottomNav.selectedItemId)
                         val next = if (dx < 0) (cur + 1).coerceAtMost(2) else (cur - 1).coerceAtLeast(0)
                         if (next != cur) {
+                            switched = true
                             bottomNav.selectedItemId = when (next) {
                                 1 -> R.id.nav_trends
                                 2 -> R.id.nav_discover
@@ -487,11 +493,13 @@ class SettingsActivity : AppCompatActivity() {
                             }
                         }
                     }
+                    if (!switched) settleCurrentPanel()
                     return true
                 }
                 swipeIgnoreGesture = false
             }
             android.view.MotionEvent.ACTION_CANCEL -> {
+                if (swipeActive) settleCurrentPanel()
                 swipeActive = false
                 swipeIgnoreGesture = false
                 swipeVelocityTracker?.recycle()
@@ -499,6 +507,27 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    private fun currentContentPanel(): View = when (contentTabIndex(bottomNav.selectedItemId)) {
+        1 -> tabTrends
+        2 -> tabDiscover
+        else -> tabNow
+    }
+
+    /** Lets the visible tab follow the finger while swiping (rubber-banded at the first/last tab). */
+    private fun dragCurrentPanel(dx: Float) {
+        val cur = contentTabIndex(bottomNav.selectedItemId)
+        val atEdge = (dx < 0 && cur >= 2) || (dx > 0 && cur <= 0)
+        currentContentPanel().translationX = dx * (if (atEdge) 0.15f else 0.4f)
+    }
+
+    private fun settleCurrentPanel() {
+        currentContentPanel().animate()
+            .translationX(0f)
+            .setDuration(160L)
+            .setInterpolator(androidx.interpolator.view.animation.FastOutSlowInInterpolator())
+            .start()
     }
 
     private fun isPointInHorizontalScrollable(view: View, rawX: Int, rawY: Int): Boolean {
@@ -530,6 +559,7 @@ class SettingsActivity : AppCompatActivity() {
         listOf(tabNow, tabTrends, tabDiscover, tabSettings).forEach { v ->
             if (v !== targetView) {
                 v.animate().cancel()
+                v.translationX = 0f
                 v.visibility = View.GONE
             }
         }
