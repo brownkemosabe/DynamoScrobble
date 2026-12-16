@@ -60,7 +60,7 @@
 - Tests: new `TextFixTest`. Fixed a triple-pasted `clearNegativeArtworkMisses` from an interrupted earlier edit.
 
 ## [0.400] - 2026-12-15
-### Council-Guided Upgrade (Record-Store Carousels, Artwork Pipeline, Distinct Styles & Music History)
+### Review-Guided Upgrade (Record-Store Carousels, Artwork Pipeline, Distinct Styles & Music History)
 - **Discover Record-Store Carousels (`SettingsDiscover`, `item_crate_section.xml`, `item_crate_card.xml`):** Replaced the flat vertical recommendation feed with horizontal vinyl/sleeve carousels organized by musical dimension (`Today in Music History`, `Recommended Artists`, `Albums Worth Hearing`, `Because You Listen`, `New Releases`, `Styles, Bridges & Eras`, `Listeners Like You`, `Deep Cuts`, plus pinned `Your Listening Crate`) using a shared `RecycledViewPool` and tap-to-open **Liner Note Sheet** (genres, styles, layered provenance story, Discogs artist bio, Play, Save, Dive Deeper, and Hide).
 - **Horizontal Carousel Gesture Guard (`SettingsActivity.isPointInHorizontalScrollable`):** Prevented horizontal tab swipes from hijacking horizontal `RecyclerView` carousel scrolling.
 - **Native Zero-Bloat `ArtworkRepository` & Live `MediaMetadata` Covers:** Added bounded `LruCache` + OkHttp 40 MB cache + SQLite DB v6 `artwork_cache` (30d positive TTL, 24h negative `MISS` cache, 2,500-row LRU cap). Live Now Playing captures `MediaMetadata` album art directly from `PowerampNotificationListener`; History and Discover rows load `MediaStore` thumbnails -> iTunes Search album art -> Discogs covers -> Deezer artist portraits (`picture_medium`).
@@ -70,7 +70,7 @@
 - **Listening History Framing (`HistoryActivity`):** Added `46dp` rounded album thumbnails alongside source color badges and elevated `#0D0E12` top bar framing so Android's status bar stays clearly distinct above `#000000` AMOLED rows.
 
 ## [0.390] - 2026-12-15
-### Refactored & Added (Council-Guided Architecture & Full History Ledger)
+### Refactored & Added (Review-Guided Architecture & Full History Ledger)
 - **Singular Settings Screen (Top-Right Gear):** Moved every preference, account setup, player toggle, appearance/accent theme selector, default music app picker, History & Imports row, permissions, How to Use, Playback & Sync Activity, and Advanced Track Filters into one unified **Settings** section opened via the top-right gear icon (`btn_open_settings`), retiring the overflow `⋮` menu and separating `Now`, `Trends`, and `Discover` cleanly.
 - **Full-Screen Exhaustive History (`HistoryActivity`):** Replacing the 50-item BottomSheet, **Recently played -> View all** now opens a full-screen `RecyclerView` paged in 300-row SQLite keyset batches (`listened_at < ? OR (listened_at = ? AND id < ?)`) across your entire scrobble history until exhausted, with a persistent right-edge scrollbar, interactive `MMM yyyy` date scrubber, text search, and source filter chips.
 - **Symmetrical `History & Imports`:** Paired `Sync ListenBrainz history` and `Sync full ListenBrainz history` with `Sync Last.fm history` (rate-limit/HTTP 429 safe with persisted timestamp cursor), and paired `Import Spotify history` with `Import Apple Music history`.
@@ -110,7 +110,7 @@
 - **Discover header:** status line on its own row; Deep Cuts / App / Refresh are equal 48dp buttons.
 
 ## [3.8.2] - 2026-12-15
-### Fixed (Council + QA review)
+### Fixed (review + QA)
 - **Scrobble timestamp (`ScrobbleEngine`):** `listened_at` is now the time playback started, not the time the scrobble threshold was reached. Fixes history ordering and cross-source dedup.
 - **Repeat scrobbles after auto-sleep (`ForegroundService`):** a track re-attached after the service restarts is no longer scrobbled a second time (last-scrobbled key persists across sleep). Probable cause of the triple Nickelback entries.
 - **30-second rule:** tracks of 30s or less are no longer scrobbled.
@@ -192,7 +192,6 @@
 - **Trend-to-Recommendation Provenance:** Every Lateral/For You recommendation computes 30-day Trends (`Pillars`, `Top Artists`) first and surfaces the exact trend driver in its card subtitle.
 - **Built-in `/qa` Verification Gate (`DynamoQaGate`):** Validates scrobbles (non-blank metadata, ad/noise blocklist, timestamp bounds, UUID format), verifies recommendation batches (provenance present, canonical dedup, 60-day recent-play filter), and logs sequential UI button actions (`Open Streamer`, `Save to Listening List`) before/after GUI updates. Accessible under **Help & Diagnostics -> Built-in QA audit**.
 - **Battery-Safe Pulse Wake (`PulseWakeReceiver`):** Non-wakeup 15-minute `ELAPSED_REALTIME` pulse check (`battery_safe_pulse`, ON by default) wakes `ForegroundService` only if audio is actively playing, and Quick Setup no longer requires disabling Android battery optimization.
-- **Standing Log (`STANDING_LOG.md`):** Added iterations-based standing log synced with the repository.
 
 ## [3.0.0] - 2026-12-14
 ### Added
