@@ -2,7 +2,12 @@
 
 # DynamoScrobble
 
-**[Download the latest APK](https://github.com/brownkemosabe/DynamoScrobble/releases/latest)** (Android 11+)
+<p align="center"><a href="https://github.com/brownkemosabe/DynamoScrobble/releases/latest/download/DynamoScrobble.apk"><b>⬇ Download the APK</b></a> &nbsp;·&nbsp; <a href="https://github.com/brownkemosabe/DynamoScrobble/releases/latest">Release notes</a><br>Android 11+ · opens straight from your phone's browser</p>
+
+**Install on your phone in three taps**
+1. Tap **Download the APK** above, then open the file when your browser offers it.
+2. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
+3. If Google Play Protect warns about an unrecognised developer, tap **More details** then **Install anyway**. The app is open source and not distributed through the Play Store.
 
 **Listen deeper, discover further.** DynamoScrobble logs what you play on Poweramp (and other local players), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz and Last.fm profiles, then shows your listening trends and suggests new music based on what you already love. "Scrobbling" simply means saving each play to an online profile.
 
@@ -65,7 +70,7 @@ Spotify history: request your "Extended streaming history" from Spotify privacy 
 ---
 
 ## Quick Install (Universal no-dpi APK)
-1. Download the latest APK from [GitHub Releases](https://github.com/brownkemosabe/DynamoScrobble/releases/latest) (or `app/build/outputs/apk/debug/app-debug.apk` when building from source).
+1. [Download the latest APK](https://github.com/brownkemosabe/DynamoScrobble/releases/latest/download/DynamoScrobble.apk) (or browse [GitHub Releases](https://github.com/brownkemosabe/DynamoScrobble/releases/latest)) (or `app/build/outputs/apk/debug/app-debug.apk` when building from source).
 2. Install on Android 11+ (`io.github.brownkemosabe.dynamoscrobble` installs cleanly alongside `ListenBrainz PowerAmp`).
 3. If both apps stay installed on the same phone, disable players on the older app before enabling them here to avoid duplicate phone scrobbles.
 
