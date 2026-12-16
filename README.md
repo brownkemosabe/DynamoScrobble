@@ -2,6 +2,8 @@
 
 # DynamoScrobble
 
+**[Download the latest APK](https://github.com/brownkemosabe/DynamoScrobble/releases/latest)** (Android 11+)
+
 **Listen deeper, discover further.** DynamoScrobble logs what you play on Poweramp (and other local players), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz and Last.fm profiles, then shows your listening trends and suggests new music based on what you already love. "Scrobbling" simply means saving each play to an online profile.
 
 Android 11+ only. Created by **brownkemosabe**, forked from the [listenbrainz-poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) plugin by Isaac Mills (`StratusFearMe21`).

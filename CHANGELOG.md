@@ -4,7 +4,7 @@
 
 ## [0.424] - 2026-12-16
 - **Faster images:** covers and photos are now kept as small decoded thumbnails on disk (instant on the second view, no network), downloads and metadata lookups no longer queue behind each other, and the in-memory image cache is about 2.5x larger. "Clear cache" and the cache size limit include the thumbnails.
-- **Public-repo hygiene:** the owner's personal library seed is no longer bundled (fresh installs start with an empty taste seed; existing installs keep theirs). Privacy text now states the daily update check, the lookup services' view, and the image cache accurately; added PRIVACY.md, SECURITY.md and a trademark note.
+- **Public-repo hygiene:** the bundled sample library seed was removed (fresh installs start with an empty taste seed; existing installs keep theirs). Privacy text now states the daily update check, the lookup services' view, and the image cache accurately; added PRIVACY.md, SECURITY.md and a trademark note.
 - **Portrait only:** the app is locked to portrait (landscape navigation and pills were unreliable).
 - **Header icon:** the in-app top-right mark now matches the new launcher icon (it still showed the old note).
 - **Terminology:** Trends cards are now simply **Genres** and **Styles** (no more "Standard Genres" / "Specific Styles").
