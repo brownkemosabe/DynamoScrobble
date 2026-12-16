@@ -9,7 +9,7 @@
 2. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 3. If Google Play Protect warns about an unrecognised developer, tap **More details** then **Install anyway**. The app is open source and not distributed through the Play Store.
 
-**Listen deeper, discover further.** DynamoScrobble logs what you play on Poweramp (and other local players), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz and Last.fm profiles, then shows your listening trends and suggests new music based on what you already love. "Scrobbling" simply means saving each play to an online profile.
+**For people who read the liner notes.** DynamoScrobble logs everything you play on Poweramp (and other local players), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz and Last.fm profiles, then does what a good record-store clerk does: maps your taste, and tells you what to hear next. Similar artists are cross-referenced from ListenBrainz listening data, Last.fm, Music Map and Deezer, so an artist several sources agree on rises to the top. Add a free Discogs token and every album shows how many collectors own or want it, who played on it and who produced it. Today in Music History brings the birthdays, anniversaries and sessions of the day. Free, no ads, no tracking. ("Scrobbling" simply means saving each play to an online profile.)
 
 Android 11+ only. Created by **brownkemosabe**, forked from the [listenbrainz-poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) plugin by Isaac Mills (`StratusFearMe21`).
 
