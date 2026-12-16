@@ -157,9 +157,9 @@ class ArtworkRepository private constructor(context: Context) {
         Thread {
             runCatching {
                 val prefs = appContext.getSharedPreferences("artwork_meta", Context.MODE_PRIVATE)
-                if (!prefs.getBoolean("miss_cleared_v2", false)) {
+                if (!prefs.getBoolean("miss_cleared_v3", false)) {
                     db.clearNegativeArtworkMisses()
-                    prefs.edit().putBoolean("miss_cleared_v2", true).apply()
+                    prefs.edit().putBoolean("miss_cleared_v3", true).apply()
                 }
             }
         }.start()
@@ -337,6 +337,7 @@ class ArtworkRepository private constructor(context: Context) {
 
         // 4. Remote lookup bounded by concurrency gate
         return lookupGate.withPermit {
+            lookupHadError.set(false)
             val primary = TrackNormalizer.primaryArtist(artist)
             val meta = when (entityType) {
                 "artist" -> lookupDeezerArtistPic(primary) ?: lookupItunesAlbumMeta(primary, "")
@@ -369,15 +370,19 @@ class ArtworkRepository private constructor(context: Context) {
                 enforceCacheCeiling()
                 bmp
             } else {
-                db.upsertArtworkCache(
-                    ArtworkCacheEntry(
-                        cacheKey = cacheKey,
-                        entityType = entityType,
-                        imageUrl = "",
-                        updatedAt = nowSec,
-                        status = "MISS",
+                // A network error, rate limit or failed download is not proof that no cover exists: retry next time.
+                val transient = lookupHadError.get() == true || (meta != null && meta.imageUrl.isNotBlank())
+                if (!transient) {
+                    db.upsertArtworkCache(
+                        ArtworkCacheEntry(
+                            cacheKey = cacheKey,
+                            entityType = entityType,
+                            imageUrl = "",
+                            updatedAt = nowSec,
+                            status = "MISS",
+                        )
                     )
-                )
+                }
                 null
             }
         }
@@ -542,6 +547,7 @@ class ArtworkRepository private constructor(context: Context) {
         if (term.isBlank()) return null
         val enc = URLEncoder.encode(term, "UTF-8")
         val url = "https://itunes.apple.com/search?term=$enc&entity=$entity&limit=3"
+        throttleItunes()
         val body = executeGetText(url) ?: return null
         return parseItunesAlbumJson(body, artist, albumOrTrack)
     }
@@ -568,15 +574,35 @@ class ArtworkRepository private constructor(context: Context) {
         return parseDiscogsCoverJson(body)
     }
 
+    /** Set when a lookup hit a network error or a rate limit/server error, so the miss is not cached as "no art exists". */
+    private val lookupHadError = ThreadLocal<Boolean>()
+
     private fun executeGetText(url: String): String? = runCatching {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         httpClient.newCall(req).execute().use { resp ->
-            if (resp.isSuccessful) resp.body?.string() else null
+            if (resp.isSuccessful) {
+                resp.body?.string()
+            } else {
+                if (resp.code == 403 || resp.code == 429 || resp.code >= 500) lookupHadError.set(true)
+                null
+            }
         }
-    }.getOrNull()
+    }.onFailure { lookupHadError.set(true) }.getOrNull()
+
+    private val itunesLock = Any()
+    private var itunesLastCallMs = 0L
+
+    /** iTunes Search throttles bursts (about 20 calls a minute): space calls out so covers are not lost to 403s. */
+    private fun throttleItunes() {
+        synchronized(itunesLock) {
+            val wait = 2000L - (System.currentTimeMillis() - itunesLastCallMs)
+            if (wait > 0) Thread.sleep(wait)
+            itunesLastCallMs = System.currentTimeMillis()
+        }
+    }
 
     private fun downloadBitmap(url: String): Bitmap? = runCatching {
         val req = Request.Builder()

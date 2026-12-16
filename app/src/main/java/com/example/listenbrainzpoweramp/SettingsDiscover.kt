@@ -1246,7 +1246,17 @@ internal fun SettingsActivity.currentAccentColor(): Int {
 internal fun SettingsActivity.openWebLink(url: String) {
     val uri = Uri.parse(url)
     // Route to the phone's DEFAULT BROWSER (not an installed app that claims the link, e.g. the Wikipedia app).
-    val browserIntent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER).apply { data = uri }
+    // Ask Android which app is the default browser and target it directly: link-capture by an installed app
+    // (e.g. Wikipedia) can still win over the browser selector on some phones.
+    val defaultBrowserPkg = runCatching {
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+        packageManager.resolveActivity(probe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    }.getOrNull()?.takeIf { it.isNotBlank() && it != "android" }
+    val browserIntent = if (defaultBrowserPkg != null) {
+        Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(defaultBrowserPkg)
+    } else {
+        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER).apply { data = uri }
+    }
     try {
         startActivity(browserIntent)
     } catch (e: android.content.ActivityNotFoundException) {
