@@ -2,6 +2,11 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.429] - 2026-12-16
+- **Discogs, much richer (needs your free Discogs token, optional):** Discover cards now say how many collectors own or want an album ("Rare" when want clearly outruns own). Albums gain personnel, session notes and the Discogs rating. Your Discogs **wantlist** appears in Albums Worth Hearing and your **collection** seeds Recommended Artists. Setup is a new step in the guided walkthrough, and the Discogs connect sheet explains the benefits.
+- **Today in Music History:** tested against 12 real dates. The old filter matched pieces of words, so cyclists, a mountaineer, a volcano and a Texas city appeared. Matching is now whole-word, births and deaths need a musical role, events need a musical anchor, atrocity stories are skipped, and a song's own page is used instead of a city's. Cached days are rebuilt once.
+- **Under the hood:** the saved Discover picks carry the new rules version. 67 unit tests.
+
 ## [0.428] - 2026-12-16
 - **Covers:** ListenBrainz / MusicBrainz / Cover Art Archive are tried first, then Spotify's public oEmbed (when a listen has a Spotify link), then iTunes, Deezer and Discogs; artists also try Wikipedia. Every source must match the artist and album, so wrong covers (for example a different album by the same artist) are rejected, and a source that fails no longer ends the search. Wrong covers saved by older versions are dropped once.
 - **Recommendations:** Recommended Artists and Because You Listen now cross-reference ListenBrainz similar artists, Last.fm (if connected), Music Map and Deezer. Artists several sources agree on rank first, cards say which sources agreed, and artists far from the seed on the genre map are dropped. Recommended artists no longer borrow the seed artist's genre tags. Music Map can be switched off in Settings.

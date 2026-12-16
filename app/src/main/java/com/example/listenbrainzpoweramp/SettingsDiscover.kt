@@ -417,8 +417,8 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
     }
 }
 
-/** Bump whenever pick generation, tagging or display rules change (3: recommendations cross-reference several similar-artist sources). */
-internal const val DISCOVER_CACHE_SCHEMA = 3
+/** Bump whenever pick generation, tagging or display rules change (4: Discogs community stats, wantlist and liner notes). */
+internal const val DISCOVER_CACHE_SCHEMA = 4
 
 internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>) {
     val arr = org.json.JSONArray()
@@ -429,7 +429,7 @@ internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>) {
                 .put("r", it.reason).put("m", it.recordingMbid).put("s", it.spotifyUri)
                 .put("et", it.entityType).put("img", it.imageUrl).put("yr", it.year)
                 .put("gs", org.json.JSONArray(it.genres)).put("ss", org.json.JSONArray(it.styles))
-                .put("fmt", it.formatInfo).put("ed", it.editorialDetail)
+                .put("fmt", it.formatInfo).put("ed", it.editorialDetail).put("dm", it.discogsMasterId)
         )
     }
     PreferenceManager.getDefaultSharedPreferences(this).edit()
@@ -458,7 +458,7 @@ internal fun SettingsActivity.loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>
                 recordingMbid = o.optString("m"), spotifyUri = o.optString("s"),
                 entityType = o.optString("et", "track"), imageUrl = o.optString("img"),
                 year = o.optString("yr"), genres = readStrArr("gs"), styles = readStrArr("ss"),
-                formatInfo = o.optString("fmt"), editorialDetail = o.optString("ed"),
+                formatInfo = o.optString("fmt"), editorialDetail = o.optString("ed"), discogsMasterId = o.optLong("dm", 0L),
             ).takeIf { it.artist.isNotBlank() && it.title.isNotBlank() }
         }
     }.getOrDefault(emptyList())

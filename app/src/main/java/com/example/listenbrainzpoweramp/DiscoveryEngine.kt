@@ -35,6 +35,8 @@ data class DiscoveryPick(
     val styles: List<String> = emptyList(),
     val formatInfo: String = "",
     val editorialDetail: String = "",
+    /** Discogs master id when the pick came from Discogs; lets liner notes and community stats be added later. */
+    val discogsMasterId: Long = 0L,
 )
 
 /** Standard primary genres mapped to search/radio tags (never blended umbrellas). */
@@ -214,7 +216,8 @@ class DiscoveryEngine(
                         year = rel.year,
                         genres = gList,
                         styles = sList.ifEmpty { listOf(chosenStyle) },
-                        formatInfo = rel.formats,
+                        formatInfo = rel.cardLine(),
+                        discogsMasterId = rel.masterId,
                         editorialDetail = "From $chosenStyle archive${if (rel.label.isNotBlank()) " on ${rel.label}" else ""}. Surfaced because your rare-play shelf leans into $chosenStyle.",
                     )
                 )
@@ -238,7 +241,8 @@ class DiscoveryEngine(
                         year = rel.year,
                         genres = gList,
                         styles = sList,
-                        formatInfo = rel.formats,
+                        formatInfo = rel.cardLine(),
+                        discogsMasterId = rel.masterId,
                         editorialDetail = "Catalog pressing on iconic imprint $chosenLabel${if (rel.year.isNotBlank()) " (${rel.year})" else ""}.",
                     )
                 )
@@ -315,7 +319,8 @@ class DiscoveryEngine(
                         year = rel.year,
                         genres = gList,
                         styles = sList,
-                        formatInfo = rel.formats,
+                        formatInfo = rel.cardLine(),
+                        discogsMasterId = rel.masterId,
                         editorialDetail = "Essential $tag release${if (rel.label.isNotBlank()) " via ${rel.label}" else ""}.",
                     )
                 )
@@ -392,9 +397,15 @@ class DiscoveryEngine(
         }
 
         // 0b. RECOMMENDED ARTISTS (Deezer /related + artist pics + MusicBrainz sidemen + textured 4-layer story)
-        val seedArtistsForRecs = (trends30d.topArtists.take(5).map { it.name } +
+        // Your own Discogs collection is a taste signal too (first page, newest additions first).
+        val discogsUser = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getString("discogs_username", "").orEmpty()
+        val discogsCollection = if (discogsToken.isNotBlank() && discogsUser.isNotBlank()) {
+            runCatching { discogsClient.fetchOwned(discogsToken, discogsUser, wantlist = false, maxPages = 1) }.getOrDefault(emptyList())
+        } else emptyList()
+        val seedArtistsForRecs = (trends30d.topArtists.take(4).map { it.name } +
+            discogsCollection.map { it.artist }.distinct().shuffled().take(2) +
             seedProfile.entries.filter { "SPOTIFY" in it.sourceMask || "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }
-                .shuffled().take(5).map { it.displayArtist }).distinct().take(6)
+                .shuffled().take(5).map { it.displayArtist }).distinct().take(7)
         val recArtistCount = mutableListOf<String>()
         // Artists you already play often are not recommendations.
         val knownArtistKeys = seedRows.groupBy { it.normArtist }.filter { it.value.size >= 3 }.keys
@@ -486,7 +497,8 @@ class DiscoveryEngine(
                             year = rel.year,
                             genres = gList,
                             styles = sList.ifEmpty { listOf(st) },
-                            formatInfo = rel.formats,
+                            formatInfo = rel.cardLine(),
+                        discogsMasterId = rel.masterId,
                             editorialDetail = "Recommended $st pressing${if (rel.label.isNotBlank()) " on ${rel.label}" else ""}. Not yet in your scrobble history.",
                         )
                     )
@@ -513,7 +525,8 @@ class DiscoveryEngine(
                         year = rel.year,
                         genres = gList,
                         styles = sList.ifEmpty { listOf(eraStyle) },
-                        formatInfo = rel.formats,
+                        formatInfo = rel.cardLine(),
+                        discogsMasterId = rel.masterId,
                         editorialDetail = "Captured from the $eraWindow $eraStyle scene${if (rel.label.isNotBlank()) " (${rel.label})" else ""}.",
                     )
                 )
@@ -657,6 +670,32 @@ class DiscoveryEngine(
 
         // 6. DEEP CUTS: Long-tail 1-3 play artists + iconic label/style cuts (own lane, never replaces main picks)
         generateDeepCutPicks(lbToken, discogsToken).take(12).forEach { addIfNew(it) }
+
+        // 7. DISCOGS with your own token: wantlist items, then community stats are already on the cards;
+        //    add personnel, session notes and rating to the albums we are about to show (2 calls each, within Discogs' 60/min).
+        if (discogsToken.isNotBlank()) {
+            if (discogsUser.isNotBlank()) {
+                runCatching { discogsClient.fetchOwned(discogsToken, discogsUser, wantlist = true, maxPages = 1) }.getOrDefault(emptyList())
+                    .shuffled().take(4).forEach { w ->
+                        val (g, s) = TagEnrichmentEngine.splitGenresAndStyles(w.genres + w.styles)
+                        addIfNew(
+                            DiscoveryPick(
+                                artist = w.artist, title = w.album, album = w.album, lane = "Albums Worth Hearing",
+                                reason = "On your Discogs wantlist", entityType = "album", year = w.year,
+                                genres = g, styles = s, discogsMasterId = w.masterId,
+                                editorialDetail = "You added this to your Discogs wantlist.",
+                            )
+                        )
+                    }
+            }
+            val toEnrich = picks.indices.filter { picks[it].discogsMasterId > 0L && picks[it].lane in setOf("Albums Worth Hearing", "Deep Cuts") }.take(6)
+            for (i in toEnrich) {
+                delay(1_200L)
+                val notes = runCatching { discogsClient.fetchAlbumNotes(discogsToken, picks[i].discogsMasterId) }.getOrNull() ?: continue
+                val extra = notes.asDetail()
+                if (extra.isNotBlank()) picks[i] = picks[i].copy(editorialDetail = (picks[i].editorialDetail + "\n" + extra).trim())
+            }
+        }
 
         val (verifiedPicks, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
         return verifiedPicks
@@ -1085,7 +1124,8 @@ class DiscoveryEngine(
         val nowSec = System.currentTimeMillis() / 1000L
 
         val cached = db.getMusicHistoryEvents(mmDd)
-        if (cached.isNotEmpty() && cached.size >= 5 && (nowSec - cached.maxOf { it.updatedAt }) < 24L * 3600L) {
+        // wiki2_: events saved under the older, looser music filter are rebuilt once.
+        if (cached.isNotEmpty() && cached.size >= 5 && cached.none { it.cacheKey.startsWith("wiki_") } && (nowSec - cached.maxOf { it.updatedAt }) < 24L * 3600L) {
             return cached.map { ev ->
                 DiscoveryPick(
                     artist = ev.artist,
@@ -1324,14 +1364,6 @@ class DiscoveryEngine(
             curYear: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
         ): List<MusicHistoryEvent> = runCatching {
             val root = JSONObject(json)
-            val musicTerms = setOf(
-                "musician", "singer", "pianist", "guitarist", "saxophonist", "trumpeter", "drummer",
-                "composer", "songwriter", "band", "album", "grammy", "mercury prize", "pulitzer",
-                "hall of fame", "concert", "festival", "live at", "recorded", "blue note", "record producer",
-                "debut", "billboard", "tour", "symphony", "jazz", "blues", "soul", "funk",
-                "progressive rock", "rock band", "folk singer",
-            )
-            val milestoneTerms = setOf("concert", "festival", "live", "album", "released", "grammy", "award", "hall of fame", "recorded", "tour")
             val buckets = listOf("events" to "On This Day", "selected" to "Historic Moment", "births" to "Birthday", "deaths" to "Memorial")
             val candidates = mutableListOf<Triple<Int, MusicHistoryEvent, String>>()
             for ((key, tagLabel) in buckets) {
@@ -1342,12 +1374,15 @@ class DiscoveryEngine(
                     val yr = o.optInt("year", 0)
                     if (text.isBlank()) continue
                     val pages = o.optJSONArray("pages")
-                    val firstPage = pages?.optJSONObject(0)
+                    val pageDescs = (0 until (pages?.length() ?: 0)).map { pages!!.optJSONObject(it)?.optString("description", "").orEmpty() }
+                    val firstPage = pages?.optJSONObject(MusicRelevance.pickPage(pageDescs))
                     val pageDesc = firstPage?.optString("description", "").orEmpty()
                     val pageTitle = firstPage?.optString("normalizedtitle", "").orEmpty().ifBlank { text.substringBefore(",").trim() }
                     val thumb = firstPage?.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
                     val combined = "${text.lowercase(java.util.Locale.US)} ${pageDesc.lowercase(java.util.Locale.US)}"
-                    val isMusic = musicTerms.any { m -> m in combined }
+                    val isPersonBucket = key == "births" || key == "deaths"
+                    if (!(key == "births" || key == "deaths") && MusicRelevance.isSensitiveEvent(text)) continue
+                    val isMusic = if (isPersonBucket) MusicRelevance.isMusicPerson(pageDesc, text) else MusicRelevance.isMusicEvent(text, pageDesc)
                     if (!isMusic) continue
                     val matchedArtist = artistNamesLower.any { a ->
                         a.length >= 4 && Regex("\\b${Regex.escape(a)}\\b").containsMatchIn(combined)
@@ -1355,16 +1390,13 @@ class DiscoveryEngine(
                     val matchedGenre = genreHintsLower.any { g ->
                         g.length >= 4 && Regex("\\b${Regex.escape(g)}\\b").containsMatchIn(combined)
                     }
-                    val isConcertOrMilestone = milestoneTerms.any { m -> m in combined }
-                    if (!matchedArtist && !matchedGenre && !isConcertOrMilestone && "jazz" !in combined && "blues" !in combined && "soul" !in combined) {
-                        continue
-                    }
+                    val isConcertOrMilestone = MusicRelevance.has(combined, "concert", "festival", "album", "released", "grammy", "award", "recorded", "tour")
                     val yearsAgo = if (yr > 1900 && curYear > yr) curYear - yr else 0
                     val anniversaryBonus = if (yearsAgo > 0 && (yearsAgo % 5 == 0 || yearsAgo >= 25)) 4 else 0
                     val eventLabel = when {
-                        "concert" in combined || "festival" in combined || "live" in combined -> "Live Concert"
-                        "grammy" in combined || "award" in combined || "hall of fame" in combined || "pulitzer" in combined -> "Critical Recognition"
-                        "album" in combined || "released" in combined -> if (yearsAgo >= 5) "${yearsAgo}y Album Milestone" else "Release Milestone"
+                        MusicRelevance.has(combined, "concert", "festival", "live aid", "woodstock") -> "Live Concert"
+                        MusicRelevance.has(combined, "grammy", "grammys", "award", "hall of fame", "mercury prize") -> "Critical Recognition"
+                        MusicRelevance.has(combined, "album", "albums", "released") -> if (yearsAgo >= 5) "${yearsAgo}y Album Milestone" else "Release Milestone"
                         else -> tagLabel
                     }
                     val score = (if (matchedArtist) 10 else 0) + (if (matchedGenre) 4 else 0) +
@@ -1373,7 +1405,7 @@ class DiscoveryEngine(
                     candidates.add(
                         Triple(score, MusicHistoryEvent(
                             eventDate = mmDd,
-                            cacheKey = "wiki_${key}_$yr|${pageTitle.take(28)}",
+                            cacheKey = "wiki2_${key}_$yr|${pageTitle.take(28)}",
                             title = pageTitle.take(60),
                             subtitle = TextFix.shorten("$prefix: $text", 200),
                             entityType = "history",

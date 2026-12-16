@@ -27,7 +27,90 @@ data class DiscogsMasterRelease(
     val genres: List<String> = emptyList(),
     val coverUrl: String = "",
     val formats: String = "",
+    /** Discogs community counts for the master (collectors who own / want it). */
+    val have: Int = 0,
+    val want: Int = 0,
+    val masterId: Long = 0L,
+) {
+    /** One line for a card: what the Discogs community says, then any edition note worth showing. */
+    fun cardLine(): String =
+        listOf(DiscogsCommunity.line(have, want), cleanFormatInfo(formats)).filter { it.isNotBlank() }.joinToString(" • ")
+}
+
+/** An item from the user's own Discogs collection or wantlist. */
+data class DiscogsOwnedRelease(
+    val artist: String,
+    val album: String,
+    val year: String,
+    val genres: List<String>,
+    val styles: List<String>,
+    val masterId: Long,
 )
+
+/** What the Discogs community and credits add to one album. */
+data class DiscogsAlbumNotes(
+    val recordingNote: String = "",
+    val credits: String = "",
+    val ratingAverage: Double = 0.0,
+    val ratingCount: Int = 0,
+) {
+    fun asDetail(): String = buildString {
+        if (credits.isNotBlank()) append("Personnel: ").append(credits).append(".\n")
+        if (recordingNote.isNotBlank()) append("Liner notes: ").append(recordingNote).append("\n")
+        if (ratingCount >= 10) append("Discogs rating: ").append(String.format(java.util.Locale.US, "%.1f", ratingAverage)).append(" from ").append(ratingCount).append(" ratings.\n")
+    }.trim()
+}
+
+object DiscogsCommunity {
+    private fun compact(n: Int) = if (n >= 1000) String.format(java.util.Locale.US, "%.1fk", n / 1000.0).replace(".0k", "k") else n.toString()
+
+    /** "33.3k want • 35.6k own", with "Rare: " in front when want clearly outruns have. Hidden when Discogs reports nothing, and flagged when want clearly outruns have. */
+    fun line(have: Int, want: Int): String {
+        if (have <= 0 && want <= 0) return ""
+        val gem = want >= 500 && want > have * 3 / 2
+        return (if (gem) "Rare: " else "") + "${compact(want)} want • ${compact(have)} own"
+    }
+}
+
+object DiscogsParsers {
+    private val NON_MUSICAL_ROLE = Regex("design|photograph|liner|artwork|illustrat|cover|lacquer|master|art direction|layout|typography|coordinator", RegexOption.IGNORE_CASE)
+
+    /** "Richard Davis (2)" + "Bass" -> "Richard Davis (bass)". Keeps players, producers and engineers; drops cover and liner credits. */
+    fun creditsLine(extraArtists: org.json.JSONArray?, max: Int = 5): String {
+        if (extraArtists == null) return ""
+        val seen = linkedSetOf<String>()
+        for (i in 0 until extraArtists.length()) {
+            val e = extraArtists.optJSONObject(i) ?: continue
+            val name = e.optString("name", "").replace(Regex("\\s*\\(\\d+\\)$"), "").replace("*", "").trim()
+            val role = e.optString("role", "").split(",").map { it.trim() }.map { it.replace(Regex("\\s*\\[[^\\]]*\\]"), "").trim() }.firstOrNull { it.isNotBlank() && !NON_MUSICAL_ROLE.containsMatchIn(it) && !it.startsWith("Written", true) && !it.startsWith("Composed", true) && !it.startsWith("Lyrics", true) }.orEmpty()
+            if (name.isBlank() || role.isBlank()) continue
+            seen.add("$name (${role.lowercase(java.util.Locale.US)})")
+            if (seen.size >= max) break
+        }
+        return seen.joinToString(", ")
+    }
+
+    /** First sentence of the master's notes when it reads like session info ("Recorded ... at ..."). */
+    fun recordingNote(notes: String): String {
+        val flat = notes.replace(Regex("\\[[^\\]]*\\]"), "").replace(Regex("\\s+"), " ").trim()
+        val sentence = Regex("[^.]*\\b(recorded|recording sessions?|sessions?)\\b[^.]*\\.", RegexOption.IGNORE_CASE).find(flat)?.value?.trim().orEmpty()
+        return sentence.take(220)
+    }
+
+    /** Collection or wantlist page: `releases[]` or `wants[]`, each with `basic_information`. */
+    fun parseOwned(json: String, listKey: String): List<DiscogsOwnedRelease> = runCatching {
+        val arr = JSONObject(json).optJSONArray(listKey) ?: return emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val b = arr.optJSONObject(i)?.optJSONObject("basic_information") ?: return@mapNotNull null
+            val artist = b.optJSONArray("artists")?.optJSONObject(0)?.optString("name", "").orEmpty()
+                .replace(Regex("\\s*\\(\\d+\\)$"), "").replace("*", "").trim()
+            val album = b.optString("title", "").trim()
+            if (artist.isBlank() || album.isBlank() || artist.equals("Various", true)) return@mapNotNull null
+            fun strs(k: String): List<String> = b.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
+            DiscogsOwnedRelease(artist, album, b.optInt("year", 0).takeIf { it > 0 }?.toString().orEmpty(), strs("genres"), strs("styles"), b.optLong("master_id", 0L))
+        }
+    }.getOrDefault(emptyList())
+}
 
 class DiscogsClient(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -225,12 +308,57 @@ class DiscogsClient(
                             genres = genres,
                             coverUrl = cover,
                             formats = fmtList.joinToString(", "),
+                            have = item.optJSONObject("community")?.optInt("have", 0) ?: 0,
+                            want = item.optJSONObject("community")?.optInt("want", 0) ?: 0,
+                            masterId = item.optLong("master_id", 0L).takeIf { it > 0 } ?: item.optLong("id", 0L),
                         )
                     )
                 }
                 out.take(limit)
             }
         }.getOrDefault(emptyList())
+    }
+
+    private suspend fun getJson(token: String, url: String): String {
+        val req = Request.Builder().url(url)
+            .header("Authorization", "Discogs token=${token.trim()}")
+            .header("User-Agent", AppMeta.USER_AGENT).get().build()
+        return runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
+    }
+
+    /** Liner-note style detail for one album: session note from the master, personnel and rating from its main release. 2 calls. */
+    suspend fun fetchAlbumNotes(token: String, masterId: Long): DiscogsAlbumNotes? {
+        if (token.isBlank() || masterId <= 0L) return null
+        val master = runCatching { JSONObject(getJson(token, "https://api.discogs.com/masters/$masterId")) }.getOrNull()
+        if (master == null || !master.has("main_release")) return null
+        val note = DiscogsParsers.recordingNote(master.optString("notes", ""))
+        val rel = runCatching { JSONObject(getJson(token, "https://api.discogs.com/releases/${master.optLong("main_release")}")) }.getOrNull()
+            ?: return DiscogsAlbumNotes(recordingNote = note)
+        val rating = rel.optJSONObject("community")?.optJSONObject("rating")
+        return DiscogsAlbumNotes(
+            recordingNote = note,
+            credits = DiscogsParsers.creditsLine(rel.optJSONArray("extraartists")),
+            ratingAverage = rating?.optDouble("average", 0.0) ?: 0.0,
+            ratingCount = rating?.optInt("count", 0) ?: 0,
+        )
+    }
+
+    /** The user's own collection or wantlist (first pages only). Empty for an empty or private account. */
+    suspend fun fetchOwned(token: String, username: String, wantlist: Boolean, maxPages: Int = 2): List<DiscogsOwnedRelease> {
+        if (token.isBlank() || username.isBlank()) return emptyList()
+        val enc = java.net.URLEncoder.encode(username, "UTF-8")
+        val out = mutableListOf<DiscogsOwnedRelease>()
+        for (page in 1..maxPages) {
+            val url = if (wantlist) "https://api.discogs.com/users/$enc/wants?per_page=100&page=$page"
+            else "https://api.discogs.com/users/$enc/collection/folders/0/releases?per_page=100&page=$page&sort=added&sort_order=desc"
+            val body = getJson(token, url)
+            val batch = DiscogsParsers.parseOwned(body, if (wantlist) "wants" else "releases")
+            out.addAll(batch)
+            val pages = runCatching { JSONObject(body).optJSONObject("pagination")?.optInt("pages", 1) ?: 1 }.getOrDefault(1)
+            if (page >= pages) break
+            kotlinx.coroutines.delay(1_100L)
+        }
+        return out
     }
 
     suspend fun fetchArtistBioSnippet(rawToken: String, artist: String): String {

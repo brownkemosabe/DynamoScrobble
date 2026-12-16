@@ -357,4 +357,25 @@ class TrendsAndImportTest {
         assertTrue(shuffled.all { it in 1..ThrowbackPicker.POOL })
         assertEquals(shuffled, ThrowbackPicker.pick((1..40).toList(), 42L)) // same seed, same result
     }
+
+    @Test
+    fun todayInHistoryKeepsMusicAndDropsCyclistsClimbersAndAtrocities() {
+        fun entry(year: Int, text: String, title: String, desc: String) =
+            """{"text":"$text","year":$year,"pages":[{"normalizedtitle":"$title","description":"$desc"}]}"""
+        val json = """{"births":[
+            ${entry(1977, "Arnaud Tournant, French track cyclist", "Arnaud Tournant", "French track cyclist")},
+            ${entry(1930, "Sam Most, American flute player", "Sam Most", "American jazz flautist and saxophonist")},
+            ${entry(1929, "Joe Brown, British climber", "Joe Brown (climber)", "English rock climber")}],
+          "events":[
+            ${entry(1955, "Kangchenjunga is first climbed by Joe Brown and George Band", "Kangchenjunga", "Mountain on the Nepal-India border")},
+            ${entry(1991, "A tragedy in Richardson, Texas inspired the Pearl Jam song Jeremy suicide", "Richardson, Texas", "City in Texas")},
+            ${entry(1933, "The cartoon Three Little Pigs premieres, featuring the hit song Who's Afraid of the Big Bad Wolf?", "The Walt Disney Company", "American media conglomerate")}],
+          "deaths":[], "selected":[]}"""
+        val out = DiscoveryEngine.filterWikipediaOnThisDayMusicJson(json, "12-16", emptySet(), emptySet(), 0L, 10)
+        val titles = out.map { it.title }
+        assertTrue(titles.toString(), "Sam Most" in titles)
+        assertTrue(titles.toString(), titles.none { it.contains("Tournant") || it.contains("Joe Brown") || it.contains("Kangchenjunga") || it.contains("Richardson") })
+        assertTrue(MusicRelevance.isSensitiveEvent("A bomb explodes at an outdoor concert"))
+        assertTrue(!MusicRelevance.isMusicEvent("George Band climbs a mountain", ""))
+    }
 }

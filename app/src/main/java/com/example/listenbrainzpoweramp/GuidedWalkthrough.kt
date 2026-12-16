@@ -184,6 +184,19 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             },
         ),
         WalkthroughStep(
+            title = "Add Discogs for richer picks",
+            body = "Discogs is the record collectors' database. Add your free personal token and Discover shows how many collectors own or want each album, personnel and session notes, and picks from your own Discogs wantlist and collection. Settings > Accounts & Destinations > Discogs account. Optional, and your token stays encrypted on this phone.",
+            targetProvider = { btnOpenSettings },
+            beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
+            primaryActionLabel = "Get Token",
+            primaryAction = { openWebLink("https://www.discogs.com/settings/developers") },
+            secondaryActionLabel = "Paste Token Now",
+            secondaryAction = {
+                dismissTour()
+                showConnectDiscogsSheet()
+            },
+        ),
+        WalkthroughStep(
             title = "Explore Trends",
             body = "See your 24-hour listening clock, Listening Palette, genres vs. styles, and player breakdown across 7d, 30d, 1y, or all time.",
             targetProvider = { bottomNav.findViewById(R.id.nav_trends) },
@@ -191,7 +204,7 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         ),
         WalkthroughStep(
             title = "Crate-Dig in Discover & Listening List",
-            body = "Browse Today in Music History, Recommended Artists, Albums Worth Hearing, and Deep Cuts. Tap + Save to build your Listening List and export to CSV or JSON.",
+            body = "Browse Today in Music History, Recommended Artists, Albums Worth Hearing (with Discogs collector counts), and Deep Cuts. Tap + Save to build your Listening List and export to CSV or JSON.",
             targetProvider = { bottomNav.findViewById(R.id.nav_discover) },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_discover },
         ),
