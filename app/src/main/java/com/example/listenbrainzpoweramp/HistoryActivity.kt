@@ -106,6 +106,8 @@ class HistoryActivity : AppCompatActivity() {
             launchTrack(row)
         }
         val lm = LinearLayoutManager(this)
+        rv.setHasFixedSize(true)
+        rv.setItemViewCacheSize(24)
         rv.layoutManager = lm
         rv.adapter = adapter
         rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {

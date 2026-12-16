@@ -36,6 +36,24 @@
             android:textColor="@color/app_text_secondary"
             android:textSize="13sp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_howto_lb_token"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="Get ListenBrainz User Token (listenbrainz.org/settings)" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_howto_lb_spotify"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp"
+            android:text="Connect Spotify on ListenBrainz (Music Services)" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

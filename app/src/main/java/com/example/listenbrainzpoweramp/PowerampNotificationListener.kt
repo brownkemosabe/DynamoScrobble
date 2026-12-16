@@ -88,7 +88,7 @@ class PowerampNotificationListener : NotificationListenerService() {
             runCatching { syncControllers(sm.getActiveSessions(component)) }
         }
 
-        if (source == ScrobbleSource.POWERAMP) {
+        if (source == ScrobbleSource.POWERAMP && ScrobbleSource.isDirectPowerampPackage(sbn.packageName)) {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val playing = isControllerPlaying(sbn.packageName) ?: am.isMusicActive
             if (playing) {
@@ -114,6 +114,8 @@ class PowerampNotificationListener : NotificationListenerService() {
         val source = ScrobbleSource.fromPackage(sbn.packageName) ?: return
         latestNotifExtras.remove(sbn.packageName)
         if (source != ScrobbleSource.POWERAMP && shouldObserve(source)) {
+            sendExternalPaused(source)
+        } else if (source == ScrobbleSource.POWERAMP && !ScrobbleSource.isDirectPowerampPackage(sbn.packageName) && shouldObserve(source)) {
             sendExternalPaused(source)
         }
     }
@@ -148,7 +150,7 @@ class PowerampNotificationListener : NotificationListenerService() {
 
             val cb = object : MediaController.Callback() {
                 override fun onMetadataChanged(metadata: MediaMetadata?) {
-                    if (src == ScrobbleSource.POWERAMP) {
+                    if (src == ScrobbleSource.POWERAMP && ScrobbleSource.isDirectPowerampPackage(pkg)) {
                         val pArt = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
                         val pAlb = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
                         ArtworkRepository.get(this@PowerampNotificationListener).captureMediaMetadataArt(pArt, pAlb, metadata)
@@ -158,7 +160,7 @@ class PowerampNotificationListener : NotificationListenerService() {
                 }
 
                 override fun onPlaybackStateChanged(state: AndroidPlaybackState?) {
-                    if (src == ScrobbleSource.POWERAMP) {
+                    if (src == ScrobbleSource.POWERAMP && ScrobbleSource.isDirectPowerampPackage(pkg)) {
                         if (state?.state == AndroidPlaybackState.STATE_PLAYING) {
                             val m = ctrl.metadata
                             val pArt = m?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
@@ -174,7 +176,7 @@ class PowerampNotificationListener : NotificationListenerService() {
             ctrl.registerCallback(cb, mainHandler)
             watchedControllers[pkg] = ctrl to cb
 
-            if (src == ScrobbleSource.POWERAMP) {
+            if (src == ScrobbleSource.POWERAMP && ScrobbleSource.isDirectPowerampPackage(pkg)) {
                 if (ctrl.playbackState?.state == AndroidPlaybackState.STATE_PLAYING) {
                     wakeScrobblerService()
                 }
@@ -298,6 +300,7 @@ class PowerampNotificationListener : NotificationListenerService() {
         ScrobbleSource.TUNEIN_RADIO -> prefs.getBoolean("scrobble_tunein", true)
         ScrobbleSource.SPOTIFY -> prefs.getBoolean("scrobble_spotify", false)
         ScrobbleSource.APPLE_MUSIC -> prefs.getBoolean("scrobble_apple_music", false)
+        ScrobbleSource.TIDAL -> prefs.getBoolean("scrobble_tidal", true)
     }
 
     companion object {

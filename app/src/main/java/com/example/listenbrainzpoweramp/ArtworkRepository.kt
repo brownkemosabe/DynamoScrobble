@@ -56,11 +56,54 @@ class ArtworkRepository private constructor(context: Context) {
     private var mediaStoreIndexAt: Long = 0L
 
     private val networkGate = Semaphore(4)
+    private val httpCacheDir = File(appContext.cacheDir, "art_http")
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .cache(Cache(File(appContext.cacheDir, "art_http"), 40L * 1024L * 1024L))
+        .cache(Cache(httpCacheDir, 256L * 1024L * 1024L))
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
+
+    fun getCacheCeilingMb(): Int {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(appContext)
+        return prefs.getInt("cache_ceiling_mb", 64).coerceIn(16, 512)
+    }
+
+    fun setCacheCeilingMb(mb: Int) {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(appContext)
+        prefs.edit().putInt("cache_ceiling_mb", mb.coerceIn(16, 512)).apply()
+        Thread { runCatching { enforceCacheCeiling() } }.start()
+    }
+
+    fun getCacheSizeBytes(): Long = runCatching {
+        httpClient.cache?.size() ?: 0L
+    }.getOrDefault(0L)
+
+    fun clearAllCache() {
+        memCache.evictAll()
+        liveBitmaps.evictAll()
+        runCatching { httpClient.cache?.evictAll() }
+        runCatching { db.clearAllArtworkCache() }
+    }
+
+    fun enforceCacheCeiling() {
+        val maxBytes = getCacheCeilingMb().toLong() * 1024L * 1024L
+        val cache = httpClient.cache
+        if (cache != null) {
+            runCatching {
+                var curSize = cache.size()
+                if (curSize > maxBytes) {
+                    val target = (maxBytes * 8L) / 10L
+                    val urls = cache.urls()
+                    while (urls.hasNext() && curSize > target) {
+                        urls.next()
+                        urls.remove()
+                        curSize = cache.size()
+                    }
+                }
+            }
+        }
+        db.pruneOldestArtworkCache(keepCount = 800)
+    }
 
     init {
         val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 8L).toInt().coerceIn(4096, 20480)
@@ -229,11 +272,13 @@ class ArtworkRepository private constructor(context: Context) {
             val meta = when (entityType) {
                 "artist" -> lookupDeezerArtistPic(primary) ?: lookupItunesAlbumMeta(primary, "")
                 else -> {
-                    val itunes = lookupItunesAlbumMeta(primary, albumOrTitle)
+                    val verifiedAlbum = crossVerifyTrackAlbum(primary, albumOrTitle, discogsToken)
+                    val targetAlbum = verifiedAlbum.ifBlank { albumOrTitle }
+                    val itunes = lookupItunesAlbumMeta(primary, targetAlbum)
                     itunes
-                        ?: lookupDiscogsAlbumMeta(discogsToken, primary, albumOrTitle)
-                        ?: lookupDeezerAlbumMeta(primary, albumOrTitle)
-                        ?: lookupCoverArtArchive(primary, albumOrTitle)
+                        ?: lookupDiscogsAlbumMeta(discogsToken, primary, targetAlbum)
+                        ?: lookupDeezerAlbumMeta(primary, targetAlbum)
+                        ?: lookupCoverArtArchive(primary, targetAlbum)
                 }
             }
 
@@ -252,6 +297,7 @@ class ArtworkRepository private constructor(context: Context) {
                         status = "OK",
                     )
                 )
+                enforceCacheCeiling()
                 bmp
             } else {
                 db.upsertArtworkCache(
@@ -266,6 +312,83 @@ class ArtworkRepository private constructor(context: Context) {
                 null
             }
         }
+    }
+
+    /**
+     * Backend-only cross-verification against MusicBrainz, Discogs, and Wikipedia to avoid
+     * mismatched cover art (e.g. pulling The Wall art for Pink Floyd's "Dogs" instead of Animals).
+     */
+    private fun crossVerifyTrackAlbum(artist: String, albumOrTrack: String, discogsToken: String): String {
+        if (artist.isBlank() || albumOrTrack.isBlank()) return ""
+        val votes = mutableMapOf<String, Pair<String, Int>>() // norm -> (display, votes)
+        fun addVote(rawAlbum: String) {
+            val clean = rawAlbum.trim()
+            if (clean.isBlank()) return
+            val lower = clean.lowercase(Locale.US)
+            if ("greatest hits" in lower || "best of" in lower || "anthology" in lower || "collection" in lower) return
+            val norm = TrackNormalizer.normalizeTitle(clean)
+            if (norm.isBlank()) return
+            val cur = votes[norm]
+            votes[norm] = (cur?.first ?: clean) to ((cur?.second ?: 0) + 1)
+        }
+
+        // Source 1: MusicBrainz recording -> studio release-group
+        runCatching {
+            val q = URLEncoder.encode("recording:\"$albumOrTrack\" AND artist:\"$artist\"", "UTF-8")
+            throttleMusicBrainz()
+            val body = executeGetText("https://musicbrainz.org/ws/2/recording?query=$q&fmt=json&limit=3") ?: return@runCatching
+            val recs = JSONObject(body).optJSONArray("recordings") ?: return@runCatching
+            for (i in 0 until recs.length()) {
+                val rels = recs.optJSONObject(i)?.optJSONArray("releases") ?: continue
+                for (j in 0 until minOf(3, rels.length())) {
+                    val rel = rels.optJSONObject(j) ?: continue
+                    val rg = rel.optJSONObject("release-group")
+                    val primaryType = rg?.optString("primary-type", "").orEmpty()
+                    val secTypes = rg?.optJSONArray("secondary-types")
+                    if (primaryType.equals("Album", true) && (secTypes == null || secTypes.length() == 0)) {
+                        addVote(rel.optString("title", ""))
+                        break
+                    }
+                }
+            }
+        }
+
+        // Source 2: Discogs track -> release title
+        if (discogsToken.isNotBlank()) {
+            runCatching {
+                val aEnc = URLEncoder.encode(artist, "UTF-8")
+                val tEnc = URLEncoder.encode(albumOrTrack, "UTF-8")
+                val body = executeGetText("https://api.discogs.com/database/search?artist=$aEnc&track=$tEnc&type=master&per_page=3&token=$discogsToken")
+                    ?: return@runCatching
+                val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching
+                for (i in 0 until arr.length()) {
+                    val title = arr.optJSONObject(i)?.optString("title", "").orEmpty()
+                    val albumPart = title.substringAfter(" - ", "").trim()
+                    if (albumPart.isNotBlank()) addVote(albumPart)
+                }
+            }
+        }
+
+        // Source 3: Wikipedia summary for song/album disambiguation
+        runCatching {
+            val q = URLEncoder.encode("$albumOrTrack $artist song", "UTF-8")
+            val opensearch = executeGetText("https://en.wikipedia.org/w/api.php?action=opensearch&search=$q&limit=2&format=json")
+                ?: return@runCatching
+            val arr = org.json.JSONArray(opensearch)
+            val titles = arr.optJSONArray(1) ?: return@runCatching
+            val topTitle = titles.optString(0, "").trim()
+            if (topTitle.isNotBlank()) {
+                val sum = executeGetText("https://en.wikipedia.org/api/rest_v1/page/summary/${URLEncoder.encode(topTitle.replace(" ", "_"), "UTF-8")}")
+                    ?: return@runCatching
+                val extract = JSONObject(sum).optString("extract", "")
+                val m = Regex("(?:from|on)\\s+(?:their|the)\\s+(?:\\d{4}\\s+)?album\\s+([A-Z][^.,;\\(\\)]{1,45})").find(extract)
+                val found = m?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                if (found.isNotBlank()) addVote(found)
+            }
+        }
+
+        val best = votes.values.maxByOrNull { it.second } ?: return ""
+        return if (best.second >= 2) best.first else ""
     }
 
     private fun lookupDeezerArtistPic(artist: String): ResolvedArtworkMeta? {

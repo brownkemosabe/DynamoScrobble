@@ -52,6 +52,8 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
     internal lateinit var spotifyZipPicker: ActivityResultLauncher<Array<String>>
     internal lateinit var appleMusicPicker: ActivityResultLauncher<Array<String>>
+    internal lateinit var exportCsvLauncher: ActivityResultLauncher<String>
+    internal lateinit var exportJsonLauncher: ActivityResultLauncher<String>
 
     internal lateinit var db: DynamoDbHelper
     internal lateinit var tagEngine: TagEnrichmentEngine
@@ -65,6 +67,7 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var tabDiscover: NestedScrollView
     internal lateinit var tabSettings: NestedScrollView
     internal lateinit var bottomNav: BottomNavigationView
+    internal lateinit var bottomNavPillCard: MaterialCardView
     internal lateinit var bottomNavDivider: View
     internal lateinit var btnOpenSettings: ImageButton
     internal var isSettingsOpen: Boolean = false
@@ -214,8 +217,20 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
 
+        exportCsvLauncher =
+            registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+                if (uri != null) writeListeningListExport(uri, isJson = false)
+            }
+
+        exportJsonLauncher =
+            registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                if (uri != null) writeListeningListExport(uri, isJson = true)
+            }
+
         requestNeededPermissions()
         startScrobblerServiceIfNeeded()
+        launchGuidedWalkthroughIfFirstRun()
+        checkForGitHubUpdates(manual = false)
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -248,6 +263,7 @@ class SettingsActivity : AppCompatActivity() {
         tabDiscover = findViewById(R.id.tab_discover)
         tabSettings = findViewById(R.id.tab_settings)
         bottomNav = findViewById(R.id.bottom_nav)
+        bottomNavPillCard = findViewById(R.id.bottom_nav_pill_card)
         bottomNavDivider = findViewById(R.id.bottom_nav_divider)
         btnOpenSettings = findViewById(R.id.btn_open_settings)
 
@@ -306,7 +322,13 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.btn_settings_back).setOnClickListener { closeSettingsPane() }
         val accent = currentAccentColor()
         tvKpiListens.setTextColor(accent)
-        bottomNav.itemIconTintList = ColorStateList.valueOf(accent)
+        val navIconStates = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(accent, getColor(R.color.app_text_secondary)),
+        )
+        bottomNav.itemIconTintList = navIconStates
+        bottomNav.itemTextColor = navIconStates
+        applyNavigationBarStyle()
         findViewById<ImageView>(R.id.iv_header_glyph)?.imageTintList = null
         renderNowLiveHistory()
         pillAccount.setOnClickListener { showConnectTokenSheet() }
@@ -367,7 +389,8 @@ class SettingsActivity : AppCompatActivity() {
             isSettingsOpen = false
             btnOpenSettings.visibility = View.VISIBLE
             bottomNav.visibility = View.VISIBLE
-            bottomNavDivider.visibility = View.VISIBLE
+            bottomNavPillCard.visibility = View.VISIBLE
+            bottomNavDivider.visibility = if (PreferenceManager.getDefaultSharedPreferences(this).getString("nav_bar_style", "solid_pill") == "classic") View.VISIBLE else View.GONE
             val targetView = when (item.itemId) {
                 R.id.nav_trends -> tabTrends
                 R.id.nav_discover -> tabDiscover
@@ -500,30 +523,36 @@ class SettingsActivity : AppCompatActivity() {
                 v.visibility = View.GONE
             }
         }
-        val animationsOn = android.provider.Settings.Global.getFloat(
+        val animatorScale = android.provider.Settings.Global.getFloat(
             contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        ) > 0f
-        if (!animationsOn) {
+        )
+        val transitionScale = android.provider.Settings.Global.getFloat(
+            contentResolver, android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f
+        )
+        val effectiveScale = minOf(animatorScale, transitionScale)
+        if (effectiveScale <= 0f) {
             targetView.alpha = 1f
             targetView.translationX = 0f
             targetView.translationY = 0f
             targetView.visibility = View.VISIBLE
         } else if (targetView.visibility != View.VISIBLE) {
+            val crisp = effectiveScale <= 0.5f
             targetView.alpha = 0f
             if (slideDir != 0) {
-                targetView.translationX = (slideDir * dp(32)).toFloat()
+                targetView.translationX = (slideDir * dp(if (crisp) 14 else 28)).toFloat()
                 targetView.translationY = 0f
             } else {
                 targetView.translationX = 0f
-                targetView.translationY = dp(8).toFloat()
+                targetView.translationY = dp(if (crisp) 4 else 8).toFloat()
             }
             targetView.visibility = View.VISIBLE
             targetView.animate()
                 .alpha(1f)
                 .translationX(0f)
                 .translationY(0f)
-                .setDuration(190L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .setDuration(if (crisp) 105L else 175L)
+                .setInterpolator(androidx.interpolator.view.animation.FastOutSlowInInterpolator())
+                .withLayer()
                 .start()
         }
     }
@@ -532,6 +561,7 @@ class SettingsActivity : AppCompatActivity() {
         isSettingsOpen = true
         btnOpenSettings.visibility = View.INVISIBLE
         bottomNav.visibility = View.GONE
+        bottomNavPillCard.visibility = View.GONE
         bottomNavDivider.visibility = View.GONE
         (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
         transitionToPanel(tabSettings)
@@ -541,7 +571,8 @@ class SettingsActivity : AppCompatActivity() {
         isSettingsOpen = false
         btnOpenSettings.visibility = View.VISIBLE
         bottomNav.visibility = View.VISIBLE
-        bottomNavDivider.visibility = View.VISIBLE
+        bottomNavPillCard.visibility = View.VISIBLE
+        applyNavigationBarStyle()
         val targetView = when (bottomNav.selectedItemId) {
             R.id.nav_trends -> tabTrends
             R.id.nav_discover -> tabDiscover
@@ -577,6 +608,39 @@ class SettingsActivity : AppCompatActivity() {
 
     fun launchAppleMusicPicker() {
         appleMusicPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/zip", "*/*"))
+    }
+
+    fun launchExportListeningListCsv() {
+        exportCsvLauncher.launch("dynamoscrobble_listening_list.csv")
+    }
+
+    fun launchExportListeningListJson() {
+        exportJsonLauncher.launch("dynamoscrobble_listening_list.json")
+    }
+
+    private fun writeListeningListExport(uri: Uri, isJson: Boolean) {
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val items = db.getListeningList()
+                    val content = if (isJson) ListeningListExporter.toJson(items) else ListeningListExporter.toCsv(items)
+                    val stream = contentResolver.openOutputStream(uri)
+                        ?: error("Could not open destination file")
+                    stream.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    items.size
+                }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            val fmt = if (isJson) "JSON" else "CSV"
+            res.onSuccess { count ->
+                Toast.makeText(this@SettingsActivity, "Exported $count tracks as $fmt", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(this@SettingsActivity, "Export failed: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun triggerListenBrainzHistorySync() {
@@ -682,6 +746,90 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    internal fun applyNavigationBarStyle() {
+        if (!::bottomNavPillCard.isInitialized || !::bottomNav.isInitialized) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val style = prefs.getString("nav_bar_style", "solid_pill").orEmpty()
+        val frost = prefs.getString("nav_glass_frost", "balanced").orEmpty()
+        val showLabels = prefs.getBoolean("nav_show_labels", true)
+        val accentBorder = prefs.getBoolean("nav_glass_accent_border", false)
+        val accent = currentAccentColor()
+
+        bottomNav.labelVisibilityMode = if (showLabels) {
+            com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED
+        } else {
+            com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED
+        }
+
+        val lp = bottomNavPillCard.layoutParams as android.widget.FrameLayout.LayoutParams
+        val navLp = bottomNav.layoutParams
+        val scrollBottomPad: Int
+        if (style == "classic") {
+            lp.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            lp.gravity = android.view.Gravity.BOTTOM
+            lp.setMargins(0, 0, 0, 0)
+            bottomNavPillCard.layoutParams = lp
+            navLp.height = dp(if (showLabels) 64 else 52)
+            bottomNav.layoutParams = navLp
+            bottomNavPillCard.radius = 0f
+            bottomNavPillCard.cardElevation = 0f
+            bottomNavPillCard.strokeWidth = 0
+            bottomNavPillCard.setCardBackgroundColor(getColor(R.color.app_bg))
+            bottomNav.background = null
+            if (!isSettingsOpen) bottomNavDivider.visibility = View.VISIBLE
+            scrollBottomPad = dp(76)
+        } else {
+            lp.width = dp(244)
+            lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+            lp.setMargins(0, 0, 0, dp(16))
+            bottomNavPillCard.layoutParams = lp
+            val fontScale = resources.configuration.fontScale
+            navLp.height = if (fontScale > 1.15f) android.view.ViewGroup.LayoutParams.WRAP_CONTENT else dp(if (showLabels) 62 else 50)
+            bottomNav.minimumHeight = dp(if (showLabels) 62 else 50)
+            bottomNav.layoutParams = navLp
+            bottomNavPillCard.radius = dp(30).toFloat()
+            bottomNavPillCard.cardElevation = dp(10).toFloat()
+            bottomNavPillCard.strokeWidth = dp(1)
+            bottomNavDivider.visibility = View.GONE
+
+            val borderColor = if (accentBorder) {
+                (0x88 shl 24) or (accent and 0x00FFFFFF)
+            } else if (style == "solid_pill") {
+                getColor(R.color.app_stroke)
+            } else {
+                when (frost) {
+                    "subtle" -> 0x26FFFFFF.toInt()
+                    "frosted" -> 0x4DFFFFFF.toInt()
+                    else -> 0x38FFFFFF.toInt()
+                }
+            }
+            bottomNavPillCard.strokeColor = borderColor
+
+            if (style == "solid_pill") {
+                bottomNavPillCard.setCardBackgroundColor(getColor(R.color.app_card))
+                bottomNav.background = null
+            } else {
+                bottomNavPillCard.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+                val (topColor, botColor) = when (frost) {
+                    "subtle" -> 0xA622252E.toInt() to 0x99121318.toInt()
+                    "frosted" -> 0xE02A2D38.toInt() to 0xD4161820.toInt()
+                    else -> 0xC8252832.toInt() to 0xB814161D.toInt()
+                }
+                val glassDrawable = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(topColor, botColor),
+                ).apply {
+                    cornerRadius = dp(28).toFloat()
+                }
+                bottomNav.background = glassDrawable
+            }
+            scrollBottomPad = dp(84)
+        }
+        listOf(tabNow, tabTrends, tabDiscover).forEach { sv ->
+            sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollBottomPad)
+        }
+    }
+
     internal fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     internal fun getEffectiveLbToken(): String {
@@ -740,8 +888,28 @@ class SettingsActivity : AppCompatActivity() {
                 (activity as? SettingsActivity)?.showAccentThemeSheet()
                 true
             }
-            findPreference<Preference>("default_app_row")?.setOnPreferenceClickListener {
+            findPreference<Preference>("nav_bar_style_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showNavBarStyleSheet()
+                true
+            }
+            findPreference<Preference>("nav_glass_frost_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showGlassFrostSheet()
+                true
+            }
+            findPreference<Preference>("nav_show_labels")?.setOnPreferenceChangeListener { _, _ ->
+                view?.post { (activity as? SettingsActivity)?.applyNavigationBarStyle() }
+                true
+            }
+            findPreference<Preference>("nav_glass_accent_border")?.setOnPreferenceChangeListener { _, _ ->
+                view?.post { (activity as? SettingsActivity)?.applyNavigationBarStyle() }
+                true
+            }
+            findPreference<Preference>("default_streaming_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showDefaultStreamerPicker()
+                true
+            }
+            findPreference<Preference>("default_local_player_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showDefaultLocalPlayerPicker()
                 true
             }
             findPreference<Preference>("sync_lb_history")?.setOnPreferenceClickListener {
@@ -764,6 +932,14 @@ class SettingsActivity : AppCompatActivity() {
                 (activity as? SettingsActivity)?.launchAppleMusicPicker()
                 true
             }
+            findPreference<Preference>("export_list_csv")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchExportListeningListCsv()
+                true
+            }
+            findPreference<Preference>("export_list_json")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchExportListeningListJson()
+                true
+            }
             findPreference<Preference>("auto_wake")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.openNotificationAccessWithDisclosure()
                 true
@@ -776,8 +952,38 @@ class SettingsActivity : AppCompatActivity() {
                 runCatching { documentTreeOpener.launch(null) }
                 true
             }
+            findPreference<Preference>("cache_ceiling_mb")?.setOnPreferenceClickListener {
+                val repo = ArtworkRepository.get(requireContext())
+                val options = arrayOf("32 MB", "64 MB", "128 MB", "256 MB")
+                val values = intArrayOf(32, 64, 128, 256)
+                AlertDialog.Builder(requireContext())
+                    .setTitle("Cache storage ceiling")
+                    .setItems(options) { _, which ->
+                        repo.setCacheCeilingMb(values[which])
+                        refreshDynamicSummaries()
+                    }
+                    .show()
+                true
+            }
+            findPreference<Preference>("clear_cache_row")?.setOnPreferenceClickListener {
+                val ctx = requireContext()
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { ArtworkRepository.get(ctx).clearAllCache() }
+                    refreshDynamicSummaries()
+                    Toast.makeText(ctx, "Artwork & metadata cache cleared", Toast.LENGTH_SHORT).show()
+                }
+                true
+            }
+            findPreference<Preference>("replay_walkthrough_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchGuidedWalkthrough(fromSandbox = true)
+                true
+            }
             findPreference<Preference>("credits_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showCreditsSheet()
+                true
+            }
+            findPreference<Preference>("check_updates_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.checkForGitHubUpdates(manual = true)
                 true
             }
             findPreference<Preference>("how_to_use_row")?.setOnPreferenceClickListener {
@@ -872,12 +1078,41 @@ class SettingsActivity : AppCompatActivity() {
             val err = prefs.getString("error", "").orEmpty().trim()
             findPreference<Preference>("last_error_row")?.summary = if (err.isEmpty()) "None" else err
 
+            val artRepo = ArtworkRepository.get(ctx)
+            val ceilingMb = artRepo.getCacheCeilingMb()
+            findPreference<Preference>("cache_ceiling_mb")?.summary = "Auto-purge oldest cache above $ceilingMb MB (LRU)"
+            lifecycleScope.launch {
+                val sizeMb = withContext(Dispatchers.IO) {
+                    artRepo.getCacheSizeBytes() / (1024.0 * 1024.0)
+                }
+                if (isAdded) {
+                    findPreference<Preference>("clear_cache_row")?.summary =
+                        String.format(Locale.US, "Current cache: %.1f MB - tap to purge", sizeMb)
+                }
+            }
+            findPreference<Preference>("check_updates_row")?.summary =
+                "Current: v${GitHubOtaUpdater.currentVersionName(ctx)} • Check GitHub Releases"
+
             val host = activity as? SettingsActivity
             val accentKey = prefs.getString("accent_theme", "amber").orEmpty()
             findPreference<Preference>("appearance_accent_row")?.summary =
                 "AMOLED black • ${host?.accentDisplayName(accentKey) ?: "Dynamo Amber"}"
-            findPreference<Preference>("default_app_row")?.summary =
+            val navStyle = prefs.getString("nav_bar_style", "solid_pill").orEmpty()
+            val glassFrost = prefs.getString("nav_glass_frost", "balanced").orEmpty()
+            findPreference<Preference>("nav_bar_style_row")?.summary =
+                host?.navBarStyleLabel(navStyle) ?: "Detached Pill (AMOLED)"
+            findPreference<Preference>("nav_glass_frost_row")?.apply {
+                isEnabled = navStyle == "glass_pill"
+                summary = if (navStyle == "glass_pill") {
+                    host?.glassFrostLabel(glassFrost) ?: "Balanced"
+                } else {
+                    "Only applies to Liquid Glass Pill"
+                }
+            }
+            findPreference<Preference>("default_streaming_row")?.summary =
                 host?.defaultStreamerLabel() ?: "Ask"
+            findPreference<Preference>("default_local_player_row")?.summary =
+                host?.defaultLocalPlayerLabel() ?: "Ask"
             findPreference<Preference>("sync_lb_history")?.summary =
                 prefs.getString("last_lb_sync_summary", null) ?: "Pull recent plays from ListenBrainz into Trends"
             findPreference<Preference>("sync_lb_backfill")?.summary =

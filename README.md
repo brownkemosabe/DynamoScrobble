@@ -1,53 +1,63 @@
 # DynamoScrobble
 
-**Your listening, tracked.** DynamoScrobble logs what you play on Poweramp, YouTube Music, TuneIn (and optionally Spotify and Apple Music) to your ListenBrainz and Last.fm profiles, then shows your listening trends and suggests new music based on what you already love. "Scrobbling" simply means saving each play to an online profile.
+**Listen deeper, discover further.** DynamoScrobble logs what you play on Poweramp (and other local players), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz and Last.fm profiles, then shows your listening trends and suggests new music based on what you already love. "Scrobbling" simply means saving each play to an online profile.
 
-Android 11+ only. Forked from `brownkemosabe/listenbrainz-poweramp-brownkemosabe` and `StratusFearMe21/listenbrainz-poweramp` (see Credits).
+Android 11+ only. Created by **brownkemosabe**, forked from the [listenbrainz-poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) plugin by Isaac Mills (`StratusFearMe21`).
 
-## First 5 minutes
-1. Install the APK (see Quick Install). Android may warn about an unknown app: allow install from your file manager or browser.
-2. Create a free account at [listenbrainz.org](https://listenbrainz.org). Open Settings there and copy your **User Token**.
-3. In DynamoScrobble, tap **Connect ListenBrainz** and paste the token. (Last.fm is optional and needs a free API key from last.fm/api/account/create.)
-4. Allow **Notification access** when asked. This is how the app sees which song is playing. Also allow it to ignore battery optimisation so your phone does not stop it.
-5. Play a song for about half its length. It appears under **Recently played** on the **Now** tab.
+---
 
-Nothing showing up? Check notification access, battery optimisation, and that the right player is switched on in Settings.
+## Visual Setup Guide
+
+| 1. Guided Setup & ListenBrainz Token | 2. Now Tab & Players | 3. Discover Carousels | 4. Listening List Export |
+|---|---|---|---|
+| ![Guided Setup](docs/screenshots/setup_walkthrough.png) | ![Now Tab](docs/screenshots/now_tab.png) | ![Discover Tab](docs/screenshots/discover_tab.png) | ![Listening List Export](docs/screenshots/listening_list_export.png) |
+
+### First 5 Minutes
+1. **Install the APK** (see Quick Install below). Android may warn about an unknown app: allow install from your file manager or browser.
+2. **Create a free ListenBrainz account** at [listenbrainz.org](https://listenbrainz.org).
+   - **Connect Spotify to ListenBrainz (recommended):** Open [ListenBrainz Music Services](https://listenbrainz.org/settings/music-services/details/) and link your Spotify account so Spotify plays sync server-side without duplicates.
+   - **Copy your User Token:** Open [ListenBrainz Settings](https://listenbrainz.org/settings/) and copy your **User Token**.
+3. **Follow the in-app walkthrough** (or open **Settings -> Help & Troubleshooting -> How to use** / **Replay guided walkthrough**): tap **Paste Token Now** to save your ListenBrainz User Token. *(Last.fm is optional; Discogs token is optional for deeper genre/style and anniversary data.)*
+4. **Allow Notification Access** when asked. This lets DynamoScrobble detect active players and auto-sleep when idle. Keep default Battery Optimization enabled (or set Unrestricted only if your phone kills long tracks).
+5. **Play a song** for about half its length. It appears under **Recently played** on the **Now** tab. You can also tap **Listening** on the persistent notification to switch between installed local music players.
+
+Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notification Access is enabled, and confirm your player is switched on under **Settings -> Players**.
+
+---
 
 ## Glossary
-- **Now**: what is playing and your latest plays.
-- **Trends**: your listening clock, **Standard Genres**, distinct **Specific Styles**, playback apps, top artists, and top tracks.
-- **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists*, *Albums Worth Hearing*, *Because You Listen*, *New Releases*, *Styles & Eras*, *Listeners Like You*, and *Deep Cuts*).
-- **Listening List**: tracks and albums you saved to play later, pinned right at the top of Discover.
+- **Now**: live playback, active targets, and your latest plays (tap **View all** for full paged history).
+- **Trends**: 24-hour listening clock, **Listening Palette**, strictly separated **Standard Genres** and **Specific Styles**, playback apps, top artists, and top tracks.
+- **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists* with single-level related-artist dropdown, *Albums Worth Hearing* filtered by un-scrobbled status, *Because You Listen*, *New Releases*, *Styles, Bridges & Eras*, *Listeners Like You*, and *Deep Cuts*).
+- **Listening List**: tracks and albums you saved to play later, with one-tap **Export CSV** and **Export JSON** (formatted for Soundiiz, TuneMyMusic, and Playlist Buddy).
+
+---
 
 ## Which players should I switch on?
 | Player | Default | Notes |
 |---|---|---|
-| Poweramp, YouTube Music, TuneIn | On | Plays are sent to ListenBrainz and Last.fm. |
-| Spotify | Off | Leave off if Spotify is already connected to ListenBrainz or Last.fm, otherwise plays are counted twice. You still see a live preview. |
-| Apple Music | Off | Scrobbling works. To bring in old history, import your Apple Play Activity CSV/ZIP in **Settings -> History & Imports**. |
+| Local Music Player (Poweramp, PlayerPro, etc.) | On | Reads Poweramp tags/MBIDs directly and supports PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Samsung Music, and VLC via MediaSession. |
+| YouTube Music | On | Scrobbles music tracks while ignoring regular YouTube. |
+| TuneIn Radio | On | Filters station callsigns/ads and scrobbles identified songs after 30s on live radio. |
+| Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |
+| Spotify | Off | Leave OFF if Spotify is already connected to ListenBrainz or Last.fm, otherwise plays are counted twice. Still provides local live preview. |
+| Apple Music | Off | MediaSession scrobbling + Play Activity CSV/ZIP import in **Settings -> History & Imports**. |
 
-Spotify history: request your "Extended streaming history" from Spotify privacy settings (it can take days to arrive), then import the ZIP or JSON in **Settings -> History & Imports**.
+Spotify history: request your "Extended streaming history" from Spotify privacy settings, then import the ZIP or JSON in **Settings -> History & Imports**.
 
 ---
 
-## Key Features
-- **5 Supported Players (independently toggleable):**
-  - **Poweramp** (`com.maxmpz.audioplayer`) — reads ID3v2, MP4/M4A, FLAC, and Ogg/Opus tags directly from storage, including `GENRE`, `COMPOSER`, and MusicBrainz IDs (`recording_mbid`, `release_mbid`, `artist_mbids`).
-  - **YouTube Music** (`com.google.android.apps.youtube.music`, `app.morphe...`, `app.revanced...`) — scrobbles music tracks while ignoring regular YouTube.
-  - **TuneIn Radio** (`radiotime.player`, `tunein.player`) — filters station callsigns/ads and scrobbles identified songs after 30s on live radio.
-  - **Spotify** (`com.spotify.music`, default OFF) — leave OFF when Spotify is connected directly to ListenBrainz or Last.fm; still provides instant local `Spotify (Live)` Now Playing & History preview without double-scrobbling. Includes a remote Spotify Connect guard and podcast filter.
-  - **Apple Music** (`com.apple.android.music`, default OFF) — MediaSession scrobbling + Play Activity CSV/ZIP import.
-- **Dual Scrobble Destinations + Discogs:** Send plays to **ListenBrainz** and **Last.fm** (tokens/keys stored via Android Keystore AES-256-GCM) with retry queues, plus optional **Discogs** token cross-referencing for styles, landmark albums, and liner notes.
-- **Auto-Sleep / Auto-Wake:** Shuts down the foreground service 15 seconds after enabled players pause/stop, and wakes automatically on playback without letting stale sticky broadcasts re-scrobble.
-- **Now & Exhaustive History (`Now` tab -> `View all`):** Live Now Playing album art, Today's Session counter & active destinations, recent plays with cover thumbnails, plus paged History across all logged scrobbles with album art, a persistent right scrollbar, `MMM yyyy` date scrubber, search, and source filters.
-- **Trends Tab (Zero-Lag On-Device SQLite):** Syncs ListenBrainz, Last.fm, Spotify ZIP/JSON (including `Follow.json`), and Apple Music CSV/ZIP into local SQLite for **7D / 30D / 1Y / All-Time** breakdowns, **24h Listening Clock**, **Listening Palette** (a plain-English summary of your genres, styles and this week versus usual), strictly separated **Standard Genres** and **Specific Styles**, playback-app **Players** attribution, and subgenre exploration.
-- **Discover Tab (Record-Store Carousels):** Horizontal sleeve/portrait carousels across **Today in Music History**, **Recommended Artists** (Deezer + MusicBrainz sidemen + textured story), **Albums Worth Hearing** (excluding already-owned Drive/local LPs), **Because You Listen**, **New Releases**, **Styles, Bridges & Eras**, **Listeners Like You**, and **Deep Cuts**, with a tap-to-open Liner Note Sheet.
-- **Singular Settings Screen (Top-Right Gear):** Holds all accounts, player switches, appearance & accent colors, default music app, History & Imports, permissions, How to Use, Playback & Sync Activity, and Advanced Track Filters.
+## Key Features (v0.420)
+- **Broad Player Support & Notification Switcher:** Umbrella local player support (`Poweramp`, `PlayerPro`, `Musicolet`, `Oto`, `GoneMAD`, `Pulsar`, `BlackPlayer`, `Neutron`, `Symfonium`, `foobar2000`, `Retro Music`, `Samsung Music`, `VLC`), **Tidal**, YouTube Music, TuneIn, Spotify, and Apple Music, plus a **Listening** notification action button to switch local players.
+- **Dual Scrobble Destinations + Discogs:** ListenBrainz + optional Last.fm with Android Keystore AES-256-GCM credential storage (`allowBackup=false`), retry queues, and Discogs cross-referencing.
+- **Smooth 90Hz/120Hz & Low-Animation-Scale Navigation:** Hardware-layered panel transitions respecting `TRANSITION_ANIMATION_SCALE` (including `0.5x` or `0x`), shared `RecyclerView.RecycledViewPool`, and prefetched horizontal carousels.
+- **Discover & Backend Cross-Verification:** Deeper *Today in Music History* (live concerts, 5/10/25+ year album milestones, awards, anecdotes), single-nest *Recommended Artists* dropdown, un-scrobbled *Albums Worth Hearing*, taste-palette *Deep Cuts*, local-vs-streaming playback flyout, clean artist search queries, and backend MusicBrainz/Discogs/Wikipedia cover-art cross-verification.
+- **Cache Ceiling & Guided Onboarding:** Configurable LRU artwork/metadata cache ceiling (32–256 MB) with manual **Clear cache** + size readout, and a 5-step interactive spotlight walkthrough (replayable anytime from Settings).
 
 ---
 
 ## Quick Install (Universal no-dpi APK)
-1. Download [`releases/DynamoScrobble-v0.411-debug-signed.apk`](releases/DynamoScrobble-v0.411-debug-signed.apk) (or from the latest [GitHub Release](https://github.com/brownkemosabe/DynamoScrobble/releases/latest)).
+1. Download the latest APK from [GitHub Releases](https://github.com/brownkemosabe/DynamoScrobble/releases/latest) (or `app/build/outputs/apk/debug/app-debug.apk` when building from source).
 2. Install on Android 11+ (`io.github.brownkemosabe.dynamoscrobble` installs cleanly alongside `ListenBrainz PowerAmp`).
 3. If both apps stay installed on the same phone, disable players on the older app before enabling them here to avoid duplicate phone scrobbles.
 
@@ -62,7 +72,16 @@ Requires **JDK 17** and **Android SDK (API 35)**.
 
 ---
 
-## Credits & License (GPL-3.0)
-- **Original upstream project:** [`StratusFearMe21/listenbrainz-poweramp`](https://github.com/StratusFearMe21/listenbrainz-poweramp) by **Isaac Mills (`StratusFearMe21`)**.
-- **Intermediate fork:** [`brownkemosabe/listenbrainz-poweramp-brownkemosabe`](https://github.com/brownkemosabe/listenbrainz-poweramp-brownkemosabe).
-- **License:** Licensed under the **GNU General Public License v3.0 (`GPL-3.0`)**. If you share the APK, you must also offer the matching source code (a link to this repository or a zip of the source). — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+## Data Sources, APIs & License Compliance (GPL-3.0)
+DynamoScrobble is free software licensed under the **GNU General Public License v3.0 (`GPL-3.0`)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). If you distribute binaries, you must provide matching source code.
+
+All external metadata, artwork, and third-party libraries are cited in-app under **Settings -> Help & Troubleshooting -> Credits & Licenses**:
+- **Upstream & Attribution:** Created by **brownkemosabe**, forked from [`StratusFearMe21/listenbrainz-poweramp`](https://github.com/StratusFearMe21/listenbrainz-poweramp) by Isaac Mills (`StratusFearMe21`), GPL-3.0.
+- **ListenBrainz & MusicBrainz (MetaBrainz Foundation):** Core MusicBrainz metadata is **CC0 1.0**; ListenBrainz API is open-source (GPL-2.0 / MetaBrainz). Accessed with a compliant `User-Agent` and <= 1 req/s MusicBrainz rate limit.
+- **Cover Art Archive:** Album front covers fetched on demand and cached locally without modification or redistribution; each cover remains copyright its respective rights holder.
+- **Discogs API:** Accessed using the user's own personal Discogs token under the Discogs API Terms of Use, with attribution.
+- **Wikipedia / Wikimedia REST API (`On This Day` & Summaries):** Article text is **CC BY-SA 4.0** with attribution; thumbnails carry their individual Wikimedia Commons licenses and are fetched on demand.
+- **Deezer Public API & iTunes Search API (Apple):** Used on demand for artist portraits, related artists, and album metadata/cover thumbnails under their respective public API terms, never bulk-scraped or redistributed.
+- **Last.fm API:** Accessed only when the user supplies their own Last.fm API key & session.
+- **Every Noise at Once (Glenn McDonald):** The bundled `enao_genres.json` is an original 82-line normalized genre-proximity table inspired by the Every Noise map concept; the app does not contact or scrape `everynoise.com`.
+- **AndroidX, Material Components, OkHttp, Kotlin / `kotlinx.coroutines`:** All licensed under **Apache License 2.0**, compatible with GPL-3.0.

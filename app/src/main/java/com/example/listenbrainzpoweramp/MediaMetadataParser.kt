@@ -10,6 +10,7 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
     TUNEIN_RADIO("TuneIn Radio", true),
     SPOTIFY("Spotify", false),
     APPLE_MUSIC("Apple Music", false),
+    TIDAL("Tidal", false),
     ;
 
     companion object {
@@ -30,14 +31,49 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
             "com.apple.android.music",
             "com.apple.android.music.classical",
         )
+        val TIDAL_PACKAGES = setOf(
+            "com.aspiro.tidal",
+        )
         const val POWERAMP_PACKAGE = "com.maxmpz.audioplayer"
+        val POWERAMP_DIRECT_PACKAGES = setOf(
+            "com.maxmpz.audioplayer",
+            "com.poweramp.v3.proxima",
+        )
+        val LOCAL_AUDIO_PLAYERS: Map<String, String> = linkedMapOf(
+            "com.maxmpz.audioplayer" to "Poweramp",
+            "com.poweramp.v3.proxima" to "Poweramp",
+            "com.tbig.playerpro" to "PlayerPro",
+            "com.tbig.playerprotrial" to "PlayerPro",
+            "in.krosbits.musicolet" to "Musicolet",
+            "com.piyush.music" to "Oto Music",
+            "gonemad.gmmp" to "GoneMAD Music Player",
+            "gonemad.gmmp.unlocker" to "GoneMAD Music Player",
+            "com.rhmsoft.pulsar" to "Pulsar",
+            "com.rhmsoft.pulsar.pro" to "Pulsar+",
+            "com.musicplayer.blackplayerfree" to "BlackPlayer",
+            "com.kodarkooperativet.blackplayerex" to "BlackPlayer EX",
+            "com.neutroncode.mp" to "Neutron",
+            "com.neutroncode.mpeval" to "Neutron",
+            "app.symfonik.music.player" to "Symfonium",
+            "com.foobar2000.foobar2000" to "foobar2000",
+            "code.name.monkey.retromusic" to "Retro Music",
+            "com.kabouzeid.gramophone" to "Phonograph",
+            "com.sec.android.app.music" to "Samsung Music",
+            "org.videolan.vlc" to "VLC",
+        )
+
+        fun isDirectPowerampPackage(pkg: String?): Boolean = pkg in POWERAMP_DIRECT_PACKAGES
+
+        fun localPlayerDisplayName(pkg: String?): String =
+            LOCAL_AUDIO_PLAYERS[pkg] ?: "Local Player"
 
         fun fromPackage(pkg: String?): ScrobbleSource? = when (pkg) {
-            POWERAMP_PACKAGE -> POWERAMP
+            in LOCAL_AUDIO_PLAYERS.keys -> POWERAMP
             in YOUTUBE_MUSIC_PACKAGES -> YOUTUBE_MUSIC
             in TUNEIN_PACKAGES -> TUNEIN_RADIO
             in SPOTIFY_PACKAGES -> SPOTIFY
             in APPLE_MUSIC_PACKAGES -> APPLE_MUSIC
+            in TIDAL_PACKAGES -> TIDAL
             else -> null
         }
     }
@@ -107,8 +143,49 @@ object MediaMetadataParser {
             ScrobbleSource.TUNEIN_RADIO -> parseTuneIn(rawArtist, rawTitle, rawAlbum, durationMs, stationHint)
             ScrobbleSource.SPOTIFY -> parseSpotify(rawArtist, rawTitle, rawAlbum, durationMs)
             ScrobbleSource.APPLE_MUSIC -> parseAppleMusic(rawArtist, rawTitle, rawAlbum, durationMs)
-            ScrobbleSource.POWERAMP -> null
+            ScrobbleSource.TIDAL -> parseTidal(rawArtist, rawTitle, rawAlbum, durationMs)
+            ScrobbleSource.POWERAMP -> parseGenericLocal(rawArtist, rawTitle, rawAlbum, durationMs)
         }
+    }
+
+    private fun parseGenericLocal(
+        rawArtist: String,
+        rawTitle: String,
+        rawAlbum: String,
+        durationMs: Long,
+    ): ParsedExternalMedia? {
+        val artist = rawArtist.trim()
+        val title = rawTitle.trim()
+        val album = rawAlbum.trim()
+        if (artist.isBlank() || title.isBlank()) return null
+        return ParsedExternalMedia(
+            source = ScrobbleSource.POWERAMP,
+            artist = artist,
+            title = title,
+            album = if (album.equals(title, ignoreCase = true)) "" else album,
+            durationMs = durationMs,
+            isLiveStream = false,
+        )
+    }
+
+    private fun parseTidal(
+        rawArtist: String,
+        rawTitle: String,
+        rawAlbum: String,
+        durationMs: Long,
+    ): ParsedExternalMedia? {
+        val artist = rawArtist.trim()
+        val title = rawTitle.trim()
+        val album = rawAlbum.trim()
+        if (artist.isBlank() || title.isBlank()) return null
+        return ParsedExternalMedia(
+            source = ScrobbleSource.TIDAL,
+            artist = artist,
+            title = title,
+            album = if (album.equals(title, ignoreCase = true)) "" else album,
+            durationMs = durationMs,
+            isLiveStream = false,
+        )
     }
 
     private fun parseSpotify(

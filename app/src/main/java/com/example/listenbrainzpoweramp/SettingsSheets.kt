@@ -79,6 +79,56 @@ internal fun SettingsActivity.showAccentThemeSheet() {
         .show()
 }
 
+internal fun SettingsActivity.navBarStyleLabel(key: String): String = when (key) {
+    "glass_pill" -> "Liquid Glass Pill"
+    "classic" -> "Classic Docked"
+    else -> "Detached Pill (AMOLED)"
+}
+
+internal fun SettingsActivity.glassFrostLabel(key: String): String = when (key) {
+    "subtle" -> "Subtle"
+    "frosted" -> "Frosted"
+    else -> "Balanced"
+}
+
+internal fun SettingsActivity.showNavBarStyleSheet() {
+    val options = listOf(
+        "solid_pill" to "Detached Pill (Compact AMOLED)",
+        "glass_pill" to "Liquid Glass Pill (Translucent)",
+        "classic" to "Classic Docked (Full-width)",
+    )
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val current = prefs.getString("nav_bar_style", "solid_pill").orEmpty()
+    val labels = options.map { (k, label) -> if (k == current) "$label ✓" else label }.toTypedArray()
+    AlertDialog.Builder(this)
+        .setTitle("Navigation bar style")
+        .setItems(labels) { _, idx ->
+            prefs.edit().putString("nav_bar_style", options[idx].first).apply()
+            applyNavigationBarStyle()
+            (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+        }
+        .show()
+}
+
+internal fun SettingsActivity.showGlassFrostSheet() {
+    val options = listOf(
+        "subtle" to "Subtle (More transparent)",
+        "balanced" to "Balanced (Recommended)",
+        "frosted" to "Frosted (Higher contrast sheen)",
+    )
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val current = prefs.getString("nav_glass_frost", "balanced").orEmpty()
+    val labels = options.map { (k, label) -> if (k == current) "$label ✓" else label }.toTypedArray()
+    AlertDialog.Builder(this)
+        .setTitle("Glass frost intensity")
+        .setItems(labels) { _, idx ->
+            prefs.edit().putString("nav_glass_frost", options[idx].first).apply()
+            applyNavigationBarStyle()
+            (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+        }
+        .show()
+}
+
 internal fun SettingsActivity.showConnectTokenSheet() {
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
     val dialog = BottomSheetDialog(this)
@@ -273,9 +323,149 @@ internal fun SettingsActivity.showConnectDiscogsSheet() {
 internal fun SettingsActivity.showHowToUseSheet() {
     val dialog = BottomSheetDialog(this)
     val view = layoutInflater.inflate(R.layout.sheet_how_to_use, null)
+    view.findViewById<MaterialButton>(R.id.btn_howto_lb_token)?.setOnClickListener {
+        openWebLink(getString(R.string.listenbrainz_settings_url))
+    }
+    view.findViewById<MaterialButton>(R.id.btn_howto_lb_spotify)?.setOnClickListener {
+        openWebLink("https://listenbrainz.org/settings/music-services/details/")
+    }
     view.findViewById<MaterialButton>(R.id.btn_close_guide).setOnClickListener { dialog.dismiss() }
     dialog.setContentView(view)
     dialog.show()
+}
+
+internal fun SettingsActivity.checkForGitHubUpdates(manual: Boolean) {
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val nowMs = System.currentTimeMillis()
+    if (!manual) {
+        val lastCheck = prefs.getLong("last_ota_check_ms", 0L)
+        if (nowMs - lastCheck < 24L * 3600L * 1000L) return
+    } else {
+        Toast.makeText(this, "Checking GitHub Releases...", Toast.LENGTH_SHORT).show()
+    }
+
+    lifecycleScope.launch {
+        val result = withContext(Dispatchers.IO) { GitHubOtaUpdater.fetchLatestRelease() }
+        if (isFinishing || isDestroyed) return@launch
+        prefs.edit().putLong("last_ota_check_ms", System.currentTimeMillis()).apply()
+
+        result.onSuccess { rel ->
+            val currentVer = GitHubOtaUpdater.currentVersionName(this@checkForGitHubUpdates)
+            val newer = GitHubOtaUpdater.isNewerVersion(rel.tagName, currentVer)
+            if (!newer) {
+                if (manual) {
+                    Toast.makeText(
+                        this@checkForGitHubUpdates,
+                        "You're on the latest version (v$currentVer)",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                return@launch
+            }
+            showUpdateAvailableDialog(rel)
+        }.onFailure { err ->
+            if (manual) {
+                Toast.makeText(
+                    this@checkForGitHubUpdates,
+                    "Update check failed: ${err.message ?: "check network"}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+}
+
+internal fun SettingsActivity.showUpdateAvailableDialog(rel: GitHubReleaseInfo) {
+    val sizeMb = if (rel.apkSizeBytes > 0L) {
+        String.format(Locale.US, " • %.1f MB", rel.apkSizeBytes / (1024.0 * 1024.0))
+    } else ""
+
+    val wrap = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(14), dp(20), dp(8))
+    }
+    val msgTv = TextView(this).apply {
+        text = buildString {
+            append("Current: v${GitHubOtaUpdater.currentVersionName(this@showUpdateAvailableDialog)}  →  Latest: ${rel.tagName}$sizeMb\n\n")
+            if (rel.notes.isNotBlank()) append(rel.notes.take(800))
+        }
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 13f
+    }
+    val progressBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100
+        visibility = View.GONE
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(12) }
+    }
+    val progressLabel = TextView(this).apply {
+        visibility = View.GONE
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 12f
+        setPadding(0, dp(4), 0, 0)
+    }
+    wrap.addView(msgTv)
+    wrap.addView(progressBar)
+    wrap.addView(progressLabel)
+
+    val dlg = AlertDialog.Builder(this)
+        .setTitle("Update available: ${rel.title}")
+        .setView(wrap)
+        .setPositiveButton(if (rel.apkDownloadUrl.isNotBlank()) "Download & Install" else "Open Release", null)
+        .setNeutralButton("Release Page") { _, _ -> openWebLink(rel.htmlUrl) }
+        .setNegativeButton("Later", null)
+        .create()
+
+    var dlJob: kotlinx.coroutines.Job? = null
+    dlg.setOnDismissListener { dlJob?.cancel() }
+    dlg.setOnShowListener {
+        val btn = dlg.getButton(AlertDialog.BUTTON_POSITIVE)
+        btn.setOnClickListener {
+            if (rel.apkDownloadUrl.isBlank()) {
+                dlg.dismiss()
+                openWebLink(rel.htmlUrl)
+                return@setOnClickListener
+            }
+            if (!GitHubOtaUpdater.canInstallPackages(this)) {
+                Toast.makeText(
+                    this,
+                    "Allow \"Install unknown apps\" for DynamoScrobble, then tap Download & Install again.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                GitHubOtaUpdater.openInstallUnknownAppsSettings(this)
+                return@setOnClickListener
+            }
+            btn.isEnabled = false
+            progressBar.visibility = View.VISIBLE
+            progressLabel.visibility = View.VISIBLE
+            progressLabel.text = "Downloading APK..."
+            dlJob = lifecycleScope.launch {
+                val dl = withContext(Dispatchers.IO) {
+                    GitHubOtaUpdater.downloadApk(this@showUpdateAvailableDialog, rel.apkDownloadUrl) { pct ->
+                        runOnUiThread {
+                            if (dlg.isShowing && !isFinishing && !isDestroyed) {
+                                progressBar.progress = pct
+                                progressLabel.text = "Downloading APK... $pct%"
+                            }
+                        }
+                    }
+                }
+                if (isFinishing || isDestroyed) return@launch
+                dl.onSuccess { file ->
+                    dlg.dismiss()
+                    if (!GitHubOtaUpdater.launchApkInstaller(this@showUpdateAvailableDialog, file)) {
+                        Toast.makeText(this@showUpdateAvailableDialog, "Could not launch installer", Toast.LENGTH_SHORT).show()
+                    }
+                }.onFailure { err ->
+                    btn.isEnabled = true
+                    progressLabel.text = "Download failed: ${err.message}"
+                }
+            }
+        }
+    }
+    dlg.show()
 }
 
 internal fun SettingsActivity.showActivityLogSheet() {

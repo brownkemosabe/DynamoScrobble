@@ -37,8 +37,8 @@
     <PreferenceCategory app:title="Players">
         <SwitchPreferenceCompat
             app:key="scrobble_poweramp"
-            app:title="Poweramp"
-            app:summary="Reads local audio tags, genres and MusicBrainz IDs directly"
+            app:title="Local Music Player (Poweramp, PlayerPro, etc.)"
+            app:summary="Scrobbles Poweramp (full tags &amp; MBIDs) and other local Android audio players"
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat
@@ -70,6 +70,12 @@
             app:title="Apple Music"
             app:summary="Scrobbles via Apple Music playback notification"
             app:defaultValue="false" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_tidal"
+            app:title="Tidal"
+            app:summary="Scrobbles via Tidal playback notification"
+            app:defaultValue="true" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Appearance &amp; Playback">
@@ -79,8 +85,35 @@
             app:summary="AMOLED black • Dynamo Amber" />
 
         <Preference
-            app:key="default_app_row"
-            app:title="Default music app"
+            app:key="nav_bar_style_row"
+            app:title="Navigation bar style"
+            app:summary="Detached Pill (AMOLED)" />
+
+        <Preference
+            app:key="nav_glass_frost_row"
+            app:title="Glass frost intensity"
+            app:summary="Balanced" />
+
+        <SwitchPreferenceCompat
+            app:key="nav_show_labels"
+            app:title="Show navigation labels"
+            app:summary="Turn off for a compact icon-only pill"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="nav_glass_accent_border"
+            app:title="Accent-tinted glass border"
+            app:summary="Use your accent color for the floating pill rim"
+            app:defaultValue="false" />
+
+        <Preference
+            app:key="default_streaming_row"
+            app:title="Default streaming app"
+            app:summary="Always ask" />
+
+        <Preference
+            app:key="default_local_player_row"
+            app:title="Default local music player"
             app:summary="Always ask" />
     </PreferenceCategory>
 
@@ -109,6 +142,16 @@
             app:key="import_apple_zip"
             app:title="Import Apple Music history"
             app:summary="Load your Apple Music Play Activity CSV or ZIP export" />
+
+        <Preference
+            app:key="export_list_csv"
+            app:title="Export Listening List (CSV)"
+            app:summary="Playlist-converter ready (Soundiiz, TuneMyMusic, Playlist Buddy)" />
+
+        <Preference
+            app:key="export_list_json"
+            app:title="Export Listening List (JSON)"
+            app:summary="Structured JSON with track, artist, album, timestamp and MBID" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Permissions &amp; Battery">
@@ -132,6 +175,21 @@
             app:key="dirperm"
             app:title="Music folder access (optional)"
             app:summary="Only needed if Android blocks direct audio tag reads on a folder" />
+
+        <Preference
+            app:key="cache_ceiling_mb"
+            app:title="Artwork &amp; metadata cache ceiling"
+            app:summary="Auto-purge oldest cache above 64 MB" />
+
+        <Preference
+            app:key="clear_cache_row"
+            app:title="Clear cache"
+            app:summary="Tap to purge cached artwork and metadata" />
+
+        <Preference
+            app:key="replay_walkthrough_row"
+            app:title="Replay guided walkthrough"
+            app:summary="Launch the interactive first-run tour and ListenBrainz setup guide" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Help &amp; Troubleshooting">
@@ -149,6 +207,11 @@
             app:key="credits_row"
             app:title="Credits &amp; Licenses"
             app:summary="Open-source code, data sources, artwork and design references" />
+
+        <Preference
+            app:key="check_updates_row"
+            app:title="Check for updates"
+            app:summary="Downloads updates directly from GitHub Releases" />
 
         <Preference
             app:key="last_error_row"

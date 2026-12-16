@@ -1,19 +1,26 @@
 DynamoScrobble
-Derivative work based on:
+Derivative work created by brownkemosabe (2026), forked from:
   https://github.com/StratusFearMe21/listenbrainz-poweramp (Isaac Mills, 2023-2025)
-  https://github.com/brownkemosabe/listenbrainz-poweramp-brownkemosabe (brownkemosabe, 2026)
 
 Modified by: brownkemosabe
-Modification date: 2026-12-14
+Modification date: 2026-12-16
 Summary of modifications:
   - Rebranded as DynamoScrobble (io.github.brownkemosabe.dynamoscrobble) with
-    multi-player per-source state machines (Poweramp, YouTube Music, TuneIn Radio,
-    optional Spotify with Connect/podcast guards, optional Apple Music).
+    multi-player per-source state machines (Local Music Player umbrella: Poweramp,
+    PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium,
+    foobar2000, Retro Music, Phonograph, Samsung Music, VLC; YouTube Music;
+    TuneIn Radio; Tidal; optional Spotify with Connect/podcast guards; Apple Music).
+  - Added notification "Listening" player-switcher action, separate default
+    streaming & local player pickers, and compact detached pill navigation.
   - Fixed repeat-1 replay detection, mid-track attach scrobbling, and added
     GENRE/COMPOSER extraction in AudioTagReader.
-  - Added dual-destination dispatch (ListenBrainz + Last.fm BYOK auth with 14-day
-    cutoff), Android Keystore AES-256-GCM credential storage, and SQLite WAL store.
-  - Added streaming Spotify ZIP/JSON history importer, on-device Trends (Genres,
-    Themes, Custom Pillars), and Discover + Listening List with Spotify/YTM/local play.
+  - Added dual-destination dispatch (ListenBrainz + Last.fm), Android Keystore
+    AES-256-GCM credential storage, and SQLite WAL store.
+  - Added streaming Spotify ZIP/JSON and Apple Music CSV/ZIP importers, on-device
+    Trends (Standard Genres, Specific Styles, Listening Palette, Custom Pillars),
+    Discover record-store carousels with Today in Music History, single-nest
+    Recommended Artists, backend cover cross-verification, Listening List CSV/JSON
+    export, LRU cache ceiling, guided spotlight walkthrough, and GitHub Releases
+    in-app OTA updater.
 
 License: GNU General Public License v3.0 (GPL-3.0). See LICENSE for full text.

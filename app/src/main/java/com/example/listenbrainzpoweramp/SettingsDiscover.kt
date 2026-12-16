@@ -152,7 +152,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         }
         setOnClickListener {
             dialog.dismiss()
-            launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri)
+            playDiscoverPick(pick)
         }
     }
     val listBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -533,6 +533,28 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 addEmptyDiscoverNote(getString(R.string.ui_your_listening_list_is_empty_t))
                 return@launch
             }
+            val exportBar = LinearLayout(this@renderDiscoverCards).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(10) }
+            }
+            val btnCsv = MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "Export CSV"
+                minHeight = dp(48); minimumHeight = dp(48)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                setOnClickListener { launchExportListeningListCsv() }
+            }
+            val btnJson = MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "Export JSON"
+                minHeight = dp(48); minimumHeight = dp(48)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) }
+                setOnClickListener { launchExportListeningListJson() }
+            }
+            exportBar.addView(btnCsv)
+            exportBar.addView(btnJson)
+            discoverCardsContainer.addView(exportBar)
             for (item in savedList) {
                 val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
                 bindLaneBadge(card.findViewById(R.id.tv_pick_lane), "Listening List")
@@ -571,22 +593,29 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 addEmptyDiscoverNote(getString(R.string.ui_nothing_here_yet_tap_refresh_o))
                 return@launch
             }
-            val sharedPool = androidx.recyclerview.widget.RecyclerView.RecycledViewPool()
+            val sharedPool = androidx.recyclerview.widget.RecyclerView.RecycledViewPool().apply {
+                setMaxRecycledViews(0, 24)
+            }
             val accent = currentAccentColor()
 
-            fun addCarousel(title: String, subtitle: String, items: List<DiscoveryPick>) {
-                if (items.isEmpty()) return
-                val sec = layoutInflater.inflate(R.layout.item_crate_section, discoverCardsContainer, false)
-                sec.findViewById<View>(R.id.view_crate_accent).setBackgroundColor(accent)
-                sec.findViewById<TextView>(R.id.tv_crate_section_title).text = title
-                sec.findViewById<TextView>(R.id.tv_crate_section_sub).text = subtitle
-                sec.findViewById<TextView>(R.id.tv_crate_section_count).text = "${items.size}"
-                val rv = sec.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel)
-                rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(
+            fun bindCrateRecycler(
+                rv: androidx.recyclerview.widget.RecyclerView,
+                items: List<DiscoveryPick>,
+                onCardPlay: (DiscoveryPick) -> Unit,
+                onCardSave: (DiscoveryPick, Boolean) -> Unit,
+            ) {
+                val lm = androidx.recyclerview.widget.LinearLayoutManager(
                     this@renderDiscoverCards,
                     androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL,
                     false,
-                )
+                ).apply {
+                    initialPrefetchItemCount = 4
+                    recycleChildrenOnDetach = true
+                }
+                rv.layoutManager = lm
+                rv.setHasFixedSize(true)
+                rv.setItemViewCacheSize(6)
+                rv.isNestedScrollingEnabled = false
                 rv.setRecycledViewPool(sharedPool)
                 rv.adapter = DiscoverCrateAdapter(
                     items = items,
@@ -595,7 +624,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                     scope = lifecycleScope,
                     discogsToken = dgToken,
                     onTapCard = { showLinerNotesSheet(it) },
-                    onPlay = { launchTrackWithPreference(it.artist, it.title, it.album, it.spotifyUri) },
+                    onPlay = onCardPlay,
                     onToggleSave = { pick, onUpdated ->
                         val k = TrackNormalizer.buildKey(pick.artist, pick.title)
                         lifecycleScope.launch {
@@ -621,10 +650,119 @@ internal fun SettingsActivity.renderDiscoverCards() {
                             }
                             onUpdated(nowSaved)
                             tvDiscoverStatus.text = getString(R.string.ui_new_picks_saved, cachedDiscoveryPicks.size, totalSaved)
+                            onCardSave(pick, nowSaved)
                         }
                     },
                 )
+            }
+
+            fun addCarousel(title: String, subtitle: String, items: List<DiscoveryPick>, isRecommendedArtists: Boolean = false) {
+                if (items.isEmpty()) return
+                val sec = layoutInflater.inflate(R.layout.item_crate_section, discoverCardsContainer, false)
+                sec.findViewById<View>(R.id.view_crate_accent).setBackgroundColor(accent)
+                sec.findViewById<TextView>(R.id.tv_crate_section_title).text = title
+                sec.findViewById<TextView>(R.id.tv_crate_section_sub).text = subtitle
+                sec.findViewById<TextView>(R.id.tv_crate_section_count).text = "${items.size}"
+                val rv = sec.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel)
+
+                if (!isRecommendedArtists) {
+                    bindCrateRecycler(
+                        rv = rv,
+                        items = items,
+                        onCardPlay = { playDiscoverPick(it) },
+                        onCardSave = { _, _ -> },
+                    )
+                    discoverCardsContainer.addView(sec)
+                    return
+                }
+
+                // Single-nest container directly beneath Recommended Artists (capped strictly at 1 layer)
+                val nestedWrap = LinearLayout(this@renderDiscoverCards).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = View.GONE
+                    setPadding(dp(8), dp(6), dp(8), dp(10))
+                }
+                fun expandSingleNest(seedPick: DiscoveryPick) {
+                    nestedWrap.removeAllViews()
+                    nestedWrap.visibility = View.VISIBLE
+                    val header = LinearLayout(this@renderDiscoverCards).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding(dp(4), dp(2), dp(4), dp(6))
+                    }
+                    val titleTv = TextView(this@renderDiscoverCards).apply {
+                        text = "Related to ${seedPick.artist}"
+                        setTextColor(accent)
+                        textSize = 13f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    val closeBtn = MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        text = "Close"
+                        minHeight = dp(48); minimumHeight = dp(48)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                        setOnClickListener {
+                            nestedWrap.removeAllViews()
+                            nestedWrap.visibility = View.GONE
+                        }
+                    }
+                    header.addView(titleTv)
+                    header.addView(closeBtn)
+                    nestedWrap.addView(header)
+
+                    val loadingTv = TextView(this@renderDiscoverCards).apply {
+                        text = "Finding related artists..."
+                        setTextColor(getColor(R.color.app_text_secondary))
+                        textSize = 12f
+                        setPadding(dp(4), dp(4), dp(4), dp(8))
+                    }
+                    nestedWrap.addView(loadingTv)
+
+                    lifecycleScope.launch nestedLaunch@{
+                        val related = withContext(Dispatchers.IO) {
+                            discoveryEngine.fetchRelatedArtistsQuick(seedPick.artist)
+                        }
+                        if (isFinishing || isDestroyed || nestedWrap.visibility != View.VISIBLE) return@nestedLaunch
+                        nestedWrap.removeView(loadingTv)
+                        if (related.isEmpty()) {
+                            nestedWrap.addView(TextView(this@renderDiscoverCards).apply {
+                                text = "No additional related artists found for ${seedPick.artist}."
+                                setTextColor(getColor(R.color.app_text_secondary))
+                                textSize = 12f
+                                setPadding(dp(4), dp(4), dp(4), dp(8))
+                            })
+                            return@nestedLaunch
+                        }
+                        val nestedRv = androidx.recyclerview.widget.RecyclerView(this@renderDiscoverCards).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                            )
+                        }
+                        // Hard constraint: secondary dropdown never spawns a 2nd nested layer
+                        bindCrateRecycler(
+                            rv = nestedRv,
+                            items = related,
+                            onCardPlay = { child -> playDiscoverPick(child) },
+                            onCardSave = { _, _ -> },
+                        )
+                        nestedWrap.addView(nestedRv)
+                    }
+                }
+
+                bindCrateRecycler(
+                    rv = rv,
+                    items = items,
+                    onCardPlay = { pick ->
+                        expandSingleNest(pick)
+                        playDiscoverPick(pick)
+                    },
+                    onCardSave = { pick, nowSaved ->
+                        if (nowSaved) expandSingleNest(pick)
+                    },
+                )
                 discoverCardsContainer.addView(sec)
+                discoverCardsContainer.addView(nestedWrap)
             }
 
             if (savedList.isNotEmpty()) {
@@ -644,9 +782,9 @@ internal fun SettingsActivity.renderDiscoverCards() {
             }
 
             val byLane = cachedDiscoveryPicks.groupBy { it.lane }
-            addCarousel("Today in Music History", "Anniversaries for artists and styles you play", byLane["Today History"].orEmpty())
-            addCarousel("Recommended Artists", "New artists close to your favourites", byLane["Recommended Artists"].orEmpty())
-            addCarousel("Albums Worth Hearing", "Classic albums you do not own yet", byLane["Albums Worth Hearing"].orEmpty())
+            addCarousel("Today in Music History", "Concerts, release anniversaries, awards and anecdotes", byLane["Today History"].orEmpty())
+            addCarousel("Recommended Artists", "New artists close to your favourites", byLane["Recommended Artists"].orEmpty(), isRecommendedArtists = true)
+            addCarousel("Albums Worth Hearing", "Recommended albums you haven't scrobbled yet", byLane["Albums Worth Hearing"].orEmpty())
             addCarousel("Because You Listen", "Artists and tracks like what you played lately", byLane["Builds On"].orEmpty())
             addCarousel("New Releases", "New releases from artists you play or follow", byLane["Fresh"].orEmpty())
             addCarousel("Styles, Bridges & Eras", "Nearby styles and decades to explore", byLane["Pathbreaking"].orEmpty())
@@ -655,7 +793,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 "Picks from listeners with similar taste",
                 (byLane["Listeners Like You"].orEmpty() + byLane["Weekly Gems"].orEmpty()),
             )
-            addCarousel("Deep Cuts", "Lesser-played tracks from artists you own", byLane["Deep Cuts"].orEmpty())
+            addCarousel("Deep Cuts", "Lesser-known tracks from artists within your taste palette", byLane["Deep Cuts"].orEmpty())
 
             discoverCardsContainer.addView(
                 TextView(this@renderDiscoverCards).apply {
@@ -702,7 +840,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
             card.setOnClickListener { showLinerNotesSheet(pick) }
 
             card.findViewById<MaterialButton>(R.id.btn_open_streamer).setOnClickListener {
-                launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri)
+                playDiscoverPick(pick)
             }
             bindLocalButton(card.findViewById(R.id.btn_open_local), pick.artist, pick.title)
 
@@ -870,19 +1008,113 @@ internal fun SettingsActivity.defaultStreamerLabel(): String {
     return label
 }
 
-internal fun SettingsActivity.launchTrackWithPreference(artist: String, title: String, album: String, spotifyUri: String) {
-    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-    val saved = prefs.getString("preferred_streamer_pkg", "").orEmpty()
-    if (saved.isBlank()) {
-        showStreamerChooserSheet(artist, title, album, spotifyUri)
-    } else {
-        val targetPkg = if (saved == "WEB") null else saved
-        val ok = DiscoveryEngine.openInStreamerPackage(this, targetPkg, artist, title, album, spotifyUri)
-        DynamoQaGate.verifyButtonAction("Open Streamer", ok, "$artist - $title")
+internal fun SettingsActivity.playDiscoverPick(pick: DiscoveryPick) {
+    val isArtistOnly = pick.entityType.equals("artist", ignoreCase = true) ||
+        pick.title.equals(pick.artist, ignoreCase = true)
+    if (isArtistOnly) {
+        launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri, pick.entityType)
+        return
+    }
+    lifecycleScope.launch {
+        val localUri = withContext(Dispatchers.IO) {
+            DiscoveryEngine.hasLocalAudioMatch(this@playDiscoverPick, pick.artist, pick.title)
+        }
+        if (isFinishing || isDestroyed) return@launch
+        if (localUri == null) {
+            launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri, pick.entityType)
+            return@launch
+        }
+        showLocalOrStreamingFlyout(pick, localUri)
     }
 }
 
-internal fun SettingsActivity.showStreamerChooserSheet(artist: String, title: String, album: String, spotifyUri: String) {
+internal fun SettingsActivity.showLocalOrStreamingFlyout(pick: DiscoveryPick, localUri: Uri) {
+    val dialog = BottomSheetDialog(this)
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(18), dp(20), dp(22))
+        setBackgroundColor(getColor(R.color.app_card))
+    }
+    root.addView(TextView(this).apply {
+        text = TextFix.line(pick.title)
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 17f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+    })
+    root.addView(TextView(this).apply {
+        text = "${TextFix.line(pick.artist)} • Found in your local library"
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 13f
+        setPadding(0, dp(2), 0, dp(14))
+    })
+    root.addView(MaterialButton(this).apply {
+        text = "Play Locally"
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        }
+        setOnClickListener {
+            dialog.dismiss()
+            val preferredLocal = PreferenceManager.getDefaultSharedPreferences(this@showLocalOrStreamingFlyout)
+                .getString("preferred_local_player_pkg", "").orEmpty().trim()
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(localUri, "audio/*")
+                if (preferredLocal.isNotBlank()) setPackage(preferredLocal)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val launchIntent = if (preferredLocal.isNotBlank()) intent else Intent.createChooser(intent, "Play locally with")
+            val ok = runCatching { startActivity(launchIntent); true }.getOrDefault(false)
+            if (!ok) {
+                val fallback = Intent.createChooser(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(localUri, "audio/*")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                    "Play locally with",
+                )
+                runCatching { startActivity(fallback) }.onFailure {
+                    Toast.makeText(this@showLocalOrStreamingFlyout, "No local player found", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    })
+    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = "Open in Streaming"
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        setOnClickListener {
+            dialog.dismiss()
+            launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri, pick.entityType)
+        }
+    })
+    showScrollableSheet(dialog, root)
+}
+
+internal fun SettingsActivity.launchTrackWithPreference(
+    artist: String,
+    title: String,
+    album: String,
+    spotifyUri: String,
+    entityType: String = "",
+) {
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val saved = prefs.getString("preferred_streamer_pkg", "").orEmpty()
+    if (saved.isBlank()) {
+        showStreamerChooserSheet(artist, title, album, spotifyUri, entityType)
+    } else {
+        val targetPkg = if (saved == "WEB") null else saved
+        val ok = DiscoveryEngine.openInStreamerPackage(this, targetPkg, artist, title, album, spotifyUri, entityType)
+        DynamoQaGate.verifyButtonAction("Open Streamer", ok, DiscoveryEngine.buildPlaySearchQuery(artist, title, album, entityType))
+    }
+}
+
+internal fun SettingsActivity.showStreamerChooserSheet(
+    artist: String,
+    title: String,
+    album: String,
+    spotifyUri: String,
+    entityType: String = "",
+) {
     val options = DiscoveryEngine.getInstalledStreamers(this)
     val dialog = BottomSheetDialog(this)
     val root = LinearLayout(this).apply {
@@ -923,9 +1155,9 @@ internal fun SettingsActivity.showStreamerChooserSheet(artist: String, title: St
                 }
                 dialog.dismiss()
                 val ok = DiscoveryEngine.openInStreamerPackage(
-                    this@showStreamerChooserSheet, opt.packageName, artist, title, album, spotifyUri
+                    this@showStreamerChooserSheet, opt.packageName, artist, title, album, spotifyUri, entityType
                 )
-                DynamoQaGate.verifyButtonAction("Open Streamer (${opt.label})", ok, "$artist - $title")
+                DynamoQaGate.verifyButtonAction("Open Streamer (${opt.label})", ok, DiscoveryEngine.buildPlaySearchQuery(artist, title, album, entityType))
             }
         }
         root.addView(btn)
@@ -934,11 +1166,32 @@ internal fun SettingsActivity.showStreamerChooserSheet(artist: String, title: St
     showScrollableSheet(dialog, root)
 }
 
+internal fun SettingsActivity.defaultLocalPlayerLabel(): String {
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val saved = prefs.getString("preferred_local_player_pkg", "").orEmpty()
+    if (saved.isBlank()) return "Always ask"
+    return DiscoveryEngine.getInstalledLocalPlayers(this).firstOrNull { it.packageName == saved }?.label ?: "Always ask"
+}
+
+internal fun SettingsActivity.showDefaultLocalPlayerPicker() {
+    val options = DiscoveryEngine.getInstalledLocalPlayers(this)
+    val labels = (listOf("Always ask me") + options.map { it.label }).toTypedArray()
+    AlertDialog.Builder(this)
+        .setTitle("Default local music player")
+        .setItems(labels) { _, which ->
+            val value = if (which == 0) "" else (options[which - 1].packageName ?: "")
+            PreferenceManager.getDefaultSharedPreferences(this)
+                .edit().putString("preferred_local_player_pkg", value).apply()
+            (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+        }
+        .show()
+}
+
 internal fun SettingsActivity.showDefaultStreamerPicker() {
     val options = DiscoveryEngine.getInstalledStreamers(this)
     val labels = (listOf("Always ask me") + options.map { it.label }).toTypedArray()
     AlertDialog.Builder(this)
-        .setTitle(getString(R.string.ui_default_music_app))
+        .setTitle("Default streaming app")
         .setItems(labels) { _, which ->
             val value = if (which == 0) "" else (options[which - 1].packageName ?: "WEB")
             PreferenceManager.getDefaultSharedPreferences(this)

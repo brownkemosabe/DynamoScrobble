@@ -977,6 +977,22 @@ class DynamoDbHelper private constructor(context: Context) :
         writableDatabase.delete("artwork_cache", "status = ?", arrayOf("MISS"))
     }
 
+    fun clearAllArtworkCache() {
+        writableDatabase.delete("artwork_cache", null, null)
+    }
+
+    fun pruneOldestArtworkCache(keepCount: Int = 800) {
+        writableDatabase.execSQL(
+            """
+            DELETE FROM artwork_cache
+            WHERE cache_key NOT IN (
+                SELECT cache_key FROM artwork_cache ORDER BY updated_at DESC LIMIT ?
+            )
+            """.trimIndent(),
+            arrayOf(keepCount.coerceAtLeast(100)),
+        )
+    }
+
     // --- Seed Artists (v6: Drive + Local MediaStore + Spotify Follow) ---
     fun upsertSeedArtistsBatch(entries: List<SeedArtistEntry>) {
         if (entries.isEmpty()) return

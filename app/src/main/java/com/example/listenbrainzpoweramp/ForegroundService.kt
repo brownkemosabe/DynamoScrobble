@@ -793,7 +793,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         val wl = runCatching {
             powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag).apply {
                 setReferenceCounted(false)
-                acquire(25_000L)
+                acquire(12_000L)
             }
         }.getOrNull()
         try {
@@ -835,6 +835,15 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             notificationIntent,
             PendingIntent.FLAG_IMMUTABLE,
         )
+        val listeningIntent = Intent(this, LocalPlayerChooserActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val listeningPendingIntent = PendingIntent.getActivity(
+            this,
+            101,
+            listeningIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_STATUS)
             .setContentTitle("DynamoScrobble")
             .setContentText(text)
@@ -842,6 +851,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             .setSilent(true)
             .setSmallIcon(iconRes)
             .setContentIntent(pendingIntent)
+            .addAction(R.drawable.baseline_book, "Listening", listeningPendingIntent)
             .build()
 
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

@@ -11,7 +11,7 @@
     <string name="card_play">Play</string>
     <string name="card_local">Local</string>
     <string name="card_list">+ List</string>
-    <string name="main_your_listening_tracked">Your listening, tracked</string>
+    <string name="main_your_listening_tracked">Listen deeper, discover further.</string>
     <string name="main_more_options">More options</string>
     <string name="main_auto_sleep_ready">Auto-sleep ready</string>
     <string name="main_connect_account">Connect account</string>
@@ -99,9 +99,9 @@
     <string name="token_listenbrainz_user_token">ListenBrainz User Token</string>
     <string name="howto_how_to_use_dynamoscrobble">How to Use DynamoScrobble</string>
     <string name="howto_1_connect_listenbrainz_last_fm">1. Connect ListenBrainz &amp; Last.fm</string>
-    <string name="howto_paste_your_listenbrainz_user_token">Paste your ListenBrainz User Token from listenbrainz.org/settings. Optionally connect Last.fm under Destinations &amp; Accounts (live plays sync to both; Last.fm accepts plays within 14 days).</string>
+    <string name="howto_paste_your_listenbrainz_user_token">Paste your ListenBrainz User Token from listenbrainz.org/settings/ (or tap the button below). To avoid duplicate Spotify scrobbles, link Spotify inside ListenBrainz Music Services (listenbrainz.org/settings/music-services/details/) and keep Spotify OFF under Players. Last.fm is optional.</string>
     <string name="howto_2_enable_auto_wake_choose_players">2. Enable Auto-wake &amp; Choose Players</string>
-    <string name="howto_poweramp_youtube_music_and_tunein">Poweramp, YouTube Music, and TuneIn Radio are ON by default. Leave Spotify OFF if your Spotify account is already linked directly to ListenBrainz or Last.fm. Apple Music is also available under Players.</string>
+    <string name="howto_poweramp_youtube_music_and_tunein">Local Music Player (Poweramp, PlayerPro, Musicolet, etc.), YouTube Music, TuneIn Radio, and Tidal are ON by default. Leave Spotify OFF if your Spotify account is already linked directly to ListenBrainz or Last.fm. Apple Music is also available under Players.</string>
     <string name="howto_3_trends_spotify_zip_discover">3. Trends &amp; Discover</string>
     <string name="howto_trends_pulls_your_listenbrainz_scr">• Trends: Pulls your ListenBrainz plays (and an optional Spotify export) into a private database on your phone, so your top artists, genres and listening times load instantly.\n• Discover: Fresh picks based on what you play: Something Different, New Releases, Because You Listen, Weekly Picks and Listeners Like You. Tap Play to open a pick, or + Save to keep it in your Listening List.</string>
     <string name="howto_got_it">Got it</string>
@@ -233,13 +233,13 @@
     <string name="credits_title">Credits &amp; Licenses</string>
     <string name="credits_open_source">View source on GitHub</string>
     <string name="credits_h_app">This app</string>
-    <string name="credits_b_app">DynamoScrobble is free software under the GNU General Public License v3.0. It is a derivative of listenbrainz-poweramp by Isaac Mills (2023-2025), via the brownkemosabe fork (2026). Full licence text and the list of modifications are in the LICENSE and NOTICE files in the source repository.</string>
+    <string name="credits_b_app">DynamoScrobble is free software under the GNU General Public License v3.0. Created by brownkemosabe, forked from the listenbrainz-poweramp plugin by Isaac Mills (2023-2025). Full licence text and the list of modifications are in the LICENSE and NOTICE files in the source repository.</string>
     <string name="credits_h_data">Music data and services</string>
-    <string name="credits_b_data">• ListenBrainz and MusicBrainz (MetaBrainz Foundation): listening history, fresh releases, collaborative filtering, artist credits. MusicBrainz core data is CC0.\n• Cover Art Archive: album covers, each owned by its rights holder.\n• Discogs API: genres, styles, landmark releases, artist profiles. Discogs data is provided under the Discogs API Terms of Use.\n• Deezer API: related artists and artist or album pictures.\n• iTunes Search API (Apple): album and release metadata and cover thumbnails.\n• Wikipedia and Wikimedia (On This Day): anniversaries and article thumbnails. Text is CC BY-SA 4.0, images carry their own licences.\n• Last.fm API: optional similar-artist data, if you connect it.\n• Your own Spotify and Apple Music data exports, if you import them.\n• Every Noise at Once (Glenn McDonald): the bundled genre-proximity table is inspired by this map. The app does not contact that site.</string>
+    <string name="credits_b_data">• ListenBrainz and MusicBrainz (MetaBrainz Foundation): listening history, fresh releases, collaborative filtering, artist credits. MusicBrainz core data is CC0.\n• Cover Art Archive: album covers, each owned by its rights holder.\n• Discogs API: genres, styles, landmark releases, artist profiles. Discogs data is provided under the Discogs API Terms of Use.\n• Deezer API: related artists and artist or album pictures.\n• iTunes Search API (Apple): album and release metadata and cover thumbnails.\n• Wikipedia and Wikimedia (On This Day): anniversaries and article thumbnails. Text is CC BY-SA 4.0, images carry their own licences.\n• Last.fm API: optional similar-artist data, if you connect it.\n• Tidal, Spotify, YouTube Music, Apple Music, TuneIn, Poweramp and local Android players: playback detection via Android notification/MediaSession APIs and your own exported archives.\n• Every Noise at Once (Glenn McDonald): the bundled genre-proximity table is inspired by this map. The app does not contact that site.</string>
     <string name="credits_h_art">Artwork</string>
     <string name="credits_b_art">Album covers, artist photos and portraits shown in the app belong to their artists, labels, photographers and the services above. They are fetched on demand, cached on your phone, and never modified or redistributed by this app.</string>
     <string name="credits_h_libs">Libraries</string>
     <string name="credits_b_libs">• AndroidX (core, appcompat, preference, lifecycle, constraintlayout) and Material Components for Android: Apache License 2.0.\n• OkHttp (Square): Apache License 2.0.\n• Kotlin and kotlinx.coroutines (JetBrains): Apache License 2.0.\n• Material icons (Google): Apache License 2.0 (where used).</string>
     <string name="credits_h_design">Design</string>
-    <string name="credits_b_design">The look follows Google\'s Material Design 3 guidelines (cards, tonal and outlined buttons, 48dp touch targets, bottom sheets). Layout and hierarchy choices were also informed by two public design-guidance projects: material-design-3-ui-skill (skydashnet) and mobile-app-ui-design (ceorkm). They were used as reading material only. No code or assets from either were copied into this app.</string>
+    <string name="credits_b_design">The look follows Google\'s Material Design 3 and M3 Expressive guidelines (cards, detached pill navigation, tonal and outlined buttons, 48dp touch targets, bottom sheets). Layout and hierarchy choices were also informed by four public design-guidance projects: material-design-3-ui-skill (skydashnet), mobile-app-ui-design (ceorkm), ui-android (rshzrh), and google-m3-expressive-design-skill (abhixv). They were used as reading material only. No code or assets from any of them were copied into this app.</string>
 </resources>

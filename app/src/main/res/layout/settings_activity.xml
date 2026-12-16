@@ -621,6 +621,7 @@
             android:id="@+id/tab_trends"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:clipToPadding="false"
             android:visibility="gone">
 
             <LinearLayout
@@ -1153,6 +1154,7 @@
             android:id="@+id/tab_discover"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:clipToPadding="false"
             android:visibility="gone">
 
             <LinearLayout
@@ -1335,21 +1337,43 @@
                     android:layout_height="wrap_content" />
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
+        <View
+            android:id="@+id/bottom_nav_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_gravity="bottom"
+            android:layout_marginBottom="80dp"
+            android:background="@color/app_stroke"
+            android:visibility="gone" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/bottom_nav_pill_card"
+            android:layout_width="244dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="16dp"
+            app:cardBackgroundColor="#FF14151B"
+            app:cardCornerRadius="30dp"
+            app:cardElevation="10dp"
+            app:strokeColor="#FF262A36"
+            app:strokeWidth="1dp">
+
+            <com.google.android.material.bottomnavigation.BottomNavigationView
+                android:id="@+id/bottom_nav"
+                android:layout_width="match_parent"
+                android:layout_height="62dp"
+                android:background="@android:color/transparent"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                app:elevation="0dp"
+                app:itemActiveIndicatorStyle="@style/Widget.Material3.BottomNavigationView.ActiveIndicator"
+                app:itemIconSize="20dp"
+                app:itemIconTint="?attr/colorPrimary"
+                app:itemPaddingBottom="8dp"
+                app:itemPaddingTop="8dp"
+                app:itemTextColor="@color/app_text_primary"
+                app:menu="@menu/bottom_nav_menu" />
+        </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
-
-    <View
-        android:id="@+id/bottom_nav_divider"
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/app_stroke" />
-
-    <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottom_nav"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/app_bg"
-        app:itemIconTint="?attr/colorPrimary"
-        app:itemTextColor="@color/app_text_primary"
-        app:menu="@menu/bottom_nav_menu" />
 
 </LinearLayout>
