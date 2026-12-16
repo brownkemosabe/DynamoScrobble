@@ -8,10 +8,17 @@ import java.io.File
 
 class AudioTagReaderTest {
 
+    /** Optional local fixtures: set DYNAMO_TEST_SAMPLES to a folder holding the sample files; tests are skipped otherwise. */
+    private fun sample(name: String): File {
+        val dir = System.getenv("DYNAMO_TEST_SAMPLES").orEmpty()
+        val f = File(dir, name)
+        org.junit.Assume.assumeTrue("Set DYNAMO_TEST_SAMPLES to run this fixture test", dir.isNotBlank() && f.exists())
+        return f
+    }
+
     @Test
-    fun parsesOwnerSampleMp3WithMbids() {
-        val mp3 = File("~/.gemini/antigravity/scratch/test_samples/01 - Moksha.mp3")
-        if (!mp3.exists()) return
+    fun parsesSampleMp3WithMbids() {
+        val mp3 = sample("01 - Moksha.mp3")
         val tags = AudioTagReader.readFromFile(mp3)
         assertNotNull(tags)
         tags!!
@@ -26,9 +33,8 @@ class AudioTagReaderTest {
     }
 
     @Test
-    fun parsesOwnerSampleM4aWithMbids() {
-        val m4a = File("~/.gemini/antigravity/scratch/test_samples/01 - The Dead Flag Blues.m4a")
-        if (!m4a.exists()) return
+    fun parsesSampleM4aWithMbids() {
+        val m4a = sample("01 - The Dead Flag Blues.m4a")
         val tags = AudioTagReader.readFromFile(m4a)
         assertNotNull(tags)
         tags!!

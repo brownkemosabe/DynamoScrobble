@@ -172,7 +172,7 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         ),
         WalkthroughStep(
             title = "Link ListenBrainz & Avoid Duplicates",
-            body = "Connect Spotify inside ListenBrainz Music Services so Spotify plays sync server-side without duplicates. Then copy your ListenBrainz User Token and paste it into DynamoScrobble.",
+            body = "If you link Spotify to record listens in ListenBrainz Music Services, keep Spotify OFF in Settings > Players & Playback > Streaming Services to avoid duplicates (Apple Music links there for playback only, so turn it ON if you play Apple Music on this phone). Then copy your ListenBrainz User Token and paste it into DynamoScrobble.",
             targetProvider = { if (cardSetup.visibility == View.VISIBLE) btnSetupToken else pillAccount },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
             primaryActionLabel = "Open ListenBrainz Token Page",
@@ -197,7 +197,7 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         ),
         WalkthroughStep(
             title = "Configure Players, Cache & Walkthrough",
-            body = "Tap Settings to pick players (Poweramp/local players, Tidal, YouTube Music), import Spotify/Apple archives, manage your LRU cache ceiling, or replay this tour anytime.",
+            body = "Tap Settings to pick players (Poweramp/local players, Tidal, YouTube Music), import Spotify or Apple Music archives, manage your cache size ceiling, or replay this tour anytime.",
             targetProvider = { btnOpenSettings },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
         ),
@@ -207,7 +207,7 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
     fun renderStep() {
         val s = steps[idx]
         s.beforeShow?.invoke()
-        val modeTag = if (fromSandbox) "SANDBOX TOUR • " else ""
+        val modeTag = if (fromSandbox) "REPLAY • " else ""
         stepBadge.text = "${modeTag}STEP ${idx + 1} OF ${steps.size}"
         titleTv.text = s.title
         bodyTv.text = s.body

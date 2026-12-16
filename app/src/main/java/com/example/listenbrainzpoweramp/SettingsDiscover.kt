@@ -533,28 +533,6 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 addEmptyDiscoverNote(getString(R.string.ui_your_listening_list_is_empty_t))
                 return@launch
             }
-            val exportBar = LinearLayout(this@renderDiscoverCards).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(10) }
-            }
-            val btnCsv = MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "Export CSV"
-                minHeight = dp(48); minimumHeight = dp(48)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
-                setOnClickListener { launchExportListeningListCsv() }
-            }
-            val btnJson = MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "Export JSON"
-                minHeight = dp(48); minimumHeight = dp(48)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) }
-                setOnClickListener { launchExportListeningListJson() }
-            }
-            exportBar.addView(btnCsv)
-            exportBar.addView(btnJson)
-            discoverCardsContainer.addView(exportBar)
             for (item in savedList) {
                 val card = layoutInflater.inflate(R.layout.item_discovery_card, discoverCardsContainer, false)
                 bindLaneBadge(card.findViewById(R.id.tv_pick_lane), "Listening List")
@@ -584,6 +562,28 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 }
                 discoverCardsContainer.addView(card)
             }
+            val exportBar = LinearLayout(this@renderDiscoverCards).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(10); bottomMargin = dp(96) }
+            }
+            val btnCsv = MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "Export CSV"
+                minHeight = dp(48); minimumHeight = dp(48)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                setOnClickListener { launchExportListeningListCsv() }
+            }
+            val btnJson = MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "Export JSON"
+                minHeight = dp(48); minimumHeight = dp(48)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) }
+                setOnClickListener { launchExportListeningListJson() }
+            }
+            exportBar.addView(btnCsv)
+            exportBar.addView(btnJson)
+            discoverCardsContainer.addView(exportBar)
             return@launch
         }
 
@@ -1001,9 +1001,9 @@ internal fun SettingsActivity.defaultStreamerLabel(): String {
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
     val saved = prefs.getString("preferred_streamer_pkg", "").orEmpty()
     val label = when {
-        saved.isBlank() -> "Ask"
+        saved.isBlank() -> "Always ask"
         saved == "WEB" -> "Web"
-        else -> DiscoveryEngine.getInstalledStreamers(this).firstOrNull { it.packageName == saved }?.label ?: "Ask"
+        else -> DiscoveryEngine.getInstalledStreamers(this).firstOrNull { it.packageName == saved }?.label ?: "Always ask"
     }
     return label
 }

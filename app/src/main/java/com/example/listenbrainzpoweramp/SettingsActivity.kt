@@ -956,6 +956,10 @@ class SettingsActivity : AppCompatActivity() {
                 view?.post { (activity as? SettingsActivity)?.applyNavigationBarStyle() }
                 true
             }
+            findPreference<Preference>("open_lb_music_services")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.openWebLink("https://listenbrainz.org/settings/music-services/details/")
+                true
+            }
             findPreference<Preference>("default_streaming_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showDefaultStreamerPicker()
                 true
@@ -1150,7 +1154,7 @@ class SettingsActivity : AppCompatActivity() {
 
             val artRepo = ArtworkRepository.get(ctx)
             val ceilingMb = artRepo.getCacheCeilingMb()
-            findPreference<Preference>("cache_ceiling_mb")?.summary = "Auto-purge oldest cache above $ceilingMb MB (LRU)"
+            findPreference<Preference>("cache_ceiling_mb")?.summary = "Oldest items are cleared above $ceilingMb MB"
             lifecycleScope.launch {
                 val sizeMb = withContext(Dispatchers.IO) {
                     artRepo.getCacheSizeBytes() / (1024.0 * 1024.0)
@@ -1180,9 +1184,9 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
             findPreference<Preference>("default_streaming_row")?.summary =
-                host?.defaultStreamerLabel() ?: "Ask"
+                host?.defaultStreamerLabel() ?: "Always ask"
             findPreference<Preference>("default_local_player_row")?.summary =
-                host?.defaultLocalPlayerLabel() ?: "Ask"
+                host?.defaultLocalPlayerLabel() ?: "Always ask"
             findPreference<Preference>("sync_lb_history")?.summary =
                 prefs.getString("last_lb_sync_summary", null) ?: "Pull recent plays from ListenBrainz into Trends"
             findPreference<Preference>("sync_lb_backfill")?.summary =

@@ -326,7 +326,7 @@ internal fun SettingsActivity.showHowToUseSheet() {
     view.findViewById<MaterialButton>(R.id.btn_howto_lb_token)?.setOnClickListener {
         openWebLink(getString(R.string.listenbrainz_settings_url))
     }
-    view.findViewById<MaterialButton>(R.id.btn_howto_lb_spotify)?.setOnClickListener {
+    view.findViewById<MaterialButton>(R.id.btn_howto_lb_services)?.setOnClickListener {
         openWebLink("https://listenbrainz.org/settings/music-services/details/")
     }
     view.findViewById<MaterialButton>(R.id.btn_close_guide).setOnClickListener { dialog.dismiss() }

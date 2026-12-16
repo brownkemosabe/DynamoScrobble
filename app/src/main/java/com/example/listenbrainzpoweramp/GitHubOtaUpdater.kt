@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -35,6 +36,7 @@ object GitHubOtaUpdater {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(false)
         .build()
 
     fun currentVersionName(context: Context): String = runCatching {
@@ -108,20 +110,26 @@ object GitHubOtaUpdater {
         downloadUrl: String,
         onProgress: (Int) -> Unit,
     ): Result<File> = runCatching {
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(context.cacheDir, "updates")
         if (!dir.exists()) dir.mkdirs()
+        val parsed = downloadUrl.toHttpUrlOrNull()
+        require(parsed != null && parsed.isHttps && isTrustedHost(parsed.host)) { "Update URL is not a trusted HTTPS GitHub address" }
         val outFile = File(dir, "DynamoScrobble-update.apk")
+        val partFile = File(dir, "DynamoScrobble-update.apk.part")
+        partFile.delete()
         val req = Request.Builder()
             .url(downloadUrl)
             .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
+        try {
         client.newCall(req).execute().use { resp ->
+            require(resp.request.url.isHttps && isTrustedHost(resp.request.url.host)) { "Update redirected to an untrusted address" }
             if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
             val body = resp.body ?: error("Empty download body")
             val total = body.contentLength()
             body.byteStream().use { input ->
-                outFile.outputStream().use { output ->
+                partFile.outputStream().use { output ->
                     val buf = ByteArray(8192)
                     var readTotal = 0L
                     var lastPct = -1
@@ -142,8 +150,18 @@ object GitHubOtaUpdater {
                 }
             }
         }
+        if (partFile.length() < 1_000_000L) error("Download looks incomplete")
+        outFile.delete()
+        if (!partFile.renameTo(outFile)) error("Could not finalise the download")
+        } catch (t: Throwable) {
+            partFile.delete()
+            throw t
+        }
         outFile
     }
+
+    private fun isTrustedHost(host: String): Boolean =
+        host == "github.com" || host.endsWith(".github.com") || host.endsWith(".githubusercontent.com")
 
     fun canInstallPackages(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

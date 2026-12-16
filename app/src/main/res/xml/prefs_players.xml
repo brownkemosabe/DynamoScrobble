@@ -1,5 +1,5 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
-    <PreferenceCategory app:title="Watched Players">
+    <PreferenceCategory app:title="Local Players &amp; Radio">
         <SwitchPreferenceCompat
             app:key="scrobble_poweramp"
             app:title="Local Music Player (Poweramp, PlayerPro, etc.)"
@@ -23,11 +23,18 @@
             app:title="Tidal"
             app:summary="Scrobbles via Tidal playback notification"
             app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Streaming Services">
+        <Preference
+            app:key="open_lb_music_services"
+            app:title="ListenBrainz Music Services"
+            app:summary="Link Spotify or Apple Music on ListenBrainz. Check each service below for whether linking records listens" />
 
         <SwitchPreferenceCompat
             app:key="scrobble_spotify"
             app:title="Spotify"
-            app:summary="Do not select if Spotify is directly connected to Last.fm or ListenBrainz"
+            app:summary="Leave OFF if you linked Spotify to record listens on ListenBrainz or Last.fm, to avoid duplicates"
             app:defaultValue="false" />
 
         <SwitchPreferenceCompat
@@ -39,7 +46,7 @@
         <SwitchPreferenceCompat
             app:key="scrobble_apple_music"
             app:title="Apple Music"
-            app:summary="Scrobbles via Apple Music playback notification"
+            app:summary="Turn ON to record listens from the Apple Music app. Linking Apple Music on ListenBrainz is for playback only"
             app:defaultValue="false" />
     </PreferenceCategory>
 

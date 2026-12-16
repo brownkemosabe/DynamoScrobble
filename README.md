@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/branding/icon_512.png" width="120" alt="DynamoScrobble icon"></p>
+
 # DynamoScrobble
 
 **Listen deeper, discover further.** DynamoScrobble logs what you play on Poweramp (and other local players), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz and Last.fm profiles, then shows your listening trends and suggests new music based on what you already love. "Scrobbling" simply means saving each play to an online profile.
@@ -8,9 +10,13 @@ Android 11+ only. Created by **brownkemosabe**, forked from the [listenbrainz-po
 
 ## Visual Setup Guide
 
-| 1. Guided Setup & ListenBrainz Token | 2. Now Tab & Players | 3. Discover Carousels | 4. Listening List Export |
-|---|---|---|---|
-| ![Guided Setup](docs/screenshots/setup_walkthrough.png) | ![Now Tab](docs/screenshots/now_tab.png) | ![Discover Tab](docs/screenshots/discover_tab.png) | ![Listening List Export](docs/screenshots/listening_list_export.png) |
+| 1. Guided Setup & ListenBrainz Token | 2. Now Tab & Players | 3. Trends |
+|---|---|---|
+| ![Guided Setup](docs/screenshots/setup_walkthrough.png) | ![Now Tab](docs/screenshots/now_tab.png) | ![Trends Tab](docs/screenshots/trends_tab.png) |
+
+| 4. Discover Carousels | 5. Listening List Export | 6. Streaming Services |
+|---|---|---|
+| ![Discover Tab](docs/screenshots/discover_tab.png) | ![Listening List Export](docs/screenshots/listening_list_export.png) | ![Streaming Services](docs/screenshots/streaming_services.png) |
 
 ### First 5 Minutes
 1. **Install the APK** (see Quick Install below). Android may warn about an unknown app: allow install from your file manager or browser.
@@ -40,8 +46,8 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 | YouTube Music | On | Scrobbles music tracks while ignoring regular YouTube. |
 | TuneIn Radio | On | Filters station callsigns/ads and scrobbles identified songs after 30s on live radio. |
 | Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |
-| Spotify | Off | Leave OFF if Spotify is already connected to ListenBrainz or Last.fm, otherwise plays are counted twice. Still provides local live preview. |
-| Apple Music | Off | MediaSession scrobbling + Play Activity CSV/ZIP import in **Settings -> History & Imports**. |
+| Spotify | Off | Leave OFF if you linked Spotify to record listens on ListenBrainz or Last.fm, otherwise plays are counted twice. Still provides local live preview. |
+| Apple Music | Off | Turn ON to record listens from the Apple Music app. Linking Apple Music in ListenBrainz Music Services is for playback only, so it does not replace this switch. Also shows a live preview when OFF. Play Activity CSV/ZIP import in **Settings -> History & Imports**. |
 
 Spotify history: request your "Extended streaming history" from Spotify privacy settings, then import the ZIP or JSON in **Settings -> History & Imports**.
 
@@ -52,7 +58,7 @@ Spotify history: request your "Extended streaming history" from Spotify privacy 
 - **Dual Scrobble Destinations + Discogs:** ListenBrainz + optional Last.fm with Android Keystore AES-256-GCM credential storage (`allowBackup=false`), retry queues, and Discogs cross-referencing.
 - **Smooth 90Hz/120Hz & Low-Animation-Scale Navigation:** Hardware-layered panel transitions respecting `TRANSITION_ANIMATION_SCALE` (including `0.5x` or `0x`), shared `RecyclerView.RecycledViewPool`, and prefetched horizontal carousels.
 - **Discover & Backend Cross-Verification:** Deeper *Today in Music History* (live concerts, 5/10/25+ year album milestones, awards, anecdotes), single-nest *Recommended Artists* dropdown, un-scrobbled *Albums Worth Hearing*, taste-palette *Deep Cuts*, local-vs-streaming playback flyout, clean artist search queries, and backend MusicBrainz/Discogs/Wikipedia cover-art cross-verification.
-- **Cache Ceiling & Guided Onboarding:** Configurable LRU artwork/metadata cache ceiling (32–256 MB) with manual **Clear cache** + size readout, and a 5-step interactive spotlight walkthrough (replayable anytime from Settings).
+- **Cache Ceiling & Guided Onboarding:** Configurable size-limited artwork/metadata cache ceiling (32–256 MB) with manual **Clear cache** + size readout, and a 5-step interactive spotlight walkthrough (replayable anytime from Settings).
 
 ---
 

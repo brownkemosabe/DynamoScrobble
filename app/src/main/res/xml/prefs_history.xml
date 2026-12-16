@@ -18,7 +18,7 @@
         <Preference
             app:key="import_spotify_zip"
             app:title="Import Spotify history &amp; followed artists"
-            app:summary="Load Spotify export ZIP, StreamingHistory JSON, Follow.json, or YourLibrary.json" />
+            app:summary="Choose your Spotify data export (ZIP or JSON files)" />
 
         <Preference
             app:key="import_apple_zip"

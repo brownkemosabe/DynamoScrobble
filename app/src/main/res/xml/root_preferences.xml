@@ -9,7 +9,7 @@
         <Preference
             app:key="sub_players"
             app:title="Players &amp; Playback"
-            app:summary="Local players, Tidal, YT Music, TuneIn, Spotify, and default apps" />
+            app:summary="Local players, radio, streaming services, and default apps" />
 
         <Preference
             app:key="sub_appearance"
@@ -24,7 +24,7 @@
         <Preference
             app:key="sub_system"
             app:title="Permissions, Battery &amp; Cache"
-            app:summary="Notification access, auto-sleep, and LRU cache ceiling" />
+            app:summary="Notification access, auto-sleep, and cache size" />
 
         <Preference
             app:key="sub_filters"

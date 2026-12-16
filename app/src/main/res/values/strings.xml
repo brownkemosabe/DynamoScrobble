@@ -86,7 +86,7 @@
     <string name="discogs_paste">Paste</string>
     <string name="discogs_save_verify">Save &amp; Verify</string>
     <string name="lastfm_connect_last_fm">Connect Last.fm</string>
-    <string name="lastfm_last_fm_requires_an_api_key_shared" formatted="false">Last.fm requires an API Key &amp; Shared Secret (Last.fm Pro is required to create new API keys). ListenBrainz Trends &amp; Discover work 100% free without Last.fm.</string>
+    <string name="lastfm_last_fm_requires_an_api_key_shared" formatted="false">Last.fm requires an API Key &amp; Shared Secret. ListenBrainz Trends &amp; Discover work 100% free without Last.fm.</string>
     <string name="lastfm_get_api_key_at_last_fm_api">Get API Key at last.fm/api</string>
     <string name="lastfm_last_fm_api_key">Last.fm API Key</string>
     <string name="lastfm_last_fm_shared_secret">Last.fm Shared Secret</string>
@@ -99,11 +99,11 @@
     <string name="token_listenbrainz_user_token">ListenBrainz User Token</string>
     <string name="howto_how_to_use_dynamoscrobble">How to Use DynamoScrobble</string>
     <string name="howto_1_connect_listenbrainz_last_fm">1. Connect ListenBrainz &amp; Last.fm</string>
-    <string name="howto_paste_your_listenbrainz_user_token">Paste your ListenBrainz User Token from listenbrainz.org/settings/ (or tap the button below). To avoid duplicate Spotify scrobbles, link Spotify inside ListenBrainz Music Services (listenbrainz.org/settings/music-services/details/) and keep Spotify OFF under Players. Last.fm is optional.</string>
+    <string name="howto_paste_your_listenbrainz_user_token">Paste your ListenBrainz User Token from listenbrainz.org/settings/ (or tap the button below). Streaming services: if you link Spotify to record listens in ListenBrainz Music Services (listenbrainz.org/settings/music-services/details/), keep Spotify OFF under Settings > Players &amp; Playback > Streaming Services to avoid duplicates. Apple Music links there for playback only, so turn Apple Music ON there to record listens. Last.fm is optional.</string>
     <string name="howto_2_enable_auto_wake_choose_players">2. Enable Auto-wake &amp; Choose Players</string>
-    <string name="howto_poweramp_youtube_music_and_tunein">Local Music Player (Poweramp, PlayerPro, Musicolet, etc.), YouTube Music, TuneIn Radio, and Tidal are ON by default. Leave Spotify OFF if your Spotify account is already linked directly to ListenBrainz or Last.fm. Apple Music is also available under Players.</string>
-    <string name="howto_3_trends_spotify_zip_discover">3. Trends &amp; Discover</string>
-    <string name="howto_trends_pulls_your_listenbrainz_scr">• Trends: Pulls your ListenBrainz plays (and an optional Spotify export) into a private database on your phone, so your top artists, genres and listening times load instantly.\n• Discover: Fresh picks based on what you play: Something Different, New Releases, Because You Listen, Weekly Picks and Listeners Like You. Tap Play to open a pick, or + Save to keep it in your Listening List.</string>
+    <string name="howto_poweramp_youtube_music_and_tunein">Local Music Player (Poweramp, PlayerPro, Musicolet, etc.), YouTube Music, TuneIn Radio, and Tidal are ON by default. Spotify and Apple Music are OFF by default under Streaming Services. Turn on the ones you play on this phone. Leave Spotify OFF if it is already linked to ListenBrainz or Last.fm for listens.</string>
+    <string name="howto_3_trends_streaming_exports_discover">3. Trends &amp; Discover</string>
+    <string name="howto_trends_pulls_your_listenbrainz_scr">• Trends: Pulls your ListenBrainz plays (and optional Spotify or Apple Music exports) into a private database on your phone, so your top artists, genres and listening times load instantly.\n• Discover: Fresh picks based on what you play: Something Different, New Releases, Because You Listen, Weekly Picks and Listeners Like You. Tap Play to open a pick, or + Save to keep it in your Listening List.</string>
     <string name="howto_got_it">Got it</string>
     <string name="ui_syncing_queued_listens">Syncing queued listens...</string>
     <string name="ui_importing_spotify_streaming_hi">Importing Spotify streaming history...</string>
@@ -172,7 +172,7 @@
     <string name="ui_open_in">Open in %1$s</string>
     <string name="ui_default_music_app">Default Music App</string>
     <string name="ui_current">Current: %1$s</string>
-    <string name="ui_add_update_pillar">Add / Update Pillar</string>
+    <string name="ui_add_update_pillar">Add or edit genre</string>
     <string name="ui_save_2">Save</string>
     <string name="ui_cancel">Cancel</string>
     <string name="ui_waiting_for_playback">Waiting for playback</string>
@@ -244,5 +244,6 @@
     <string name="credits_b_design">The look follows Google\'s Material Design 3 and M3 Expressive guidelines (cards, detached pill navigation, tonal and outlined buttons, 48dp touch targets, bottom sheets). Layout and hierarchy choices were also informed by four public design-guidance projects: material-design-3-ui-skill (skydashnet), mobile-app-ui-design (ceorkm), ui-android (rshzrh), and google-m3-expressive-design-skill (abhixv). They were used as reading material only. No code or assets from any of them were copied into this app.</string>
     <string name="about_title">About DynamoScrobble</string>
     <string name="privacy_policy_title">Privacy Policy</string>
-    <string name="privacy_policy_body">DynamoScrobble is free, open-source software (GPL-3.0) with zero ads, zero analytics, and zero tracking.\n\n1. On-device storage\nYour scrobble history, Listening List, taste trends, and cached artwork stay on your phone in a private SQLite database (dynamoscrobble.db) with Android cloud backup disabled (allowBackup=false).\n\n2. Accounts &amp; tokens\nYour ListenBrainz token, Last.fm session/API keys, and Discogs token are encrypted with Android Keystore AES-256-GCM and sent only to the service you choose to connect.\n\n3. On-demand metadata &amp; artwork\nWhen loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to MusicBrainz, Cover Art Archive, Discogs, Deezer, iTunes Search, and Wikipedia. Your listening history and identity are never sent to those lookup services.\n\n4. Notifications &amp; local audio\nNotification Access is used strictly to read media playback from the players you enable. Music folder access (optional) reads audio tags locally and never uploads files.\n\n5. Your control\nYou can clear cached artwork, export your Listening List (CSV/JSON), or revoke Notification Access at any time in Settings.</string>
+    <string name="privacy_policy_body">DynamoScrobble is free, open-source software (GPL-3.0) with zero ads, zero analytics, and zero tracking.\n\n1. On-device storage\nYour scrobble history, Listening List, taste trends, and cached artwork stay on your phone in a private SQLite database (dynamoscrobble.db) with Android cloud backup disabled (allowBackup=false).\n\n2. Accounts &amp; tokens\nYour ListenBrainz token, Last.fm session/API keys, and Discogs token are encrypted with Android Keystore AES-256-GCM and sent only to the service you choose to connect.\n\n3. On-demand metadata &amp; artwork\nWhen loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to MusicBrainz, Cover Art Archive, Discogs, Deezer, iTunes Search, and Wikipedia. Your listening history and identity are never sent to those lookup services.\n\n4. Notifications &amp; local audio\nNotification Access is used strictly to read media playback from the players you enable (Spotify can also show a local live preview while its switch is OFF; nothing is sent from that preview). Music folder access (optional) reads audio tags locally and never uploads files.\n\n5. Your control\nYou can clear cached artwork, export your Listening List (CSV/JSON), or revoke Notification Access at any time in Settings.</string>
+    <string name="howto_open_music_services">Open ListenBrainz Music Services (Spotify, Apple Music)</string>
 </resources>
