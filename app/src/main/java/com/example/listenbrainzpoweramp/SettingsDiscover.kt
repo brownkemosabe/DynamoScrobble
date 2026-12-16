@@ -232,7 +232,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     }
     val dismissBtn = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
         text = "Hide"
-        minHeight = dp(44); minimumHeight = dp(44); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         setOnClickListener {
             val key = TrackNormalizer.buildKey(pick.artist, pick.title)
             lifecycleScope.launch {
@@ -249,10 +249,8 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     root.addView(topRow)
     root.addView(reasonTv)
     root.addView(bioTv)
-    root.addView(playBtn)
-    root.addView(listBtn)
-    root.addView(moreBtn)
-    root.addView(similarBtn)
+    root.addView(buttonRow(playBtn, listBtn))
+    root.addView(buttonRow(moreBtn, similarBtn))
     root.addView(dismissBtn)
     showScrollableSheet(dialog, root)
 }
@@ -301,7 +299,7 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
 
     val exploreBtn = MaterialButton(this).apply {
         text = getString(R.string.ui_explore_landmark_albums_tracks)
-        minHeight = dp(46); minimumHeight = dp(46); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(10)
         }
         setOnClickListener {
@@ -309,7 +307,6 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
             exploreTagInDiscover(genreLabel, genreLabel)
         }
     }
-    root.addView(exploreBtn)
     val readBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
         text = getString(R.string.ui_dive_deeper_read)
         minHeight = dp(48); minimumHeight = dp(48)
@@ -331,7 +328,7 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
             }
         }
     }
-    root.addView(readBtn)
+    root.addView(buttonRow(exploreBtn, readBtn))
 
     if (nearby.isNotEmpty()) {
         val nearTitle = TextView(this).apply {
@@ -358,6 +355,20 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
     }
     showScrollableSheet(dialog, root)
 }
+
+/** Two equal-width buttons side by side, so short actions do not each take a whole row. */
+internal fun SettingsActivity.buttonRow(left: View, right: View): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(8) }
+        left.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+        right.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
+        addView(left)
+        addView(right)
+    }
 
 internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     val lbToken = getEffectiveLbToken()
@@ -1057,7 +1068,7 @@ internal fun SettingsActivity.showLocalOrStreamingFlyout(pick: DiscoveryPick, lo
         textSize = 13f
         setPadding(0, dp(2), 0, dp(14))
     })
-    root.addView(MaterialButton(this).apply {
+    val playLocalBtn = MaterialButton(this).apply {
         text = "Play Local"
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1087,8 +1098,8 @@ internal fun SettingsActivity.showLocalOrStreamingFlyout(pick: DiscoveryPick, lo
                 }
             }
         }
-    })
-    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+    }
+    val streamBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
         text = "Stream"
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -1096,7 +1107,8 @@ internal fun SettingsActivity.showLocalOrStreamingFlyout(pick: DiscoveryPick, lo
             dialog.dismiss()
             launchTrackWithPreference(pick.artist, pick.title, pick.album, pick.spotifyUri, pick.entityType)
         }
-    })
+    }
+    root.addView(buttonRow(playLocalBtn, streamBtn))
     showScrollableSheet(dialog, root)
 }
 

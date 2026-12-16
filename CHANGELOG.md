@@ -2,6 +2,9 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.427] - 2026-12-16
+- **Space-saving buttons:** short actions now sit side by side in equal-width pairs instead of one per row. Pick sheet is a 2x2 grid (Play / Save, Dive Deeper / Find Similar) with Hide beneath; genre sheet pairs Explore with Dive Deeper; local pick sheet pairs Play Local with Stream; the guide pairs Get Token with Connect Services. All use 48dp height and 8dp gaps.
+
 ## [0.426] - 2026-12-16
 - **Cleaner build:** the release APK is now a proper non-debuggable, shrunk build (3.5 MB instead of 15 MB), signed with the same key, so it installs over the current app and keeps your data. Aimed at avoiding the Play Protect "harmful app" block. Not guaranteed: Play Protect gives no reason.
 - **Missing covers fixed:** a rate-limited or failed lookup was being remembered as "no cover exists" for 24 hours (this left the saved Listening Crate covers blank). Failed lookups are now retried, iTunes calls are spaced out, and old wrongly-cached misses are cleared once.
