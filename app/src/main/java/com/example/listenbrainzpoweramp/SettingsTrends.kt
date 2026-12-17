@@ -55,19 +55,33 @@ internal fun SettingsActivity.renderTrends() {
     renderTrendsJob?.cancel()
     findViewById<TextView>(R.id.btn_throwbacks_shuffle).setTextColor(currentAccentColor())
     renderTrendsJob = lifecycleScope.launch {
+        val rangeDays = selectedTrendsRangeDays
         val (triple, throwbacks) = withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis() / 1000L
-            val since = if (selectedTrendsRangeDays > 0) now - (selectedTrendsRangeDays.toLong() * 86_400L) else 0L
-            val rows = db.queryHistorySince(since, limit = 50_000)
-            val rows7d = db.queryHistorySince(now - 7L * 86_400L, limit = 5_000)
-            val rows30d = db.queryHistorySince(now - 30L * 86_400L, limit = 15_000)
             val tagsMap = db.getAllArtistTagsMap()
             val pillars = db.getUserPillars()
-            val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
-            val rep7 = TrendsCalculator.compute(rows7d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
-            val rep30 = TrendsCalculator.compute(rows30d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
-            val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (selectedTrendsRangeDays > 0) "the last $selectedTrendsRangeDays days" else "your whole history", pillars.map { it.name }.toSet())
-            Triple(comp, db.historyCount(), evo) to discoveryEngine.generateLocalPicks(throwbackSeed)
+            val histCount = db.historyCount()
+            val key = TrendsCacheKey(
+                rangeDays = rangeDays,
+                historyCount = histCount,
+                newestListenedAt = db.latestHistoryTs(),
+                tagCount = tagsMap.size,
+                pillarsHash = pillars.hashCode(),
+                hourBucket = TrendsCacheKey.hourBucketFor(rangeDays, now),
+            )
+            // Same range, same data: draw from memory. Changes after a sync, a range change or edited pillars.
+            val computed = trendsCache.get(key) ?: run {
+                val since = if (rangeDays > 0) now - (rangeDays.toLong() * 86_400L) else 0L
+                val rows = db.queryHistorySince(since, limit = 50_000)
+                val rows7d = db.queryHistorySince(now - 7L * 86_400L, limit = 5_000)
+                val rows30d = db.queryHistorySince(now - 30L * 86_400L, limit = 15_000)
+                val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+                val rep7 = TrendsCalculator.compute(rows7d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+                val rep30 = TrendsCalculator.compute(rows30d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+                val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (rangeDays > 0) "the last $rangeDays days" else "your whole history", pillars.map { it.name }.toSet())
+                Triple(comp, histCount, evo).also { trendsCache.put(key, it) }
+            }
+            computed to discoveryEngine.generateLocalPicks(throwbackSeed)
         }
         val (report, cacheCount, evolution) = triple
         tvTrendsEvolution.text = evolution.summaryLine

@@ -32,8 +32,8 @@
 
         <Preference
             app:key="connect_discogs_row"
-            app:title="Discogs account (genres &amp; styles)"
-            app:summary="Tap to add Discogs token for release genre cross-referencing" />
+            app:title="@string/ob_discogs_row_title"
+            app:summary="@string/ob_discogs_row_summary" />
 
         <Preference
             app:key="verify_flush"

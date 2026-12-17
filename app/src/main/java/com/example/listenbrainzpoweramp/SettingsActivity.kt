@@ -135,6 +135,23 @@ class SettingsActivity : AppCompatActivity() {
     internal var autoEnrichedTrendsOnce: Boolean = false
     internal var renderTrendsJob: kotlinx.coroutines.Job? = null
     internal var renderDiscoverJob: kotlinx.coroutines.Job? = null
+    /** True while a Discover refresh runs: the Refresh button is disabled and a second tap does nothing. */
+    internal var discoverRefreshing: Boolean = false
+    /** When the picks on screen were generated (ms). 0 = unknown. */
+    internal var discoverPicksAt: Long = 0L
+    /** Picks from a deep dive or tag explore: kept on screen, never replaced by an automatic refresh. */
+    internal var discoverCustomPicks: Boolean = false
+    /** What the Discover list was last built from; an unchanged signature means a tab switch needs no rebuild. */
+    internal var lastDiscoverSig: Int = 0
+    internal var lastRenderedDiscoverFilter: String = ""
+    /** Local calendar day (yyyy-MM-dd) of the last Discover render; a different day on resume means Today's Picks and Today in History are stale. */
+    internal var discoverRenderedDayKey: String = ""
+    /** Where the Artist/Album of the Day descriptions are written when they arrive: always the views of the latest render. */
+    internal var dailyBlurbViews: Map<String, TextView> = emptyMap()
+    /** When the running description fetch started (ms), 0 = none. A fetch older than 90 s no longer blocks a new one. */
+    internal var dailyEnrichStartedAt: Long = 0L
+    /** Computed Trends reports, one per range; see TrendsCacheKey for what invalidates them. */
+    internal val trendsCache = TrendsCache<Triple<TrendsReport, Int, EvolutionSnapshot>>()
     internal var suppressDiscoverChipListener: Boolean = false
 
     // Sheets state
@@ -142,6 +159,8 @@ class SettingsActivity : AppCompatActivity() {
     internal var activeTokenSheetFeedback: TextView? = null
     internal var activeTokenSheetDialog: BottomSheetDialog? = null
     internal var awaitingTokenVerify: Boolean = false
+    /** True while the Discover "Add Discogs" banner is on screen this session. */
+    internal var discogsBannerActive: Boolean = false
     internal var pendingLastFmAuthToken: String = ""
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -415,18 +434,7 @@ class SettingsActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.nav_now -> renderNowLiveHistory()
                 R.id.nav_trends -> renderTrends()
-                R.id.nav_discover -> {
-                    if (cachedDiscoveryPicks.isEmpty()) {
-                        val (saved, savedAt) = loadSavedDiscoverPicks()
-                        if (saved.isNotEmpty()) {
-                            cachedDiscoveryPicks = saved.map { it.sanitized() }
-                            renderDiscoverCards()
-                            if (System.currentTimeMillis() - savedAt > 30 * 60 * 1000L) refreshDiscoverPicks(forceNetwork = false)
-                        } else {
-                            refreshDiscoverPicks(forceNetwork = false)
-                        }
-                    } else renderDiscoverCards()
-                }
+                R.id.nav_discover -> onDiscoverTabOpened()
             }
             true
         }
@@ -661,6 +669,12 @@ class SettingsActivity : AppCompatActivity() {
         PulseWakeReceiver.schedulePulse(this, prefs.getBoolean("battery_safe_pulse", true))
         (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
         syncNowLive(showToast = false)
+        // Back after midnight: Today's Picks and Today in History belong to yesterday, so rebuild them for the new day.
+        if (!isSettingsOpen && bottomNav.selectedItemId == R.id.nav_discover &&
+            discoverRenderedDayKey.isNotEmpty() && discoverRenderedDayKey != DailyPicksStore.todayKey()
+        ) {
+            onDiscoverTabOpened()
+        }
     }
 
     fun launchSpotifyZipPicker() {
@@ -1150,7 +1164,7 @@ class SettingsActivity : AppCompatActivity() {
             val cachedUser = prefs.getString("verified_username", "").orEmpty().trim()
 
             findPreference<Preference>("connect_token_row")?.summary = when {
-                token.isEmpty() -> "Not connected - tap to paste your ListenBrainz User Token"
+                token.isEmpty() -> getString(R.string.ob_lb_row_summary)
                 tokenStatus.startsWith("Connected as ", ignoreCase = true) -> "$tokenStatus (tap to update)"
                 cachedUser.isNotEmpty() -> "Connected as $cachedUser (tap to update)"
                 else -> "Token saved (${token.take(6)}...) - tap to edit"
@@ -1165,9 +1179,9 @@ class SettingsActivity : AppCompatActivity() {
             val discogsUser = prefs.getString("discogs_username", "").orEmpty().trim()
             val discogsToken = SecurePrefs.getSecret(ctx, "discogs_token")
             findPreference<Preference>("connect_discogs_row")?.summary =
-                if (discogsToken.isNotBlank() && discogsUser.isNotBlank()) "Connected as $discogsUser"
+                if (discogsToken.isNotBlank() && discogsUser.isNotBlank()) "Connected as $discogsUser (tap to update)"
                 else if (discogsToken.isNotBlank()) "Token saved"
-                else "Not connected - tap to add Discogs token"
+                else getString(R.string.ob_discogs_row_summary)
 
             val listenerEnabled = PowerampNotificationListener.isEnabled(ctx)
             findPreference<Preference>("auto_wake")?.summary = if (listenerEnabled) {

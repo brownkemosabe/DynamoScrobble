@@ -1,0 +1,1103 @@
+{
+ "albums": [
+  {
+   "artist": "Miles Davis",
+   "title": "Kind of Blue",
+   "year": 1959,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "John Coltrane",
+   "title": "A Love Supreme",
+   "year": 1965,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Charles Mingus",
+   "title": "The Black Saint and the Sinner Lady",
+   "year": 1963,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Bill Evans Trio",
+   "title": "Sunday at the Village Vanguard",
+   "year": 1961,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Thelonious Monk",
+   "title": "Brilliant Corners",
+   "year": 1957,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Ornette Coleman",
+   "title": "The Shape of Jazz to Come",
+   "year": 1959,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Eric Dolphy",
+   "title": "Out to Lunch!",
+   "year": 1964,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Herbie Hancock",
+   "title": "Maiden Voyage",
+   "year": 1965,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Wayne Shorter",
+   "title": "Speak No Evil",
+   "year": 1966,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Alice Coltrane",
+   "title": "Journey in Satchidananda",
+   "year": 1971,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Pharoah Sanders",
+   "title": "Karma",
+   "year": 1969,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Keith Jarrett",
+   "title": "The Köln Concert",
+   "year": 1975,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Dave Brubeck Quartet",
+   "title": "Time Out",
+   "year": 1959,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Art Blakey and the Jazz Messengers",
+   "title": "Moanin'",
+   "year": 1958,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Sonny Rollins",
+   "title": "Saxophone Colossus",
+   "year": 1957,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Cannonball Adderley",
+   "title": "Somethin' Else",
+   "year": 1958,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Nina Simone",
+   "title": "Wild Is the Wind",
+   "year": 1966,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Ella Fitzgerald",
+   "title": "Ella Fitzgerald Sings the Cole Porter Song Book",
+   "year": 1956,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Stan Getz and João Gilberto",
+   "title": "Getz/Gilberto",
+   "year": 1964,
+   "genre": "Latin",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Kamasi Washington",
+   "title": "The Epic",
+   "year": 2015,
+   "genre": "Jazz",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Sun Ra",
+   "title": "Space Is the Place",
+   "year": 1973,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Muddy Waters",
+   "title": "At Newport 1960",
+   "year": 1960,
+   "genre": "Blues",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Howlin' Wolf",
+   "title": "Moanin' in the Moonlight",
+   "year": 1959,
+   "genre": "Blues",
+   "tier": "gateway"
+  },
+  {
+   "artist": "B.B. King",
+   "title": "Live at the Regal",
+   "year": 1965,
+   "genre": "Blues",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Robert Johnson",
+   "title": "King of the Delta Blues Singers",
+   "year": 1961,
+   "genre": "Blues",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Etta James",
+   "title": "At Last!",
+   "year": 1960,
+   "genre": "Blues",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Ali Farka Touré and Toumani Diabaté",
+   "title": "In the Heart of the Moon",
+   "year": 2005,
+   "genre": "World",
+   "tier": "deep"
+  },
+  {
+   "artist": "Fela Kuti",
+   "title": "Expensive Shit",
+   "year": 1975,
+   "genre": "World",
+   "tier": "deep"
+  },
+  {
+   "artist": "Tinariwen",
+   "title": "Aman Iman",
+   "year": 2007,
+   "genre": "World",
+   "tier": "deep"
+  },
+  {
+   "artist": "Caetano Veloso",
+   "title": "Transa",
+   "year": 1972,
+   "genre": "Latin",
+   "tier": "deep"
+  },
+  {
+   "artist": "Jorge Ben",
+   "title": "África Brasil",
+   "year": 1976,
+   "genre": "Latin",
+   "tier": "deep"
+  },
+  {
+   "artist": "Milton Nascimento and Lô Borges",
+   "title": "Clube da Esquina",
+   "year": 1972,
+   "genre": "Latin",
+   "tier": "deep"
+  },
+  {
+   "artist": "Os Mutantes",
+   "title": "Os Mutantes",
+   "year": 1968,
+   "genre": "Latin",
+   "tier": "deep"
+  },
+  {
+   "artist": "Buena Vista Social Club",
+   "title": "Buena Vista Social Club",
+   "year": 1997,
+   "genre": "Latin",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Marvin Gaye",
+   "title": "What's Going On",
+   "year": 1971,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Stevie Wonder",
+   "title": "Songs in the Key of Life",
+   "year": 1976,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Stevie Wonder",
+   "title": "Innervisions",
+   "year": 1973,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Aretha Franklin",
+   "title": "I Never Loved a Man the Way I Love You",
+   "year": 1967,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Otis Redding",
+   "title": "Otis Blue",
+   "year": 1965,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Curtis Mayfield",
+   "title": "Super Fly",
+   "year": 1972,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Al Green",
+   "title": "Let's Stay Together",
+   "year": 1972,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Bill Withers",
+   "title": "Just as I Am",
+   "year": 1971,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Donny Hathaway",
+   "title": "Extension of a Man",
+   "year": 1973,
+   "genre": "Soul & R&B",
+   "tier": "deep"
+  },
+  {
+   "artist": "Minnie Riperton",
+   "title": "Come to My Garden",
+   "year": 1970,
+   "genre": "Soul & R&B",
+   "tier": "deep"
+  },
+  {
+   "artist": "Shuggie Otis",
+   "title": "Inspiration Information",
+   "year": 1974,
+   "genre": "Soul & R&B",
+   "tier": "deep"
+  },
+  {
+   "artist": "Prince",
+   "title": "Sign o' the Times",
+   "year": 1987,
+   "genre": "Funk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "D'Angelo",
+   "title": "Voodoo",
+   "year": 2000,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Erykah Badu",
+   "title": "Baduizm",
+   "year": 1997,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Solange",
+   "title": "A Seat at the Table",
+   "year": 2016,
+   "genre": "Soul & R&B",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Sly and the Family Stone",
+   "title": "There's a Riot Goin' On",
+   "year": 1971,
+   "genre": "Funk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Funkadelic",
+   "title": "Maggot Brain",
+   "year": 1971,
+   "genre": "Funk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "James Brown",
+   "title": "Live at the Apollo",
+   "year": 1963,
+   "genre": "Funk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "The Meters",
+   "title": "Rejuvenation",
+   "year": 1974,
+   "genre": "Funk",
+   "tier": "deep"
+  },
+  {
+   "artist": "The Beatles",
+   "title": "Revolver",
+   "year": 1966,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "The Beach Boys",
+   "title": "Pet Sounds",
+   "year": 1966,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "The Velvet Underground",
+   "title": "The Velvet Underground & Nico",
+   "year": 1967,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "The Jimi Hendrix Experience",
+   "title": "Electric Ladyland",
+   "year": 1968,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "The Rolling Stones",
+   "title": "Exile on Main St.",
+   "year": 1972,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Led Zeppelin",
+   "title": "Led Zeppelin IV",
+   "year": 1971,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Pink Floyd",
+   "title": "Animals",
+   "year": 1977,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Pink Floyd",
+   "title": "The Dark Side of the Moon",
+   "year": 1973,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "David Bowie",
+   "title": "Low",
+   "year": 1977,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "Television",
+   "title": "Marquee Moon",
+   "year": 1977,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "Patti Smith",
+   "title": "Horses",
+   "year": 1975,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Talking Heads",
+   "title": "Remain in Light",
+   "year": 1980,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "The Clash",
+   "title": "London Calling",
+   "year": 1979,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Joy Division",
+   "title": "Unknown Pleasures",
+   "year": 1979,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Kate Bush",
+   "title": "Hounds of Love",
+   "year": 1985,
+   "genre": "Pop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Talk Talk",
+   "title": "Spirit of Eden",
+   "year": 1988,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "Sonic Youth",
+   "title": "Daydream Nation",
+   "year": 1988,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Pixies",
+   "title": "Doolittle",
+   "year": 1989,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "My Bloody Valentine",
+   "title": "Loveless",
+   "year": 1991,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Nirvana",
+   "title": "Nevermind",
+   "year": 1991,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Radiohead",
+   "title": "OK Computer",
+   "year": 1997,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Radiohead",
+   "title": "Kid A",
+   "year": 2000,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "PJ Harvey",
+   "title": "Rid of Me",
+   "year": 1993,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Neutral Milk Hotel",
+   "title": "In the Aeroplane Over the Sea",
+   "year": 1998,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Steely Dan",
+   "title": "Aja",
+   "year": 1977,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Fleetwood Mac",
+   "title": "Rumours",
+   "year": 1977,
+   "genre": "Rock",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Can",
+   "title": "Tago Mago",
+   "year": 1971,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "Bob Dylan",
+   "title": "Highway 61 Revisited",
+   "year": 1965,
+   "genre": "Folk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Bob Dylan",
+   "title": "Blood on the Tracks",
+   "year": 1975,
+   "genre": "Folk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Joni Mitchell",
+   "title": "Blue",
+   "year": 1971,
+   "genre": "Folk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Nick Drake",
+   "title": "Pink Moon",
+   "year": 1972,
+   "genre": "Folk",
+   "tier": "deep"
+  },
+  {
+   "artist": "Leonard Cohen",
+   "title": "Songs of Leonard Cohen",
+   "year": 1967,
+   "genre": "Folk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Van Morrison",
+   "title": "Astral Weeks",
+   "year": 1968,
+   "genre": "Folk",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Fairport Convention",
+   "title": "Liege & Lief",
+   "year": 1969,
+   "genre": "Folk",
+   "tier": "deep"
+  },
+  {
+   "artist": "Johnny Cash",
+   "title": "At Folsom Prison",
+   "year": 1968,
+   "genre": "Country",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Dolly Parton",
+   "title": "Coat of Many Colors",
+   "year": 1971,
+   "genre": "Country",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Willie Nelson",
+   "title": "Red Headed Stranger",
+   "year": 1975,
+   "genre": "Country",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Gram Parsons",
+   "title": "Grievous Angel",
+   "year": 1974,
+   "genre": "Country",
+   "tier": "deep"
+  },
+  {
+   "artist": "Kraftwerk",
+   "title": "Trans-Europe Express",
+   "year": 1977,
+   "genre": "Electronic",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Brian Eno",
+   "title": "Music for Airports",
+   "year": 1978,
+   "genre": "Electronic",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Aphex Twin",
+   "title": "Selected Ambient Works 85-92",
+   "year": 1992,
+   "genre": "Electronic",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Massive Attack",
+   "title": "Blue Lines",
+   "year": 1991,
+   "genre": "Electronic",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Daft Punk",
+   "title": "Discovery",
+   "year": 2001,
+   "genre": "Electronic",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Burial",
+   "title": "Untrue",
+   "year": 2007,
+   "genre": "Electronic",
+   "tier": "deep"
+  },
+  {
+   "artist": "Boards of Canada",
+   "title": "Music Has the Right to Children",
+   "year": 1998,
+   "genre": "Electronic",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Björk",
+   "title": "Homogenic",
+   "year": 1997,
+   "genre": "Pop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Portishead",
+   "title": "Dummy",
+   "year": 1994,
+   "genre": "Electronic",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Public Enemy",
+   "title": "It Takes a Nation of Millions to Hold Us Back",
+   "year": 1988,
+   "genre": "Hip-hop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "A Tribe Called Quest",
+   "title": "The Low End Theory",
+   "year": 1991,
+   "genre": "Hip-hop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "De La Soul",
+   "title": "3 Feet High and Rising",
+   "year": 1989,
+   "genre": "Hip-hop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Wu-Tang Clan",
+   "title": "Enter the Wu-Tang (36 Chambers)",
+   "year": 1993,
+   "genre": "Hip-hop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Nas",
+   "title": "Illmatic",
+   "year": 1994,
+   "genre": "Hip-hop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Lauryn Hill",
+   "title": "The Miseducation of Lauryn Hill",
+   "year": 1998,
+   "genre": "Hip-hop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "OutKast",
+   "title": "Aquemini",
+   "year": 1998,
+   "genre": "Hip-hop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "J Dilla",
+   "title": "Donuts",
+   "year": 2006,
+   "genre": "Hip-hop",
+   "tier": "deep"
+  },
+  {
+   "artist": "Madvillain",
+   "title": "Madvillainy",
+   "year": 2004,
+   "genre": "Hip-hop",
+   "tier": "deep"
+  },
+  {
+   "artist": "Kendrick Lamar",
+   "title": "To Pimp a Butterfly",
+   "year": 2015,
+   "genre": "Hip-hop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Bob Marley and the Wailers",
+   "title": "Catch a Fire",
+   "year": 1973,
+   "genre": "Reggae",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Toots and the Maytals",
+   "title": "Funky Kingston",
+   "year": 1973,
+   "genre": "Reggae",
+   "tier": "gateway"
+  },
+  {
+   "artist": "The Congos",
+   "title": "Heart of the Congos",
+   "year": 1977,
+   "genre": "Reggae",
+   "tier": "deep"
+  },
+  {
+   "artist": "Black Sabbath",
+   "title": "Paranoid",
+   "year": 1970,
+   "genre": "Metal",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Metallica",
+   "title": "Master of Puppets",
+   "year": 1986,
+   "genre": "Metal",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Steve Reich",
+   "title": "Music for 18 Musicians",
+   "year": 1978,
+   "genre": "Classical",
+   "tier": "deep"
+  },
+  {
+   "artist": "Arvo Pärt",
+   "title": "Tabula Rasa",
+   "year": 1984,
+   "genre": "Classical",
+   "tier": "deep"
+  },
+  {
+   "artist": "Glenn Gould",
+   "title": "Bach: The Goldberg Variations",
+   "year": 1956,
+   "genre": "Classical",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Mahalia Jackson",
+   "title": "Live at Newport 1958",
+   "year": 1958,
+   "genre": "Gospel",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Aretha Franklin",
+   "title": "Amazing Grace",
+   "year": 1972,
+   "genre": "Gospel",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Ennio Morricone",
+   "title": "The Good, the Bad and the Ugly",
+   "year": 1966,
+   "genre": "Film & Stage",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Ryuichi Sakamoto",
+   "title": "async",
+   "year": 2017,
+   "genre": "Electronic",
+   "tier": "deep"
+  },
+  {
+   "artist": "Cocteau Twins",
+   "title": "Heaven or Las Vegas",
+   "year": 1990,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "ABBA",
+   "title": "Arrival",
+   "year": 1976,
+   "genre": "Pop",
+   "tier": "gateway"
+  },
+  {
+   "artist": "Albert Ayler",
+   "title": "Spiritual Unity",
+   "year": 1965,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Cecil Taylor",
+   "title": "Unit Structures",
+   "year": 1966,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Abbey Lincoln",
+   "title": "Straight Ahead",
+   "year": 1961,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Dexter Gordon",
+   "title": "Go!",
+   "year": 1962,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "McCoy Tyner",
+   "title": "The Real McCoy",
+   "year": 1967,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Betty Carter",
+   "title": "The Audience with Betty Carter",
+   "year": 1980,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Nubya Garcia",
+   "title": "Source",
+   "year": 2020,
+   "genre": "Jazz",
+   "tier": "deep"
+  },
+  {
+   "artist": "Isaac Hayes",
+   "title": "Hot Buttered Soul",
+   "year": 1969,
+   "genre": "Soul & R&B",
+   "tier": "deep"
+  },
+  {
+   "artist": "Sade",
+   "title": "Love Deluxe",
+   "year": 1992,
+   "genre": "Soul & R&B",
+   "tier": "deep"
+  },
+  {
+   "artist": "Gladys Knight & The Pips",
+   "title": "Imagination",
+   "year": 1973,
+   "genre": "Soul & R&B",
+   "tier": "deep"
+  },
+  {
+   "artist": "Sault",
+   "title": "Untitled (Black Is)",
+   "year": 2020,
+   "genre": "Soul & R&B",
+   "tier": "deep"
+  },
+  {
+   "artist": "Chic",
+   "title": "Risqué",
+   "year": 1979,
+   "genre": "Funk",
+   "tier": "deep"
+  },
+  {
+   "artist": "Donna Summer",
+   "title": "I Remember Yesterday",
+   "year": 1977,
+   "genre": "Pop",
+   "tier": "deep"
+  },
+  {
+   "artist": "Missy Elliott",
+   "title": "Supa Dupa Fly",
+   "year": 1997,
+   "genre": "Hip-hop",
+   "tier": "deep"
+  },
+  {
+   "artist": "Little Simz",
+   "title": "Sometimes I Might Be Introvert",
+   "year": 2021,
+   "genre": "Hip-hop",
+   "tier": "deep"
+  },
+  {
+   "artist": "Fairuz",
+   "title": "Wahdon",
+   "year": 1979,
+   "genre": "World",
+   "tier": "deep"
+  },
+  {
+   "artist": "Cesária Évora",
+   "title": "Miss Perfumado",
+   "year": 1992,
+   "genre": "World",
+   "tier": "deep"
+  },
+  {
+   "artist": "Fatoumata Diawara",
+   "title": "Fatou",
+   "year": 2011,
+   "genre": "World",
+   "tier": "deep"
+  },
+  {
+   "artist": "Mdou Moctar",
+   "title": "Afrique Victime",
+   "year": 2021,
+   "genre": "World",
+   "tier": "deep"
+  },
+  {
+   "artist": "Amália Rodrigues",
+   "title": "Com Que Voz",
+   "year": 1970,
+   "genre": "World",
+   "tier": "deep"
+  },
+  {
+   "artist": "Astor Piazzolla",
+   "title": "Tango: Zero Hour",
+   "year": 1986,
+   "genre": "Latin",
+   "tier": "deep"
+  },
+  {
+   "artist": "Rosalía",
+   "title": "El Mal Querer",
+   "year": 2018,
+   "genre": "Latin",
+   "tier": "deep"
+  },
+  {
+   "artist": "Haruomi Hosono",
+   "title": "Hosono House",
+   "year": 1973,
+   "genre": "Pop",
+   "tier": "deep"
+  },
+  {
+   "artist": "Tom Waits",
+   "title": "Rain Dogs",
+   "year": 1985,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "Neil Young",
+   "title": "After the Gold Rush",
+   "year": 1970,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "Fiona Apple",
+   "title": "Fetch the Bolt Cutters",
+   "year": 2020,
+   "genre": "Pop",
+   "tier": "deep"
+  },
+  {
+   "artist": "Big Thief",
+   "title": "Two Hands",
+   "year": 2019,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "Peter Tosh",
+   "title": "Legalize It",
+   "year": 1976,
+   "genre": "Reggae",
+   "tier": "deep"
+  },
+  {
+   "artist": "Burning Spear",
+   "title": "Marcus Garvey",
+   "year": 1975,
+   "genre": "Reggae",
+   "tier": "deep"
+  },
+  {
+   "artist": "Motörhead",
+   "title": "Ace of Spades",
+   "year": 1980,
+   "genre": "Metal",
+   "tier": "deep"
+  },
+  {
+   "artist": "Bernard Herrmann",
+   "title": "Vertigo",
+   "year": 1958,
+   "genre": "Film & Stage",
+   "tier": "deep"
+  },
+  {
+   "artist": "Elvis Presley",
+   "title": "Elvis Presley",
+   "year": 1956,
+   "genre": "Rock",
+   "tier": "deep"
+  },
+  {
+   "artist": "Mulatu Astatke",
+   "title": "Mulatu of Ethiopia",
+   "year": 1972,
+   "genre": "Jazz",
+   "tier": "deep"
+  }
+ ]
+}

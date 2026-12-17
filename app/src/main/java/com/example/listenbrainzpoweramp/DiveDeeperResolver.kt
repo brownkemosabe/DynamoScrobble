@@ -101,6 +101,7 @@ object DiveDeeperResolver {
 
     private fun musicBrainzArtist(name: String): DiveLink? {
         val q = URLEncoder.encode("artist:\"$name\"", "UTF-8")
+        ServiceGates.MUSICBRAINZ.awaitBlocking()
         val obj = getJson("https://musicbrainz.org/ws/2/artist?query=$q&fmt=json&limit=3") as? JSONObject ?: return null
         val artists = obj.optJSONArray("artists") ?: return null
         val target = TrackNormalizer.normalizeArtist(name)

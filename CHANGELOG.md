@@ -2,6 +2,15 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.430] - 2026-12-17
+- **Today's Picks (new):** an **Artist of the Day** and an **Album of the Day** at the top of Discover. They follow the genres and styles in your own scrobbles, and some days are an artist or album you already know ("You've played them 12 times. A good day to revisit.") and some are new to you. With little history they come from a bundled list of landmark artists and albums. Same picks all day, new ones at midnight, never repeated within 60 days.
+- **Cleaner cards:** the gap under artist names is gone, artist and album descriptions are whole sentences, and "Why this pick" is a small footnote under the description. Source names no longer appear on cards or pop-ups.
+- **Today in Music History:** a better mix (performances and releases, not just birthdays), a genre on each card, your own artists first, and plain wording ("Released 47 years ago").
+- **Faster, calmer refresh:** a full refresh takes about 25 seconds (was about 60), keeps your scroll position, shows progress, and a failed refresh never replaces good picks. Trends no longer recomputes when nothing changed.
+- **Onboarding:** ListenBrainz and Discogs now have a clear 3-step flow (open the site, copy the token, paste it with one tap). Discogs is framed as optional, with a gentle once-a-week nudge on Discover.
+- **Recommendations:** artists several services agree on rank first; New Releases hide demos and rough mixes; collector counts read "In 63.4k collections".
+- **About and Credits** are restructured into clear sections.
+
 ## [0.429] - 2026-12-16
 - **Discogs, much richer (needs your free Discogs token, optional):** Discover cards now say how many collectors own or want an album ("Rare" when want clearly outruns own). Albums gain personnel, session notes and the Discogs rating. Your Discogs **wantlist** appears in Albums Worth Hearing and your **collection** seeds Recommended Artists. Setup is a new step in the guided walkthrough, and the Discogs connect sheet explains the benefits.
 - **Today in Music History:** tested against 12 real dates. The old filter matched pieces of words, so cyclists, a mountaineer, a volcano and a Texas city appeared. Matching is now whole-word, births and deaths need a musical role, events need a musical anchor, atrocity stories are skipped, and a song's own page is used instead of a city's. Cached days are rebuilt once.

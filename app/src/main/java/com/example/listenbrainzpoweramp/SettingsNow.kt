@@ -215,7 +215,7 @@ internal fun SettingsActivity.refreshSetupChecklist() {
     val remaining = listOf(hasToken, hasListener, hasPerms).count { !it }
     tvSetupSubtitle.text = if (remaining == 1) getString(R.string.ui_1_step_left_to_finish_setup) else getString(R.string.ui_steps_left_takes_less_than_a_m, remaining)
 
-    updateSetupStep(hasToken, ivSetupToken, tvSetupTokenDesc, btnSetupToken, "Sign in with your User Token", "Token saved", "Connect")
+    updateSetupStep(hasToken, ivSetupToken, tvSetupTokenDesc, btnSetupToken, getString(R.string.ob_setup_token_desc), "Token saved", "Connect")
     updateSetupStep(hasListener, ivSetupListener, tvSetupListenerDesc, btnSetupListener, "Needed for auto-sleep & streaming players", "Auto-sleep & player access enabled", "Enable")
     updateSetupStep(
         hasPerms, ivSetupPermissions, tvSetupPermissionsDesc, btnSetupPermissions,

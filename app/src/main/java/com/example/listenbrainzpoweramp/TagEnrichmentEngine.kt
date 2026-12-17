@@ -60,7 +60,6 @@ class TagEnrichmentEngine(
 
             val primary = TrackNormalizer.primaryArtist(artist)
             val discogsResult = if (discogsToken.isNotBlank()) {
-                delay(1_100L)
                 discogsClient.lookupGenresAndStylesWithStatus(discogsToken, primary)
             } else {
                 DiscogsLookupResult(emptyList(), ok = true)
@@ -75,7 +74,7 @@ class TagEnrichmentEngine(
                 discogsResult.tags + lastFmClient.getArtistTopTags(lastFmApiKey, primary)
             } else {
                 fetched += 1
-                delay(1_100L) // Respect MusicBrainz 1 req/sec rate limit
+                ServiceGates.MUSICBRAINZ.await() // shared MusicBrainz pacing (1 request per 1.1 s across the app)
                 discogsResult.tags + fetchMusicBrainzArtistTags(primary)
             }
             val cleaned = cleanFolksonomyTags(rawTags)

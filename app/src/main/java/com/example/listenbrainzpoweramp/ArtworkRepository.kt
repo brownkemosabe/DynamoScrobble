@@ -457,6 +457,7 @@ class ArtworkRepository private constructor(context: Context) {
             runCatching {
                 val aEnc = URLEncoder.encode(artist, "UTF-8")
                 val tEnc = URLEncoder.encode(albumOrTrack, "UTF-8")
+                ServiceGates.DISCOGS.awaitBlocking()
                 val body = executeGetText("https://api.discogs.com/database/search?artist=$aEnc&track=$tEnc&type=master&per_page=3&token=$discogsToken")
                     ?: return@runCatching
                 val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching
@@ -515,17 +516,9 @@ class ArtworkRepository private constructor(context: Context) {
         }.getOrNull()
     }
 
-    private val mbLock = Any()
-    private var mbLastCallMs = 0L
 
-    /** MusicBrainz asks for at most 1 request per second. */
-    private fun throttleMusicBrainz() {
-        synchronized(mbLock) {
-            val wait = 1100L - (System.currentTimeMillis() - mbLastCallMs)
-            if (wait > 0) Thread.sleep(wait)
-            mbLastCallMs = System.currentTimeMillis()
-        }
-    }
+    /** MusicBrainz asks for at most 1 request per second; the gate is shared with every other MusicBrainz caller. */
+    private fun throttleMusicBrainz() = ServiceGates.MUSICBRAINZ.awaitBlocking()
 
     /** MusicBrainz release-group search then Cover Art Archive front image (open, no key; last resort - MB asks for 1 req/s). */
     /** MusicBrainz release-group search, vetted: artist credit and title must match, never "first hit". */
@@ -679,6 +672,7 @@ class ArtworkRepository private constructor(context: Context) {
             .header("Authorization", "Discogs token=${token.trim()}")
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
+        ServiceGates.DISCOGS.awaitBlocking()
         val body = runCatching {
             httpClient.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) resp.body?.string() else null
@@ -830,6 +824,13 @@ class ArtworkRepository private constructor(context: Context) {
 
         /** 3: LB/MB/CAA first, Spotify/Wikipedia fallbacks, every candidate vetted by [candidateMatches]; v1 took the first hit. */
         const val ART_RULES_VERSION = "v3"
+
+        /** Same key [buildCacheKey] gives an album, usable without an instance. */
+        fun albumCacheKey(artist: String, album: String): String {
+            val normA = TrackNormalizer.normalizeArtist(artist)
+            val normB = TrackNormalizer.normalizeTitle(album)
+            return "$ART_RULES_VERSION|album:$normA|${normB.ifBlank { normA }}"
+        }
 
         /**
          * The single gate for any cover candidate from any provider. A candidate is accepted only if its artist matches

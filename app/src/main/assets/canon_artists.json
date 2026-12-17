@@ -1,0 +1,1156 @@
+{
+ "artists": [
+  {
+   "name": "Louis Armstrong",
+   "genre": "Jazz",
+   "decade": "1920s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Duke Ellington",
+   "genre": "Jazz",
+   "decade": "1920s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Billie Holiday",
+   "genre": "Jazz",
+   "decade": "1930s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Ella Fitzgerald",
+   "genre": "Jazz",
+   "decade": "1930s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Charlie Parker",
+   "genre": "Jazz",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Thelonious Monk",
+   "genre": "Jazz",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Miles Davis",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "John Coltrane",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Charles Mingus",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Nina Simone",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Bill Evans",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Art Blakey",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Sarah Vaughan",
+   "genre": "Jazz",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Ornette Coleman",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Alice Coltrane",
+   "genre": "Jazz",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Pharoah Sanders",
+   "genre": "Jazz",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Herbie Hancock",
+   "genre": "Jazz",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Wayne Shorter",
+   "genre": "Jazz",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Sun Ra",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Keith Jarrett",
+   "genre": "Jazz",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Kamasi Washington",
+   "genre": "Jazz",
+   "decade": "2010s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Esperanza Spalding",
+   "genre": "Jazz",
+   "decade": "2000s",
+   "tier": "deep"
+  },
+  {
+   "name": "Shabaka Hutchings",
+   "genre": "Jazz",
+   "decade": "2010s",
+   "tier": "deep"
+  },
+  {
+   "name": "Robert Johnson",
+   "genre": "Blues",
+   "decade": "1930s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Muddy Waters",
+   "genre": "Blues",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Howlin' Wolf",
+   "genre": "Blues",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "B.B. King",
+   "genre": "Blues",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Etta James",
+   "genre": "Blues",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "John Lee Hooker",
+   "genre": "Blues",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Ali Farka Touré",
+   "genre": "World",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Tinariwen",
+   "genre": "World",
+   "decade": "2000s",
+   "tier": "deep"
+  },
+  {
+   "name": "Fela Kuti",
+   "genre": "Funk",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Miriam Makeba",
+   "genre": "World",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Mulatu Astatke",
+   "genre": "Jazz",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Ravi Shankar",
+   "genre": "World",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Nusrat Fateh Ali Khan",
+   "genre": "World",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Caetano Veloso",
+   "genre": "Latin",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Gilberto Gil",
+   "genre": "Latin",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "João Gilberto",
+   "genre": "Latin",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Antônio Carlos Jobim",
+   "genre": "Latin",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Celia Cruz",
+   "genre": "Latin",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Buena Vista Social Club",
+   "genre": "Latin",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Mercedes Sosa",
+   "genre": "Latin",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Ray Charles",
+   "genre": "Soul & R&B",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Sam Cooke",
+   "genre": "Soul & R&B",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Aretha Franklin",
+   "genre": "Soul & R&B",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Otis Redding",
+   "genre": "Soul & R&B",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Marvin Gaye",
+   "genre": "Soul & R&B",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Stevie Wonder",
+   "genre": "Soul & R&B",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Curtis Mayfield",
+   "genre": "Soul & R&B",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Al Green",
+   "genre": "Soul & R&B",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Bill Withers",
+   "genre": "Soul & R&B",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Donny Hathaway",
+   "genre": "Soul & R&B",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Minnie Riperton",
+   "genre": "Soul & R&B",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Prince",
+   "genre": "Funk",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "D'Angelo",
+   "genre": "Soul & R&B",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Erykah Badu",
+   "genre": "Soul & R&B",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Solange",
+   "genre": "Soul & R&B",
+   "decade": "2010s",
+   "tier": "gateway"
+  },
+  {
+   "name": "James Brown",
+   "genre": "Funk",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Sly and the Family Stone",
+   "genre": "Funk",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Parliament-Funkadelic",
+   "genre": "Funk",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "The Meters",
+   "genre": "Funk",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Chuck Berry",
+   "genre": "Rock",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Little Richard",
+   "genre": "Rock",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "The Beatles",
+   "genre": "Rock",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "The Rolling Stones",
+   "genre": "Rock",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "The Velvet Underground",
+   "genre": "Rock",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Jimi Hendrix",
+   "genre": "Rock",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "The Kinks",
+   "genre": "Rock",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Led Zeppelin",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Pink Floyd",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "David Bowie",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Patti Smith",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Talking Heads",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Television",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "The Clash",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Joy Division",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Kate Bush",
+   "genre": "Pop",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "The Cure",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "R.E.M.",
+   "genre": "Rock",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Sonic Youth",
+   "genre": "Rock",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Pixies",
+   "genre": "Rock",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "The Smiths",
+   "genre": "Rock",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "My Bloody Valentine",
+   "genre": "Rock",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Nirvana",
+   "genre": "Rock",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Radiohead",
+   "genre": "Rock",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "PJ Harvey",
+   "genre": "Rock",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Sleater-Kinney",
+   "genre": "Rock",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Bob Dylan",
+   "genre": "Folk",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Joni Mitchell",
+   "genre": "Folk",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Nick Drake",
+   "genre": "Folk",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Leonard Cohen",
+   "genre": "Folk",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Sandy Denny",
+   "genre": "Folk",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Simon & Garfunkel",
+   "genre": "Folk",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Joan Baez",
+   "genre": "Folk",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Johnny Cash",
+   "genre": "Country",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Patsy Cline",
+   "genre": "Country",
+   "decade": "1950s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Hank Williams",
+   "genre": "Country",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Dolly Parton",
+   "genre": "Country",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Willie Nelson",
+   "genre": "Country",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Emmylou Harris",
+   "genre": "Country",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Kraftwerk",
+   "genre": "Electronic",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Brian Eno",
+   "genre": "Electronic",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Aphex Twin",
+   "genre": "Electronic",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Massive Attack",
+   "genre": "Electronic",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Daft Punk",
+   "genre": "Electronic",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Björk",
+   "genre": "Pop",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Burial",
+   "genre": "Electronic",
+   "decade": "2000s",
+   "tier": "deep"
+  },
+  {
+   "name": "Grandmaster Flash and the Furious Five",
+   "genre": "Hip-hop",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Public Enemy",
+   "genre": "Hip-hop",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "A Tribe Called Quest",
+   "genre": "Hip-hop",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "De La Soul",
+   "genre": "Hip-hop",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Wu-Tang Clan",
+   "genre": "Hip-hop",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Nas",
+   "genre": "Hip-hop",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Lauryn Hill",
+   "genre": "Hip-hop",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "OutKast",
+   "genre": "Hip-hop",
+   "decade": "1990s",
+   "tier": "gateway"
+  },
+  {
+   "name": "J Dilla",
+   "genre": "Hip-hop",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Kendrick Lamar",
+   "genre": "Hip-hop",
+   "decade": "2010s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Bob Marley and the Wailers",
+   "genre": "Reggae",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Toots and the Maytals",
+   "genre": "Reggae",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Lee \"Scratch\" Perry",
+   "genre": "Reggae",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Black Sabbath",
+   "genre": "Metal",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Metallica",
+   "genre": "Metal",
+   "decade": "1980s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Johann Sebastian Bach",
+   "genre": "Classical",
+   "decade": "1700s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Ludwig van Beethoven",
+   "genre": "Classical",
+   "decade": "1790s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Claude Debussy",
+   "genre": "Classical",
+   "decade": "1880s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Steve Reich",
+   "genre": "Classical",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Arvo Pärt",
+   "genre": "Classical",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Mahalia Jackson",
+   "genre": "Gospel",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Sister Rosetta Tharpe",
+   "genre": "Gospel",
+   "decade": "1930s",
+   "tier": "deep"
+  },
+  {
+   "name": "Ennio Morricone",
+   "genre": "Film & Stage",
+   "decade": "1960s",
+   "tier": "gateway"
+  },
+  {
+   "name": "ABBA",
+   "genre": "Pop",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Fleetwood Mac",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Steely Dan",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Talk Talk",
+   "genre": "Rock",
+   "decade": "1980s",
+   "tier": "deep"
+  },
+  {
+   "name": "Cocteau Twins",
+   "genre": "Rock",
+   "decade": "1980s",
+   "tier": "deep"
+  },
+  {
+   "name": "Lata Mangeshkar",
+   "genre": "Film & Stage",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "R.D. Burman",
+   "genre": "Film & Stage",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Asha Bhosle",
+   "genre": "Film & Stage",
+   "decade": "1940s",
+   "tier": "gateway"
+  },
+  {
+   "name": "Ryuichi Sakamoto",
+   "genre": "Electronic",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Yellow Magic Orchestra",
+   "genre": "Electronic",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Albert Ayler",
+   "genre": "Jazz",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Cecil Taylor",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Abbey Lincoln",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Dexter Gordon",
+   "genre": "Jazz",
+   "decade": "1940s",
+   "tier": "deep"
+  },
+  {
+   "name": "McCoy Tyner",
+   "genre": "Jazz",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Abdullah Ibrahim",
+   "genre": "Jazz",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Django Reinhardt",
+   "genre": "Jazz",
+   "decade": "1930s",
+   "tier": "deep"
+  },
+  {
+   "name": "Betty Carter",
+   "genre": "Jazz",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Nubya Garcia",
+   "genre": "Jazz",
+   "decade": "2010s",
+   "tier": "deep"
+  },
+  {
+   "name": "Gladys Knight & The Pips",
+   "genre": "Soul & R&B",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Isaac Hayes",
+   "genre": "Soul & R&B",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Sade",
+   "genre": "Soul & R&B",
+   "decade": "1980s",
+   "tier": "deep"
+  },
+  {
+   "name": "Sault",
+   "genre": "Soul & R&B",
+   "decade": "2010s",
+   "tier": "deep"
+  },
+  {
+   "name": "Chic",
+   "genre": "Funk",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Donna Summer",
+   "genre": "Pop",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Missy Elliott",
+   "genre": "Hip-hop",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "MF DOOM",
+   "genre": "Hip-hop",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Madlib",
+   "genre": "Hip-hop",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Little Simz",
+   "genre": "Hip-hop",
+   "decade": "2010s",
+   "tier": "deep"
+  },
+  {
+   "name": "Umm Kulthum",
+   "genre": "World",
+   "decade": "1930s",
+   "tier": "deep"
+  },
+  {
+   "name": "Fairuz",
+   "genre": "World",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Cesária Évora",
+   "genre": "World",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Youssou N'Dour",
+   "genre": "World",
+   "decade": "1980s",
+   "tier": "deep"
+  },
+  {
+   "name": "Franco & TPOK Jazz",
+   "genre": "World",
+   "decade": "1960s",
+   "tier": "deep"
+  },
+  {
+   "name": "Amália Rodrigues",
+   "genre": "World",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Fatoumata Diawara",
+   "genre": "World",
+   "decade": "2010s",
+   "tier": "deep"
+  },
+  {
+   "name": "Mdou Moctar",
+   "genre": "World",
+   "decade": "2010s",
+   "tier": "deep"
+  },
+  {
+   "name": "Astor Piazzolla",
+   "genre": "Latin",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Rosalía",
+   "genre": "Latin",
+   "decade": "2010s",
+   "tier": "deep"
+  },
+  {
+   "name": "M.S. Subbulakshmi",
+   "genre": "Classical",
+   "decade": "1940s",
+   "tier": "deep"
+  },
+  {
+   "name": "Bhimsen Joshi",
+   "genre": "Classical",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Zakir Hussain",
+   "genre": "World",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "A.R. Rahman",
+   "genre": "Film & Stage",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Haruomi Hosono",
+   "genre": "Pop",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Elvis Presley",
+   "genre": "Rock",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Neil Young",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Tom Waits",
+   "genre": "Rock",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Big Thief",
+   "genre": "Rock",
+   "decade": "2010s",
+   "tier": "deep"
+  },
+  {
+   "name": "Fiona Apple",
+   "genre": "Pop",
+   "decade": "1990s",
+   "tier": "deep"
+  },
+  {
+   "name": "Peter Tosh",
+   "genre": "Reggae",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Burning Spear",
+   "genre": "Reggae",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Motörhead",
+   "genre": "Metal",
+   "decade": "1970s",
+   "tier": "deep"
+  },
+  {
+   "name": "Iron Maiden",
+   "genre": "Metal",
+   "decade": "1980s",
+   "tier": "deep"
+  },
+  {
+   "name": "Juan Atkins",
+   "genre": "Electronic",
+   "decade": "1980s",
+   "tier": "deep"
+  },
+  {
+   "name": "Nino Rota",
+   "genre": "Film & Stage",
+   "decade": "1950s",
+   "tier": "deep"
+  },
+  {
+   "name": "Bernard Herrmann",
+   "genre": "Film & Stage",
+   "decade": "1940s",
+   "tier": "deep"
+  },
+  {
+   "name": "Olivier Messiaen",
+   "genre": "Classical",
+   "decade": "1940s",
+   "tier": "deep"
+  },
+  {
+   "name": "Hildegard of Bingen",
+   "genre": "Classical",
+   "decade": "1100s",
+   "tier": "deep"
+  },
+  {
+   "name": "Igor Stravinsky",
+   "genre": "Classical",
+   "decade": "1910s",
+   "tier": "deep"
+  },
+  {
+   "name": "Erik Satie",
+   "genre": "Classical",
+   "decade": "1890s",
+   "tier": "deep"
+  },
+  {
+   "name": "György Ligeti",
+   "genre": "Classical",
+   "decade": "1960s",
+   "tier": "deep"
+  }
+ ]
+}

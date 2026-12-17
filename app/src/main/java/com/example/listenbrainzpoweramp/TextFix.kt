@@ -99,6 +99,56 @@ object TextFix {
     private fun cp(code: Int): String? =
         if (code in 1..0x10FFFF && code !in 0xD800..0xDFFF) String(Character.toChars(code)) else null
 
+    private val ABBREVIATIONS = setOf(
+        "jr", "sr", "st", "dr", "mr", "mrs", "ms", "vs", "no", "inc", "co", "ltd", "feat", "ft", "prof",
+        "gen", "col", "lt", "mt", "vol", "op", "ca", "approx", "dept", "est",
+    )
+
+    /** End offsets (exclusive) of every real sentence end in [t]. Skips "Dr.", "St.", "vs.", "No.", initials ("J.") and "..." */
+    internal fun sentenceEnds(t: String): List<Int> {
+        val out = mutableListOf<Int>()
+        var i = 0
+        while (i < t.length) {
+            val c = t[i]
+            if (c == '.' || c == '!' || c == '?') {
+                var j = i + 1
+                while (j < t.length && t[j] in "\"'\u201D\u2019)]") j++
+                val atBoundary = j >= t.length || t[j].isWhitespace()
+                var real = atBoundary
+                if (real && c == '.') {
+                    if (i > 0 && t[i - 1] == '.') real = false
+                    val start = t.lastIndexOf(' ', i - 1) + 1
+                    val token = t.substring(start, i).trimStart('(', '"', '\u201C', '\'')
+                    val lower = token.lowercase(java.util.Locale.US)
+                    if (lower in ABBREVIATIONS) real = false
+                    if (token.length == 1 && token[0].isLetter() && token[0].isUpperCase()) real = false
+                    if (Regex("^(?:[A-Za-z]\\.)+[A-Za-z]$").matches(token)) real = false
+                }
+                if (real) out.add(j)
+                i = j
+            } else i++
+        }
+        return out
+    }
+
+    /**
+     * Longest run of whole sentences that fits in [maxChars]. Never ends mid-sentence and never adds "...".
+     * If even the first sentence is too long, it is kept whole up to 1.5x the limit; past that nothing is returned
+     * (the caller then shows no text rather than half a sentence). Text with no sentence punctuation at all and
+     * within the limit is returned as is, with a full stop added.
+     */
+    fun completeSentences(text: String?, maxChars: Int): String {
+        val t = line(text)
+        if (t.isBlank() || maxChars <= 0) return ""
+        val ends = sentenceEnds(t)
+        ends.lastOrNull { it <= maxChars }?.let { return t.substring(0, it).trim() }
+        if (ends.isEmpty()) {
+            return if (t.length <= maxChars) (if (t.last() in ".!?") t else "$t.") else ""
+        }
+        val first = ends.first()
+        return if (first <= maxChars * 3 / 2) t.substring(0, first).trim() else ""
+    }
+
     /**
      * Shorten at a word boundary with an ellipsis. Never cuts mid-word, never returns a dangling "nam".
      */

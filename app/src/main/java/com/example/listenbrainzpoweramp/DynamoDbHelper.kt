@@ -109,6 +109,8 @@ data class MusicHistoryEvent(
     val imageUrl: String = "",
     val sourceLabel: String = "",
     val updatedAt: Long = 0L,
+    /** One of the universal genres (GenreVocab), or blank when unknown. */
+    val genre: String = "",
 )
 
 class DynamoDbHelper private constructor(context: Context) :
@@ -250,6 +252,10 @@ class DynamoDbHelper private constructor(context: Context) :
             seedDefaultPillars(db)
             createV6Tables(db)
         }
+        if (oldVersion < 7) {
+            // Fresh v6 tables created just above already have the column; an existing v6 table needs it added.
+            runCatching { db.execSQL(MIGRATE_6_TO_7_SQL) }
+        }
     }
 
     // A newer app version's database must never crash an older build; keep the data as is.
@@ -324,6 +330,7 @@ class DynamoDbHelper private constructor(context: Context) :
                 image_url TEXT NOT NULL DEFAULT '',
                 source_label TEXT NOT NULL DEFAULT '',
                 updated_at INTEGER NOT NULL,
+                genre TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY(event_date, cache_key)
             )
             """.trimIndent()
@@ -690,6 +697,59 @@ class DynamoDbHelper private constructor(context: Context) :
         }
     }
 
+    /** Plays per normalised artist over the whole library (one GROUP BY, no row limit). */
+    fun getArtistPlayCounts(): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        readableDatabase.rawQuery("SELECT norm_artist, COUNT(*) FROM scrobble_history GROUP BY norm_artist", null).use { c ->
+            while (c.moveToNext()) out[c.getString(0)] = c.getInt(1)
+        }
+        return out
+    }
+
+    /** Per-artist totals over the whole library in one GROUP BY: all-time, last 90 days, last 30 days, and listening time. */
+    fun getArtistTasteStats(nowSec: Long): List<ArtistStat> {
+        val out = ArrayList<ArtistStat>()
+        readableDatabase.rawQuery(
+            """
+            SELECT norm_artist, MIN(artist), COUNT(*),
+                   SUM(CASE WHEN listened_at >= ? THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN listened_at >= ? THEN 1 ELSE 0 END),
+                   SUM(duration_ms), MAX(listened_at)
+            FROM scrobble_history GROUP BY norm_artist
+            """.trimIndent(),
+            arrayOf((nowSec - 90L * 86_400L).toString(), (nowSec - 30L * 86_400L).toString()),
+        ).use { c ->
+            while (c.moveToNext()) out.add(ArtistStat(c.getString(0), c.getString(1).orEmpty(), c.getInt(2), c.getInt(3), c.getInt(4), c.getLong(5), c.getLong(6)))
+        }
+        return out
+    }
+
+    /** One row per distinct (artist, album) in the whole library, with its play count. Rows without an album are left out. */
+    data class AlbumPlays(val normArtist: String, val artist: String, val album: String, val plays: Int)
+
+    fun getAlbumPlayCounts(): List<AlbumPlays> {
+        val out = mutableListOf<AlbumPlays>()
+        readableDatabase.rawQuery(
+            "SELECT norm_artist, MIN(artist), album, COUNT(*) FROM scrobble_history WHERE album <> '' GROUP BY norm_artist, album",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) out.add(AlbumPlays(c.getString(0), c.getString(1), c.getString(2), c.getInt(3)))
+        }
+        return out
+    }
+
+    /** Albums in the whole library with plays and the time of the latest play (epoch seconds), one GROUP BY. */
+    data class AlbumHistory(val normArtist: String, val artist: String, val album: String, val plays: Int, val lastPlayed: Long)
+
+    fun getAlbumHistory(): List<AlbumHistory> {
+        val out = mutableListOf<AlbumHistory>()
+        readableDatabase.rawQuery(
+            "SELECT norm_artist, MIN(artist), album, COUNT(*), MAX(listened_at) FROM scrobble_history WHERE album <> '' GROUP BY norm_artist, album",
+            null,
+        ).use { c -> while (c.moveToNext()) out.add(AlbumHistory(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4))) }
+        return out
+    }
+
     fun hasPlayedRecently(normArtist: String, normTitle: String, sinceTs: Long): Boolean {
         readableDatabase.rawQuery(
             "SELECT 1 FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at >= ? LIMIT 1",
@@ -944,6 +1004,18 @@ class DynamoDbHelper private constructor(context: Context) :
         }
     }
 
+    /** Album cover-lookup rows whose release date falls on [mmDd] ("12-17"): cache key to (release date, genre). */
+    fun getAlbumReleasesOn(mmDd: String): Map<String, Pair<String, String>> {
+        val out = HashMap<String, Pair<String, String>>()
+        readableDatabase.rawQuery(
+            "SELECT cache_key, release_date, genre FROM artwork_cache WHERE entity_type = 'album' AND status = 'OK' AND length(release_date) = 10 AND substr(release_date, 6) = ?",
+            arrayOf(mmDd),
+        ).use { c ->
+            while (c.moveToNext()) out[c.getString(0)] = c.getString(1) to c.getString(2)
+        }
+        return out
+    }
+
     fun upsertArtworkCache(entry: ArtworkCacheEntry) {
         val db = writableDatabase
         db.beginTransaction()
@@ -1077,7 +1149,7 @@ class DynamoDbHelper private constructor(context: Context) :
     fun getMusicHistoryEvents(eventDate: String): List<MusicHistoryEvent> {
         val out = mutableListOf<MusicHistoryEvent>()
         readableDatabase.rawQuery(
-            "SELECT event_date, cache_key, title, subtitle, entity_type, artist, album, year, image_url, source_label, updated_at FROM music_history_events WHERE event_date = ?",
+            HISTORY_EVENTS_SELECT_SQL,
             arrayOf(eventDate),
         ).use { c ->
             while (c.moveToNext()) {
@@ -1094,6 +1166,7 @@ class DynamoDbHelper private constructor(context: Context) :
                         imageUrl = c.getString(8),
                         sourceLabel = c.getString(9),
                         updatedAt = c.getLong(10),
+                        genre = c.getString(11),
                     )
                 )
             }
@@ -1119,6 +1192,7 @@ class DynamoDbHelper private constructor(context: Context) :
                     put("image_url", ev.imageUrl)
                     put("source_label", ev.sourceLabel)
                     put("updated_at", ev.updatedAt)
+                    put("genre", ev.genre)
                 }
                 db.insertWithOnConflict("music_history_events", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -1153,7 +1227,18 @@ class DynamoDbHelper private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "dynamoscrobble.db"
-        private const val DB_VERSION = 6
+        private const val DB_VERSION = 7
+
+        /** 6 to 7: Today in Music History entries carry a genre. Additive; existing rows get a blank genre. */
+        const val MIGRATE_6_TO_7_SQL = "ALTER TABLE music_history_events ADD COLUMN genre TEXT NOT NULL DEFAULT ''"
+
+        /**
+         * Cached history is read back in the order it was written (rowid), which is the rank order of the first build of
+         * the day. Without an ORDER BY the cached list could come back in any order.
+         */
+        const val HISTORY_EVENTS_SELECT_SQL =
+            "SELECT event_date, cache_key, title, subtitle, entity_type, artist, album, year, image_url, source_label, updated_at, genre " +
+                "FROM music_history_events WHERE event_date = ? ORDER BY rowid ASC"
 
         @Volatile
         private var instance: DynamoDbHelper? = null

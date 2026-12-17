@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared connect-sheet chrome -->
+    <string name="ob_step_of">Step %1$d of %2$d</string>
+    <string name="ob_back">Back</string>
+    <string name="ob_done">Done</string>
+    <string name="ob_try_again">Try again</string>
+    <string name="ob_not_now">Not now</string>
+    <string name="ob_have_token">I already have a token</string>
+    <string name="ob_next_paste">Next: paste it here</string>
+    <string name="ob_paste_token">Paste token</string>
+    <string name="ob_use_copied">Use copied token</string>
+    <string name="ob_check_token">Check token</string>
+    <string name="ob_token_hint">Token</string>
+    <string name="ob_clip_found">Found on your clipboard: %1$s</string>
+    <string name="ob_checking">Checking your token…</string>
+    <string name="ob_connected">Connected</string>
+    <string name="ob_connected_as">Connected as %1$s</string>
+    <string name="ob_clip_empty">Your clipboard is empty. Go back to step 2, copy the token, then come back here.</string>
+    <string name="ob_offline">No internet connection. Connect and try again.</string>
+    <string name="ob_timeout">The service took too long to answer. Try again in a moment.</string>
+    <string name="ob_no_browser">No web browser found on this phone. Open the site on another device, copy the token, then tap \"I already have a token\".</string>
+    <string name="ob_save_failed">Could not save the token securely on this phone. Restart the phone and try again.</string>
+
+    <!-- ListenBrainz (required) -->
+    <string name="ob_lb_title_1">Open ListenBrainz</string>
+    <string name="ob_lb_body_1">Sign in or create a free account. ListenBrainz is run by the MetaBrainz non-profit.</string>
+    <string name="ob_lb_open_site">Open listenbrainz.org</string>
+    <string name="ob_lb_open_site_again">Open listenbrainz.org again</string>
+    <string name="ob_lb_next_copy">Next: copy your token</string>
+    <string name="ob_lb_title_2">Copy your token</string>
+    <string name="ob_lb_body_2">Open your token page, find \"User token\" and tap Copy. Then come back here.</string>
+    <string name="ob_lb_open_token">Open your token page</string>
+    <string name="ob_lb_open_token_again">Open your token page again</string>
+    <string name="ob_lb_title_3">Paste it here</string>
+    <string name="ob_lb_body_3">Tap the button. The app reads your clipboard, checks the token and signs you in.</string>
+    <string name="ob_lb_not_token">That does not look like a ListenBrainz token. It looks like 1a2b3c4d-1234-5678-9abc-def012345678. Go back to step 2 and tap Copy next to \"User token\".</string>
+    <string name="ob_lb_rejected">ListenBrainz did not accept that token. Copy the whole token again from your token page.</string>
+    <string name="ob_lb_save_unchecked">Save without checking</string>
+    <string name="ob_lb_saved_unchecked">Token saved. It will be checked when you are back online.</string>
+    <string name="ob_lb_after">Linked Spotify to ListenBrainz? Keep Spotify off under Settings > Players &amp; Playback > Streaming Services to avoid double scrobbles.</string>
+
+    <!-- Discogs (optional) -->
+    <string name="ob_dc_title_1">Add Discogs</string>
+    <string name="ob_dc_body_1">Optional, makes Discover much richer. Discogs is the record collectors\' database and a free account is enough.</string>
+    <string name="ob_dc_benefits">• How many collectors own or want each album\n• Personnel and session credits\n• Picks from your wantlist and collection\n\nYour token stays encrypted on this phone.</string>
+    <string name="ob_dc_next_get">Next: get your token</string>
+    <string name="ob_dc_title_2">Generate your token</string>
+    <string name="ob_dc_body_2">Sign in (free). Under \"Personal access token\" tap \"Generate new token\", then tap Copy.</string>
+    <string name="ob_dc_open">Open Discogs settings</string>
+    <string name="ob_dc_open_again">Open Discogs settings again</string>
+    <string name="ob_dc_title_3">Paste it here</string>
+    <string name="ob_dc_body_3">Tap the button. The app reads your clipboard, checks the token and connects your account.</string>
+    <string name="ob_dc_not_token">That does not look like a Discogs token. It is 40 letters and numbers. Go back to step 2 and copy the token you generated.</string>
+    <string name="ob_dc_rejected">Discogs did not accept that token. Generate a new one and copy all of it.</string>
+
+    <!-- Entry points -->
+    <string name="ob_setup_token_desc">Connect ListenBrainz in 3 short steps</string>
+    <string name="ob_lb_row_summary">Not connected - tap for a 3-step guide</string>
+    <string name="ob_discogs_row_title">Discogs account</string>
+    <string name="ob_discogs_row_summary">Collector counts, personnel, your wantlist and collection</string>
+    <string name="ob_banner_title">Add Discogs for richer picks</string>
+    <string name="ob_banner_body">Optional. See how many collectors own each album, plus picks from your wantlist and collection.</string>
+    <string name="ob_banner_cta">Set up Discogs</string>
+
+    <!-- Guided walkthrough -->
+    <string name="ob_wt_lb_title">Connect ListenBrainz</string>
+    <string name="ob_wt_lb_body">ListenBrainz keeps your listening history, and everything in this app is built from it. Setup takes three short steps.</string>
+    <string name="ob_wt_lb_primary">Open ListenBrainz</string>
+    <string name="ob_wt_dc_title">Add Discogs (optional)</string>
+    <string name="ob_wt_dc_body">Discogs adds collector counts, credits and picks from your wantlist. You can add it later in Settings.</string>
+    <string name="ob_wt_dc_primary">Open Discogs settings</string>
+    <string name="ob_wt_dc_secondary">Skip for now</string>
+</resources>

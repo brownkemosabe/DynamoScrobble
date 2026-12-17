@@ -42,4 +42,203 @@ object MusicRelevance {
         val idx = descriptions.indexOfFirst { PERSON_ROLE.containsMatchIn(it) || Regex("\\b(album|song|single|band|opera|symphony|record label)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) }
         return if (idx >= 0) idx else 0
     }
+    // ---- B2: people who are famous for something else ----
+    private val NON_MUSIC_ROLE = Regex(
+        "\\b(actor|actress|television presenter|tv presenter|presenter|youtuber|comedian|model|politician|footballer|" +
+            "athlete|businessman|businesswoman|television personality|socialite|influencer|chef|journalist)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "American actor and singer": the musical role comes second, so the person is famous for something else. */
+    fun isLowSignalPerson(pageDescription: String): Boolean {
+        val nonMusic = NON_MUSIC_ROLE.find(pageDescription) ?: return false
+        val music = PERSON_ROLE.find(pageDescription) ?: return true
+        return nonMusic.range.first < music.range.first
+    }
+}
+
+/**
+ * One universal genre vocabulary for cards, sheets, history and the daily picks. Conservative on purpose:
+ * when nothing clear says what the music is, the answer is blank and the card hides the line.
+ */
+object GenreVocab {
+    val UNIVERSAL = listOf(
+        "Jazz", "Blues", "Rock", "Pop", "Soul & R&B", "Funk", "Hip-hop", "Country", "Folk", "Classical",
+        "Electronic", "Metal", "Reggae", "Latin", "Gospel", "Film & Stage", "World",
+    )
+
+    private fun rx(p: String) = Regex(p, RegexOption.IGNORE_CASE)
+
+    private const val ROLES = "(?:singer|musician|band|group|guitarist|bassist|drummer|vocalist|artist|duo|songwriter|" +
+        "keyboardist|pianist|star|producer|trio|player|frontman|frontwoman|performer)"
+
+    /**
+     * Checked in order, most specific first. A pattern needs a musical word, so "rock climber" never counts.
+     * Jazz is checked before Blues and Gospel: "jazz and blues singer" is Jazz. "bandleader" and "swing" say nothing on
+     * their own; they count only next to the word "jazz".
+     */
+    private val RULES: List<Pair<String, Regex>> = listOf(
+        "Metal" to rx("\\b(heavy metal|death metal|black metal|thrash metal|doom metal|metal $ROLES|metalcore)\\b"),
+        "Hip-hop" to rx("\\b(rapper|hip[- ]hop|rap $ROLES)\\b"),
+        "Reggae" to rx("\\b(reggae|ska|dancehall|rocksteady|dub)\\b"),
+        "Jazz" to rx("\\b(jazz|bebop|(?:hard|post|cool)[- ]bop|big band)\\b"),
+        "Gospel" to rx("\\b(gospel)\\b"),
+        "Blues" to rx("\\b(blues)\\b"),
+        "Funk" to rx("\\b(funk|disco)\\b"),
+        "Soul & R&B" to rx("\\b(soul $ROLES|neo[- ]soul|rhythm and blues|r&b|r and b|motown|northern soul|doo[- ]wop)\\b"),
+        "Country" to rx("\\b(country $ROLES|country music|bluegrass|honky[- ]tonk|country and western)\\b"),
+        "Folk" to rx("\\b(folk $ROLES|folk music|folk[- ]rock|folk revival)\\b"),
+        "Latin" to rx("\\b(salsa|bossa nova|mariachi|tango|bolero|cumbia|latin (?:music|pop|jazz|singer|artist|musician)|ranchera)\\b"),
+        "World" to rx("\\b(hindustani|carnatic|qawwali|ghazal|fado|afrobeat|highlife|sitarist|sitar player|tabla|sarod|flamenco|bhangra)\\b"),
+        "Electronic" to rx("\\b(electronic $ROLES|electronic music|techno|electronica|house (?:music|dj|producer)|synth-?pop|edm|ambient)\\b"),
+        "Film & Stage" to rx("\\b(film composer|film score|soundtrack|musical theat(?:re|er)|broadway|playback singer|movie composer|bollywood)\\b"),
+        "Classical" to rx("\\b(classical|opera|operatic|symphon\\w*|conductor|baroque|concert pianist|chamber music|choral)\\b"),
+        "Rock" to rx("\\b(rock (?:and|&|n) roll|rock'n'roll|rockabilly|punk|grunge|rock $ROLES|rock music|hard rock|progressive rock|psychedelic rock|glam rock|classic rock|new wave|shoegaze|dream pop|indie[- ](?:rock|pop|folk|band|$ROLES)|hardcore (?:punk|$ROLES)|post-hardcore)\\b"),
+        "Pop" to rx("\\b(pop $ROLES|pop music|boy band|girl group|teen idol)\\b"),
+    )
+
+    private val COMPOSER = rx("\\bcomposer\\b")
+    private val COMPOSER_BLOCKERS = rx("\\b(songwriter|producer|film|television|musical|record|singer|bandleader|arranger|lyricist|video game|jingle)\\b")
+
+    /**
+     * Genre from a Wikipedia page description (and, only for strong words, the sentence text). [year] is the year of
+     * the entry: a bare "composer" before 1900 is classical music, after that it is left blank.
+     * "singer-songwriter" and "bandleader" alone are blank on purpose: they span too many kinds of music.
+     */
+    fun infer(pageDescription: String, text: String = "", year: Int = 0): String {
+        for ((genre, r) in RULES) if (r.containsMatchIn(pageDescription)) return genre
+        if (pageDescription.isBlank()) {
+            for ((genre, r) in RULES) if (r.containsMatchIn(text)) return genre
+        }
+        if (year in 1..1899 && COMPOSER.containsMatchIn(pageDescription) && !COMPOSER_BLOCKERS.containsMatchIn(pageDescription)) return "Classical"
+        return ""
+    }
+
+    private val TAG_MAP = mapOf(
+        "rock" to "Rock", "alternative" to "Rock", "indie" to "Rock", "punk" to "Rock",
+        "jazz" to "Jazz", "blues" to "Blues", "soul" to "Soul & R&B", "r&b" to "Soul & R&B", "rnb" to "Soul & R&B",
+        "funk" to "Funk", "electronic" to "Electronic", "ambient" to "Electronic", "folk" to "Folk",
+        "pop" to "Pop", "hip-hop" to "Hip-hop", "hip hop" to "Hip-hop", "rap" to "Hip-hop",
+        "classical" to "Classical", "metal" to "Metal", "reggae" to "Reggae", "country" to "Country",
+        "indian" to "World", "world" to "World", "latin" to "Latin", "gospel" to "Gospel",
+        "soundtrack" to "Film & Stage", "disco" to "Funk", "new wave" to "Rock", "shoegaze" to "Rock", "dub" to "Reggae", "doo-wop" to "Soul & R&B", "bhangra" to "World", "bollywood" to "Film & Stage",
+    )
+
+    /** One tag (a genre name or a style such as "hard bop") to the universal vocabulary, or "" when unknown. */
+    fun fromTag(tag: String): String {
+        val t = tag.trim().lowercase(java.util.Locale.US)
+        if (t.isEmpty()) return ""
+        UNIVERSAL.firstOrNull { it.equals(tag.trim(), ignoreCase = true) }?.let { return it }
+        TAG_MAP[t]?.let { return it }
+        for ((genre, r) in RULES) if (r.containsMatchIn(t)) return genre
+        TAG_MAP.entries.firstOrNull { (k, _) -> Regex("\\b${Regex.escape(k)}\\b").containsMatchIn(t) }?.let { return it.value }
+        return ""
+    }
+
+    /** First tag that maps to a universal genre. */
+    fun fromTags(tags: List<String>): String {
+        for (t in tags) fromTag(t).takeIf { it.isNotBlank() }?.let { return it }
+        return ""
+    }
+
+    private val ADJACENT_BASE: Map<String, List<String>> = mapOf(
+        "Jazz" to listOf("Blues", "Soul & R&B", "Funk", "Latin", "Classical", "World"),
+        "Blues" to listOf("Jazz", "Rock", "Soul & R&B", "Folk", "Country", "Gospel"),
+        "Rock" to listOf("Blues", "Folk", "Metal", "Pop", "Country", "Electronic"),
+        "Pop" to listOf("Rock", "Soul & R&B", "Electronic", "Film & Stage", "Hip-hop"),
+        "Soul & R&B" to listOf("Funk", "Jazz", "Gospel", "Blues", "Pop", "Hip-hop"),
+        "Funk" to listOf("Soul & R&B", "Jazz", "Hip-hop", "Rock", "Electronic"),
+        "Hip-hop" to listOf("Funk", "Soul & R&B", "Electronic", "Pop", "Reggae"),
+        "Country" to listOf("Folk", "Blues", "Rock", "Gospel"),
+        "Folk" to listOf("Country", "Blues", "Rock", "World", "Classical"),
+        "Classical" to listOf("Jazz", "Film & Stage", "Electronic", "World", "Folk"),
+        "Electronic" to listOf("Pop", "Hip-hop", "Funk", "Rock", "Classical", "Reggae"),
+        "Metal" to listOf("Rock", "Classical", "Electronic"),
+        "Reggae" to listOf("Soul & R&B", "Hip-hop", "Rock", "World", "Electronic", "Latin"),
+        "Latin" to listOf("Jazz", "World", "Pop", "Reggae", "Folk"),
+        "Gospel" to listOf("Soul & R&B", "Blues", "Country", "Folk"),
+        "Film & Stage" to listOf("Classical", "Pop", "Jazz"),
+        "World" to listOf("Folk", "Latin", "Jazz", "Reggae", "Classical"),
+    )
+
+    private val ADJACENT_EXTRA = listOf(
+        "Jazz" to "Hip-hop", "Jazz" to "Electronic", "Jazz" to "Rock", "Folk" to "Pop",
+        "Country" to "Pop", "Blues" to "Funk", "Funk" to "Rock",
+    )
+
+    /** Neighbouring genres: close enough to enjoy, different enough to be a step outwards. Symmetric: if A lists B, B lists A. */
+    val ADJACENT: Map<String, List<String>> = run {
+        val m = LinkedHashMap<String, LinkedHashSet<String>>()
+        fun link(a: String, b: String) {
+            if (a == b) return
+            m.getOrPut(a) { LinkedHashSet() }.add(b)
+            m.getOrPut(b) { LinkedHashSet() }.add(a)
+        }
+        // Base order first (closest neighbours lead), then the added links, so each list keeps its original order.
+        for ((g, ns) in ADJACENT_BASE) m.getOrPut(g) { LinkedHashSet() }.addAll(ns)
+        for ((g, ns) in ADJACENT_BASE) for (n in ns) link(g, n)
+        for ((a, b) in ADJACENT_EXTRA) link(a, b)
+        m.mapValues { it.value.toList() }
+    }
+
+    /** Genres next to the user's favourites, minus the favourites themselves. Order: closest to the top genre first. */
+    fun adjacentTo(topGenres: List<String>): List<String> {
+        val top = topGenres.take(3).filter { it in ADJACENT }
+        val out = LinkedHashSet<String>()
+        for (g in top) ADJACENT[g]?.let { out.addAll(it) }
+        out.removeAll(top.toSet())
+        return out.toList()
+    }
+}
+
+/** Genre line for an artist card: the artist's own tags first, then the bundled list by name, else blank (the card hides the line). */
+object ArtistGenre {
+    fun resolve(artist: String, tagsOf: (String) -> List<String>?, canonGenreByKey: Map<String, String>): String {
+        val keys = listOf(TrackNormalizer.normalizeArtist(artist), TrackNormalizer.normalizeArtist(TrackNormalizer.primaryArtist(artist)))
+            .filter { it.isNotBlank() }.distinct()
+        for (k in keys) GenreVocab.fromTags(tagsOf(k).orEmpty()).takeIf { it.isNotBlank() }?.let { return it }
+        for (k in keys) canonGenreByKey[k]?.takeIf { it.isNotBlank() }?.let { return it }
+        return ""
+    }
+}
+
+/** Mix rule for Today in Music History. */
+object HistoryMix {
+    /** If the capped list would hold fewer than this many entries, people (births and deaths) may fill it up to [PEOPLE_FILL_MAX]. */
+    const val MIN_FULL = 5
+    const val PEOPLE_FILL_MAX = 6
+
+    /**
+     * Best-first items, at most [limit]. People (births and deaths) may take [maxPeople] places in total when any other kind
+     * of entry exists; when that leaves fewer than [MIN_FULL] entries, people may fill the list up to [PEOPLE_FILL_MAX].
+     * With nothing but people available the cap is lifted. No bucket takes more than [maxPerBucket].
+     */
+    fun <T> select(
+        ranked: List<T>,
+        isPerson: (T) -> Boolean,
+        bucketOf: (T) -> String,
+        limit: Int = 8,
+        maxPeople: Int = 3,
+        maxPerBucket: Int = 3,
+    ): List<T> {
+        val anyOther = ranked.any { !isPerson(it) }
+        fun pass(peopleCap: Int): List<T> {
+            val counts = HashMap<String, Int>()
+            val out = mutableListOf<T>()
+            var people = 0
+            for (item in ranked) {
+                if (out.size >= limit) break
+                val person = isPerson(item)
+                if (person && anyOther && people >= peopleCap) continue
+                val b = bucketOf(item)
+                if ((counts[b] ?: 0) >= maxPerBucket && !(person && !anyOther)) continue
+                counts[b] = (counts[b] ?: 0) + 1
+                if (person) people++
+                out.add(item)
+            }
+            return out
+        }
+        val first = pass(maxPeople)
+        return if (anyOther && first.size < MIN_FULL && maxPeople < PEOPLE_FILL_MAX) pass(PEOPLE_FILL_MAX) else first
+    }
 }

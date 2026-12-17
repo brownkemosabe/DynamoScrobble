@@ -56,19 +56,28 @@ data class DiscogsAlbumNotes(
 ) {
     fun asDetail(): String = buildString {
         if (credits.isNotBlank()) append("Personnel: ").append(credits).append(".\n")
-        if (recordingNote.isNotBlank()) append("Liner notes: ").append(recordingNote).append("\n")
-        if (ratingCount >= 10) append("Discogs rating: ").append(String.format(java.util.Locale.US, "%.1f", ratingAverage)).append(" from ").append(ratingCount).append(" ratings.\n")
+        if (recordingNote.isNotBlank()) append("Notes: ").append(recordingNote).append("\n")
+        if (ratingCount >= 10) append("Rating ").append(String.format(java.util.Locale.US, "%.1f", ratingAverage)).append(" / 5 (").append(ratingCount).append(")\n")
     }.trim()
 }
 
 object DiscogsCommunity {
     private fun compact(n: Int) = if (n >= 1000) String.format(java.util.Locale.US, "%.1fk", n / 1000.0).replace(".0k", "k") else n.toString()
 
-    /** "33.3k want • 35.6k own", with "Rare: " in front when want clearly outruns have. Hidden when Discogs reports nothing, and flagged when want clearly outruns have. */
+    /**
+     * Plain English: "In 63.4k collections • 29.7k want it". When want clearly outruns have: "Rare: 1.9k want it, 616 have it".
+     * Hidden when nothing is reported. [have] = collections holding the album, [want] = people wanting it.
+     */
     fun line(have: Int, want: Int): String {
         if (have <= 0 && want <= 0) return ""
         val gem = want >= 500 && want > have * 3 / 2
-        return (if (gem) "Rare: " else "") + "${compact(want)} want • ${compact(have)} own"
+        if (gem) return "Rare: ${compact(want)} want it" + if (have > 0) ", ${compact(have)} have it" else ""
+        val inCollections = if (have == 1) "In 1 collection" else "In ${compact(have)} collections"
+        return when {
+            have <= 0 -> "${compact(want)} want it"
+            want <= 0 -> inCollections
+            else -> "$inCollections \u2022 ${compact(want)} want it"
+        }
     }
 }
 
@@ -94,7 +103,7 @@ object DiscogsParsers {
     fun recordingNote(notes: String): String {
         val flat = notes.replace(Regex("\\[[^\\]]*\\]"), "").replace(Regex("\\s+"), " ").trim()
         val sentence = Regex("[^.]*\\b(recorded|recording sessions?|sessions?)\\b[^.]*\\.", RegexOption.IGNORE_CASE).find(flat)?.value?.trim().orEmpty()
-        return sentence.take(220)
+        return TextFix.completeSentences(sentence, 300)
     }
 
     /** Collection or wantlist page: `releases[]` or `wants[]`, each with `basic_information`. */
@@ -126,6 +135,9 @@ class DiscogsClient(
 
     private companion object {
         const val MAX_STYLES_FOR_STYLE_MATCH = 3
+
+        /** Discogs allows 60 requests a minute with a token; every lane, cover lookup and tag lookup shares this pacing. */
+        val DISCOGS_GATE = ServiceGates.DISCOGS
     }
 
 
@@ -171,6 +183,7 @@ class DiscogsClient(
             .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
+        DISCOGS_GATE.await()
         return runCatching {
             executeCancellable(req) { resp ->
                 if (resp.code == 429) {
@@ -253,6 +266,7 @@ class DiscogsClient(
             .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
+        DISCOGS_GATE.await()
         return runCatching {
             executeCancellable(req) { resp ->
                 if (!resp.isSuccessful) return@executeCancellable emptyList()
@@ -323,7 +337,24 @@ class DiscogsClient(
         val req = Request.Builder().url(url)
             .header("Authorization", "Discogs token=${token.trim()}")
             .header("User-Agent", AppMeta.USER_AGENT).get().build()
+        DISCOGS_GATE.await()
         return runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
+    }
+
+    /** Discogs master id for an exact artist + album match, or 0. One call. */
+    suspend fun findMasterId(token: String, artist: String, album: String): Long {
+        if (token.isBlank() || artist.isBlank() || album.isBlank()) return 0L
+        val url = "https://api.discogs.com/database/search?type=master&artist=${URLEncoder.encode(artist, "UTF-8")}" +
+            "&release_title=${URLEncoder.encode(album, "UTF-8")}&per_page=5"
+        val results = runCatching { JSONObject(getJson(token, url)).optJSONArray("results") }.getOrNull() ?: return 0L
+        val wanted = TrackNormalizer.normalizeTitle(album)
+        for (i in 0 until results.length()) {
+            val o = results.optJSONObject(i) ?: continue
+            // Discogs titles read "Artist - Album".
+            val title = o.optString("title", "").substringAfter(" - ", "")
+            if (TrackNormalizer.normalizeTitle(title) == wanted) return o.optLong("id", 0L)
+        }
+        return 0L
     }
 
     /** Liner-note style detail for one album: session note from the master, personnel and rating from its main release. 2 calls. */
@@ -371,6 +402,7 @@ class DiscogsClient(
             .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
+        DISCOGS_GATE.await()
         val artistId = runCatching {
             executeCancellable(searchReq) { resp ->
                 if (!resp.isSuccessful) 0L
@@ -385,6 +417,7 @@ class DiscogsClient(
             .header("User-Agent", AppMeta.USER_AGENT)
             .get()
             .build()
+        DISCOGS_GATE.await()
         val rawProfile = runCatching {
             executeCancellable(detailReq) { resp ->
                 if (!resp.isSuccessful) "" else JSONObject(resp.body?.string().orEmpty()).optString("profile", "")
@@ -400,6 +433,7 @@ class DiscogsClient(
                 .header("Authorization", "Discogs token=$token")
                 .header("User-Agent", AppMeta.USER_AGENT)
                 .get().build()
+            DISCOGS_GATE.await()
             val nm = runCatching {
                 executeCancellable(req) { resp ->
                     if (!resp.isSuccessful) "" else JSONObject(resp.body?.string().orEmpty()).optString("name", "")
@@ -422,6 +456,7 @@ class DiscogsClient(
             .header("Authorization", "Discogs token=$token")
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
+        DISCOGS_GATE.await()
         val hit = runCatching {
             executeCancellable(searchReq) { resp ->
                 if (!resp.isSuccessful) null else {
@@ -444,16 +479,17 @@ class DiscogsClient(
             .header("Authorization", "Discogs token=$token")
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
+        DISCOGS_GATE.await()
         val profile = runCatching {
             executeCancellable(detailReq) { resp ->
                 if (!resp.isSuccessful) "" else JSONObject(resp.body?.string().orEmpty()).optString("profile", "")
             }
         }.getOrDefault("")
-        val readable = cleanDiscogsProfileText(profile)
+        val readable = cleanDiscogsProfileText(profile, maxChars = 100_000)
         return if (readable.length >= 120) "https://www.discogs.com/artist/$id" else null
     }
 
-    internal fun cleanDiscogsProfileText(raw: String, idNames: Map<String, String> = emptyMap()): String {
+    internal fun cleanDiscogsProfileText(raw: String, idNames: Map<String, String> = emptyMap(), maxChars: Int = 650): String {
         if (raw.isBlank()) return ""
         var s = raw
         // [a123456] -> resolved name (or dropped if unknown)
@@ -469,7 +505,8 @@ class DiscogsClient(
             .trim()
         // Drop sentences that lost a name (e.g. "led by in the swing era", "'s first public appearance").
         val kept = TextFix.dropOrphanSentences(s).let { if (it.isBlank()) emptyList() else listOf(it) }
-        return TextFix.shorten((if (kept.isEmpty()) s else kept.joinToString(" ")), 380)
+        // Whole sentences only: a profile is never cut mid-sentence, and "Dive Deeper" opens the rest.
+        return TextFix.completeSentences((if (kept.isEmpty()) s else kept.joinToString(" ")), maxChars)
     }
 
     private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =

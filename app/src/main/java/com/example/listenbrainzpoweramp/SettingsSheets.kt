@@ -129,68 +129,6 @@ internal fun SettingsActivity.showGlassFrostSheet() {
         .show()
 }
 
-internal fun SettingsActivity.showConnectTokenSheet() {
-    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-    val dialog = BottomSheetDialog(this)
-    val view = layoutInflater.inflate(R.layout.sheet_connect_token, null)
-    dialog.setContentView(view)
-
-    val etToken = view.findViewById<TextInputEditText>(R.id.et_token)
-    val tvFeedback = view.findViewById<TextView>(R.id.tv_token_sheet_status)
-    val btnOpenSite = view.findViewById<MaterialButton>(R.id.btn_open_lb_settings)
-    val btnPaste = view.findViewById<MaterialButton>(R.id.btn_paste_token)
-    val btnSave = view.findViewById<MaterialButton>(R.id.btn_save_token)
-
-    etToken.setText(getEffectiveLbToken())
-    activeTokenSheetFeedback = tvFeedback
-    activeTokenSheetDialog = dialog
-    awaitingTokenVerify = false
-
-    btnOpenSite.setOnClickListener {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.listenbrainz_settings_url)))) }
-    }
-    btnPaste.setOnClickListener {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clipText = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-        if (clipText.isNotEmpty()) etToken.setText(clipText)
-        else Toast.makeText(this, getString(R.string.ui_clipboard_is_empty), Toast.LENGTH_SHORT).show()
-    }
-    btnSave.setOnClickListener {
-        val entered = etToken.text?.toString()?.trim().orEmpty()
-        if (entered.isEmpty()) {
-            tvFeedback.visibility = View.VISIBLE
-            tvFeedback.setTextColor(ContextCompat.getColor(this, R.color.app_warn_fg))
-            tvFeedback.text = getString(R.string.ui_paste_your_user_token_from_lis)
-            return@setOnClickListener
-        }
-        val current = getEffectiveLbToken()
-        if (!SecurePrefs.putSecret(this, "lb_token", entered)) {
-            tvFeedback.visibility = View.VISIBLE
-            tvFeedback.setTextColor(ContextCompat.getColor(this, R.color.app_warn_fg))
-            tvFeedback.text = getString(R.string.ui_couldn_t_save_your_token_secur)
-            return@setOnClickListener
-        }
-        val edit = prefs.edit().putString("token", entered)
-        if (current != entered) edit.remove("verified_username")
-        edit.apply()
-        awaitingTokenVerify = true
-        tvFeedback.visibility = View.VISIBLE
-        tvFeedback.setTextColor(ContextCompat.getColor(this, R.color.app_text_secondary))
-        tvFeedback.text = getString(R.string.ui_verifying_token_with_listenbra)
-        startScrobblerServiceIfNeeded()
-        triggerVerifyAndFlush()
-        refreshSetupChecklist()
-        (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
-    }
-
-    dialog.setOnDismissListener {
-        activeTokenSheetFeedback = null
-        activeTokenSheetDialog = null
-        awaitingTokenVerify = false
-    }
-    dialog.show()
-}
-
 internal fun SettingsActivity.showConnectLastFmSheet() {
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
     val dialog = BottomSheetDialog(this)
@@ -266,57 +204,6 @@ internal fun SettingsActivity.showConnectLastFmSheet() {
         }
     }
 
-    dialog.show()
-}
-
-internal fun SettingsActivity.showConnectDiscogsSheet() {
-    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-    val dialog = BottomSheetDialog(this)
-    val view = layoutInflater.inflate(R.layout.sheet_connect_discogs, null)
-    dialog.setContentView(view)
-
-    val etToken = view.findViewById<TextInputEditText>(R.id.et_discogs_token)
-    val tvStatus = view.findViewById<TextView>(R.id.tv_discogs_status)
-    val btnOpen = view.findViewById<MaterialButton>(R.id.btn_open_discogs_dev)
-    val btnPaste = view.findViewById<MaterialButton>(R.id.btn_paste_discogs)
-    val btnSave = view.findViewById<MaterialButton>(R.id.btn_save_discogs)
-
-    etToken.setText(SecurePrefs.getSecret(this, "discogs_token"))
-    btnOpen.setOnClickListener {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.discogs.com/settings/developers"))) }
-    }
-    btnPaste.setOnClickListener {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clipText = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-        if (clipText.isNotEmpty()) etToken.setText(clipText)
-        else Toast.makeText(this, getString(R.string.ui_clipboard_is_empty), Toast.LENGTH_SHORT).show()
-    }
-    btnSave.setOnClickListener {
-        val entered = etToken.text?.toString()?.trim().orEmpty()
-        if (entered.isBlank()) {
-            tvStatus.visibility = View.VISIBLE
-            tvStatus.text = getString(R.string.ui_paste_your_discogs_personal_ac)
-            return@setOnClickListener
-        }
-        SecurePrefs.putSecret(this, "discogs_token", entered)
-        tvStatus.visibility = View.VISIBLE
-        tvStatus.setTextColor(ContextCompat.getColor(this, R.color.app_text_secondary))
-        tvStatus.text = getString(R.string.ui_verifying_discogs_token)
-        lifecycleScope.launch {
-            val (ok, msg) = withContext(Dispatchers.IO) { discogsClient.verifyToken(entered) }
-            if (ok) {
-                prefs.edit().putString("discogs_username", msg.removePrefix("Connected as ").trim()).apply()
-                tvStatus.setTextColor(ContextCompat.getColor(this@showConnectDiscogsSheet, R.color.app_ok_fg))
-                tvStatus.text = msg
-                (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
-                delay(700)
-                if (!isFinishing && !isDestroyed && dialog.isShowing) dialog.dismiss()
-            } else {
-                tvStatus.setTextColor(ContextCompat.getColor(this@showConnectDiscogsSheet, R.color.app_warn_fg))
-                tvStatus.text = msg
-            }
-        }
-    }
     dialog.show()
 }
 
@@ -502,39 +389,62 @@ internal fun SettingsActivity.showAboutSheet() {
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     })
     root.addView(TextView(this).apply {
-        text = "v$ver • Listen deeper, discover further."
+        text = "Version $ver"
         setTextColor(currentAccentColor())
         textSize = 13f
-        setPadding(0, dp(2), 0, dp(10))
+        setPadding(0, dp(2), 0, dp(8))
     })
     root.addView(TextView(this).apply {
-        text = getString(R.string.credits_b_app)
-        setTextColor(getColor(R.color.app_text_secondary))
-        textSize = 13f
-        setLineSpacing(dp(2).toFloat(), 1f)
-        setPadding(0, 0, 0, dp(14))
+        text = CreditsData.PURPOSE
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 14f
+        setPadding(0, 0, 0, dp(12))
     })
-    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.privacy_policy_title)
-        minHeight = dp(48); minimumHeight = dp(48)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(8)
-        }
-        setOnClickListener { showPrivacyPolicySheet() }
-    })
-    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.credits_title)
-        minHeight = dp(48); minimumHeight = dp(48)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(8)
-        }
-        setOnClickListener { showCreditsSheet() }
-    })
-    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.credits_open_source)
-        minHeight = dp(48); minimumHeight = dp(48)
+    val outValue = android.util.TypedValue()
+    theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+    fun divider() = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        setBackgroundColor(getColor(R.color.app_stroke))
+    }
+    /** One tappable row, at least 48dp tall: label on the left, a small hint on the right. */
+    fun row(label: String, hint: String, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        minimumHeight = dp(52)
+        isClickable = true
+        isFocusable = true
+        setBackgroundResource(outValue.resourceId)
+        setPadding(dp(2), 0, dp(2), 0)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        setOnClickListener { openWebLink(AppMeta.REPO_URL) }
+        addView(TextView(context).apply {
+            text = label
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 15f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        addView(TextView(context).apply {
+            text = hint
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 12f
+        })
+        setOnClickListener { onClick() }
+    }
+    root.addView(divider())
+    root.addView(row(getString(R.string.privacy_policy_title), "") { showPrivacyPolicySheet() })
+    root.addView(divider())
+    root.addView(row(getString(R.string.credits_title), "") { showCreditsSheet() })
+    root.addView(divider())
+    root.addView(row(getString(R.string.credits_open_source), "GitHub") { openWebLink(AppMeta.REPO_URL) })
+    root.addView(divider())
+    root.addView(row("Release notes", "GitHub") { openWebLink(CreditsData.RELEASES_URL) })
+    root.addView(divider())
+    root.addView(row("Licence", "GPL-3.0") { openWebLink(CreditsData.LICENCE_URL) })
+    root.addView(divider())
+    root.addView(TextView(this).apply {
+        text = CreditsData.MADE_BY
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 12f
+        setPadding(0, dp(14), 0, 0)
     })
     showScrollableSheet(dialog, root)
 }

@@ -19,6 +19,8 @@ private data class WalkthroughStep(
     val primaryAction: (() -> Unit)? = null,
     val secondaryActionLabel: String? = null,
     val secondaryAction: (() -> Unit)? = null,
+    /** Secondary button simply moves to the next step ("Skip for now"). */
+    val secondaryAdvances: Boolean = false,
 )
 
 internal fun SettingsActivity.launchGuidedWalkthroughIfFirstRun() {
@@ -171,30 +173,24 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             primaryAction = { showPrivacyPolicySheet() },
         ),
         WalkthroughStep(
-            title = "Link ListenBrainz & Avoid Duplicates",
-            body = "If you link Spotify to record listens in ListenBrainz Music Services, keep Spotify OFF in Settings > Players & Playback > Streaming Services to avoid duplicates (Apple Music links there for playback only, so turn it ON if you play Apple Music on this phone). Then copy your ListenBrainz User Token and paste it into DynamoScrobble.",
+            title = getString(R.string.ob_wt_lb_title),
+            body = getString(R.string.ob_wt_lb_body),
             targetProvider = { if (cardSetup.visibility == View.VISIBLE) btnSetupToken else pillAccount },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
-            primaryActionLabel = "Get Token",
-            primaryAction = { openWebLink(getString(R.string.listenbrainz_settings_url)) },
-            secondaryActionLabel = "Paste Token Now",
-            secondaryAction = {
-                dismissTour()
-                showConnectTokenSheet()
-            },
+            primaryActionLabel = getString(R.string.ob_wt_lb_primary),
+            primaryAction = { showConnectTokenSheet(startStep = 1, autoOpen = true) },
+            secondaryActionLabel = getString(R.string.ob_have_token),
+            secondaryAction = { showConnectTokenSheet(startStep = 3) },
         ),
         WalkthroughStep(
-            title = "Add Discogs for richer picks",
-            body = "Discogs is the record collectors' database. Add your free personal token and Discover shows how many collectors own or want each album, personnel and session notes, and picks from your own Discogs wantlist and collection. Settings > Accounts & Destinations > Discogs account. Optional, and your token stays encrypted on this phone.",
+            title = getString(R.string.ob_wt_dc_title),
+            body = getString(R.string.ob_wt_dc_body),
             targetProvider = { btnOpenSettings },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
-            primaryActionLabel = "Get Token",
-            primaryAction = { openWebLink("https://www.discogs.com/settings/developers") },
-            secondaryActionLabel = "Paste Token Now",
-            secondaryAction = {
-                dismissTour()
-                showConnectDiscogsSheet()
-            },
+            primaryActionLabel = getString(R.string.ob_wt_dc_primary),
+            primaryAction = { showConnectDiscogsSheet(startStep = 2, autoOpen = true) },
+            secondaryActionLabel = getString(R.string.ob_wt_dc_secondary),
+            secondaryAdvances = true,
         ),
         WalkthroughStep(
             title = "Explore Trends",
@@ -231,10 +227,12 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         } else {
             actionBtn.visibility = View.GONE
         }
-        if (s.secondaryActionLabel != null && s.secondaryAction != null) {
+        if (s.secondaryActionLabel != null && (s.secondaryAction != null || s.secondaryAdvances)) {
             secondaryBtn.visibility = View.VISIBLE
             secondaryBtn.text = s.secondaryActionLabel
-            secondaryBtn.setOnClickListener { s.secondaryAction.invoke() }
+            secondaryBtn.setOnClickListener {
+                if (s.secondaryAdvances) nextBtn.performClick() else s.secondaryAction?.invoke()
+            }
         } else {
             secondaryBtn.visibility = View.GONE
         }

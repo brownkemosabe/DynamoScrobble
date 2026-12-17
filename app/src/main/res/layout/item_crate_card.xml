@@ -13,6 +13,7 @@
     app:strokeWidth="1dp">
 
     <LinearLayout
+        android:id="@+id/crate_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -57,7 +58,6 @@
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:gravity="top"
-            android:lines="2"
             android:maxLines="2"
             android:textColor="@color/app_text_primary"
             android:textSize="14sp" />
@@ -68,8 +68,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:ellipsize="end"
-            android:lines="1"
-            android:maxLines="1"
+            android:maxLines="2"
             android:textColor="@color/app_text_secondary"
             android:textSize="13sp" />
 
@@ -80,10 +79,15 @@
             android:layout_marginTop="4dp"
             android:ellipsize="end"
             android:gravity="top"
-            android:lines="3"
             android:maxLines="3"
             android:textColor="@color/app_text_secondary"
             android:textSize="11sp" />
+
+        <!-- Pushes Play/Save to the bottom: cards in a carousel are raised to the tallest card's height in code (no fixed minimum, so one-line cards leave no dead block). -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
         <LinearLayout
             android:layout_width="match_parent"

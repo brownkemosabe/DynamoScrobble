@@ -9,9 +9,13 @@ class DiscogsEnrichmentTest {
     @Test
     fun communityLineFlagsRareAlbums() {
         assertEquals("", DiscogsCommunity.line(0, 0))
-        assertEquals("33.3k want • 35.6k own", DiscogsCommunity.line(35572, 33282))
-        assertEquals("Rare: 1.9k want • 616 own", DiscogsCommunity.line(616, 1855))
-        assertEquals("12 want • 40 own", DiscogsCommunity.line(40, 12))
+        assertEquals("In 63.4k collections • 29.7k want it", DiscogsCommunity.line(63_400, 29_700))
+        assertEquals("In 35.6k collections • 33.3k want it", DiscogsCommunity.line(35572, 33282))
+        assertEquals("Rare: 1.9k want it, 616 have it", DiscogsCommunity.line(616, 1855))
+        assertEquals("In 40 collections • 12 want it", DiscogsCommunity.line(40, 12))
+        assertEquals("In 1 collection • 3 want it", DiscogsCommunity.line(1, 3))
+        assertEquals("In 40 collections", DiscogsCommunity.line(40, 0))
+        assertEquals("12 want it", DiscogsCommunity.line(0, 12))
     }
 
     @Test
