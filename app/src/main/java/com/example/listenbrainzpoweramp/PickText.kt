@@ -45,6 +45,7 @@ object PickText {
             if (l.isBlank()) continue
             when {
                 l.startsWith("Personnel:", true) -> facts.add(l.trimEnd('.'))
+                l.startsWith("Label:", true) -> facts.add(l.trimEnd('.'))
                 l.startsWith("Rating", true) -> facts.add(l.trimEnd('.'))
                 l.startsWith("Discogs rating:", true) -> facts.add("Rating " + l.substringAfter(':').trim().trimEnd('.'))
                 l.startsWith("Notes:", true) -> about.add(l.substringAfter(':').trim())

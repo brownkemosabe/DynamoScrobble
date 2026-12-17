@@ -462,6 +462,30 @@ object DailyPicker {
         return if (c.length <= CARD_BLURB_CHARS) c else ""
     }
 
+    /**
+     * The line under the Album of the Day when no article text exists: label, recording note and the first players, each a
+     * real fact from the stored details, cut at whole items to fit the card. Empty when there are no facts.
+     */
+    fun albumCardText(blurb: String, facts: String): String {
+        val b = cardBlurb(blurb)
+        if (b.isNotBlank()) return b
+        val lines = facts.split('\n').map { it.trim() }.filter { it.isNotBlank() }
+        fun field(prefix: String) = lines.firstOrNull { it.startsWith(prefix, true) }?.substringAfter(':')?.trim()?.trimEnd('.').orEmpty()
+        val label = field("Label:")
+        val recorded = field("Notes:").takeIf { it.length in 1..100 && it.contains("record", true) }.orEmpty()
+        val players = field("Personnel:").split(", ").filter { it.isNotBlank() }
+        val parts = mutableListOf<String>()
+        if (recorded.isNotBlank()) parts.add(recorded)
+        if (label.isNotBlank()) parts.add(label)
+        var text = parts.joinToString(" • ")
+        for (p in players) {
+            val next = if (text.isBlank()) p else if (players.first() == p && recorded.isBlank()) "$text • $p" else "$text, $p"
+            if (next.length > CARD_BLURB_CHARS) break
+            text = next
+        }
+        return if (text.length <= CARD_BLURB_CHARS) text else parts.firstOrNull { it.length <= CARD_BLURB_CHARS }.orEmpty()
+    }
+
     // ---- 60-day no-repeat log ----
 
     data class LogEntry(val dateKey: String, val kind: String, val key: String)

@@ -1,7 +1,7 @@
 package com.example.listenbrainzpoweramp
 
 object AppMeta {
-    const val VERSION_NAME = "0.430"
+    const val VERSION_NAME = "0.431"
     const val REPO_URL = "https://github.com/brownkemosabe/DynamoScrobble"
     const val USER_AGENT = "DynamoScrobble/$VERSION_NAME ($REPO_URL)"
 }

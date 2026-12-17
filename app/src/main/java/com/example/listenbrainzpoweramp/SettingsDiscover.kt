@@ -1121,7 +1121,7 @@ private fun SettingsActivity.addTodaysPicks(
         metaTv.visibility = if (meta.isBlank()) View.GONE else View.VISIBLE
         val blurbTv = card.findViewById<TextView>(R.id.tv_daily_blurb)
         // Whole sentences within the card budget, or no text at all (never half a sentence, never filler).
-        blurbTv.text = DailyPicker.cardBlurb(blurbOf(sel))
+        blurbTv.text = blurbOf(sel)
         blurbTv.visibility = if (blurbTv.text.isBlank()) View.GONE else View.VISIBLE
         blurbViews[kicker] = blurbTv
         artRepo.bindArtwork(
@@ -1167,14 +1167,14 @@ private fun SettingsActivity.addTodaysPicks(
         kicker = getString(R.string.ui_artist_of_the_day),
         pickOf = { DailyPicksStore.artistPick(it) },
         metaOf = { _, s -> listOf(s.artist.genre, s.artist.decade).filter { it.isNotBlank() }.joinToString(" \u2022 ") },
-        blurbOf = { it.artist.blurb },
+        blurbOf = { DailyPicker.cardBlurb(it.artist.blurb) },
         first = true,
     )
     bindCard(
         kicker = getString(R.string.ui_album_of_the_day),
         pickOf = { DailyPicksStore.albumPick(it) },
         metaOf = { p, s -> listOf(p.artist, if (s.album.year > 0) s.album.year.toString() else "", s.album.genre).filter { it.isNotBlank() }.joinToString(" \u2022 ") },
-        blurbOf = { it.album.blurb },
+        blurbOf = { DailyPicker.albumCardText(it.album.blurb, it.album.facts) },
         first = false,
     )
     discoverCardsContainer.addView(row)
@@ -1184,7 +1184,8 @@ private fun SettingsActivity.addTodaysPicks(
     // block the next one for more than 90 seconds.
     val nowMs = System.currentTimeMillis()
     val running = dailyEnrichStartedAt > 0L && nowMs - dailyEnrichStartedAt < 90_000L
-    if ((sel.artist.blurb.isBlank() || sel.album.blurb.isBlank()) && !running) {
+    val needsFacts = dgToken.isNotBlank() && sel.album.facts.isBlank() && sel.enrichTries < 3
+    if ((sel.artist.blurb.isBlank() || sel.album.blurb.isBlank() || needsFacts) && !running) {
         dailyEnrichStartedAt = nowMs
         lifecycleScope.launch {
             try {
@@ -1194,11 +1195,11 @@ private fun SettingsActivity.addTodaysPicks(
                 if (updated != null && !isFinishing && !isDestroyed) {
                     fun fill(kicker: String, blurb: String) {
                         val tv = dailyBlurbViews[kicker]?.takeIf { it.isAttachedToWindow } ?: return
-                        tv.text = DailyPicker.cardBlurb(blurb)
+                        tv.text = blurb
                         tv.visibility = if (tv.text.isBlank()) View.GONE else View.VISIBLE
                     }
-                    fill(getString(R.string.ui_artist_of_the_day), updated.artist.blurb)
-                    fill(getString(R.string.ui_album_of_the_day), updated.album.blurb)
+                    fill(getString(R.string.ui_artist_of_the_day), DailyPicker.cardBlurb(updated.artist.blurb))
+                    fill(getString(R.string.ui_album_of_the_day), DailyPicker.albumCardText(updated.album.blurb, updated.album.facts))
                 }
             } finally {
                 dailyEnrichStartedAt = 0L

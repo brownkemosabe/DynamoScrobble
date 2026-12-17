@@ -53,8 +53,10 @@ data class DiscogsAlbumNotes(
     val credits: String = "",
     val ratingAverage: Double = 0.0,
     val ratingCount: Int = 0,
+    val label: String = "",
 ) {
     fun asDetail(): String = buildString {
+        if (label.isNotBlank()) append("Label: ").append(label).append(".\n")
         if (credits.isNotBlank()) append("Personnel: ").append(credits).append(".\n")
         if (recordingNote.isNotBlank()) append("Notes: ").append(recordingNote).append("\n")
         if (ratingCount >= 10) append("Rating ").append(String.format(java.util.Locale.US, "%.1f", ratingAverage)).append(" / 5 (").append(ratingCount).append(")\n")
@@ -371,6 +373,8 @@ class DiscogsClient(
             credits = DiscogsParsers.creditsLine(rel.optJSONArray("extraartists")),
             ratingAverage = rating?.optDouble("average", 0.0) ?: 0.0,
             ratingCount = rating?.optInt("count", 0) ?: 0,
+            label = rel.optJSONArray("labels")?.optJSONObject(0)?.optString("name", "").orEmpty()
+                .replace(Regex("\\s*\\(\\d+\\)$"), "").trim(),
         )
     }
 

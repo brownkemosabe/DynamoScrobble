@@ -60,14 +60,14 @@ Spotify history: request your "Extended streaming history" from Spotify privacy 
 
 ---
 
-## Key Features (v0.430)
+## Key Features (v0.431)
 - **Broad Player Support & Notification Switcher:** Umbrella local player support (`Poweramp`, `PlayerPro`, `Musicolet`, `Oto`, `GoneMAD`, `Pulsar`, `BlackPlayer`, `Neutron`, `Symfonium`, `foobar2000`, `Retro Music`, `Samsung Music`, `VLC`), **Tidal**, YouTube Music, TuneIn, Spotify, and Apple Music, plus a **Listening** notification action button to switch local players.
 - **Dual Scrobble Destinations + Discogs:** ListenBrainz + optional Last.fm with Android Keystore AES-256-GCM credential storage (`allowBackup=false`), retry queues, and Discogs cross-referencing.
 - **Smooth 90Hz/120Hz & Low-Animation-Scale Navigation:** Hardware-layered panel transitions respecting `TRANSITION_ANIMATION_SCALE` (including `0.5x` or `0x`), shared `RecyclerView.RecycledViewPool`, and prefetched horizontal carousels.
 - **Discover & Backend Cross-Verification:** Deeper *Today in Music History* (live concerts, 5/10/25+ year album milestones, awards, anecdotes), single-nest *Recommended Artists* dropdown, un-scrobbled *Albums Worth Hearing*, taste-palette *Deep Cuts*, local-vs-streaming playback flyout, clean artist search queries, and backend MusicBrainz/Discogs/Wikipedia cover-art cross-verification.
 - **Covers from the best open source first (v0.428):** ListenBrainz and MusicBrainz identifiers resolve the exact release and its Cover Art Archive image first. If that has nothing, the app tries Spotify's public oEmbed (when the listen carries a Spotify link), then iTunes, Deezer and Discogs, and for artists Wikipedia. Every candidate must match the artist and album asked for.
 - **Recommendations cross-referenced from several sources (v0.428):** similar artists come from ListenBrainz listening data, Last.fm (if you connect it), Music Map and Deezer. An artist that several sources agree on ranks above one source's top pick, and each card shows which sources agreed. Candidates far from the seed on the app's genre map are dropped.
-- **Today's Picks (v0.430):** an Artist of the Day and an Album of the Day, chosen from the genres and styles in your own scrobbles, some days known and some new, from a bundled list of landmark artists and albums when you are just starting.
+- **Today's Picks (v0.430):** an Artist of the Day and an Album of the Day (with label, players, producer and engineer from Discogs, v0.431), chosen from the genres and styles in your own scrobbles, some days known and some new, from a bundled list of landmark artists and albums when you are just starting.
 - **Guided setup (v0.430):** a 3-step flow for ListenBrainz (required for scrobbling) and an optional one for Discogs.
 - **Discogs, enriched (v0.429):** with your own free Discogs token, Discover cards show how many collectors own or want each album, albums gain personnel, session notes and rating, your Discogs wantlist surfaces in *Albums Worth Hearing*, and your collection feeds *Recommended Artists*. Setup is part of the guided walkthrough.
 - **Today in Music History, filtered properly (v0.429):** only music items pass (whole-word matching, a musical role for births and deaths); cyclists, climbers and atrocity stories are dropped, and a song's own page is used instead of a city's.

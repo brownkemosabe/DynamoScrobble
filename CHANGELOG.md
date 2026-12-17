@@ -2,6 +2,9 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.431] - 2026-12-17
+- **Album of the Day facts:** with a Discogs token the card now shows the facts that matter: record label, the players (instruments), producer and engineer, and the recording note when Discogs has one. The same details are in the full pick sheet with the rating.
+
 ## [0.430] - 2026-12-17
 - **Today's Picks (new):** an **Artist of the Day** and an **Album of the Day** at the top of Discover. They follow the genres and styles in your own scrobbles, and some days are an artist or album you already know ("You've played them 12 times. A good day to revisit.") and some are new to you. With little history they come from a bundled list of landmark artists and albums. Same picks all day, new ones at midnight, never repeated within 60 days.
 - **Cleaner cards:** the gap under artist names is gone, artist and album descriptions are whole sentences, and "Why this pick" is a small footnote under the description. Source names no longer appear on cards or pop-ups.

@@ -53,3 +53,25 @@ class DiscogsEnrichmentTest {
         assertTrue(DiscogsParsers.parseOwned(wants, "releases").isEmpty())
     }
 }
+
+class AlbumFactsTest {
+    @org.junit.Test
+    fun albumCardShowsLabelRecordingAndPlayersAsWholeItems() {
+        val facts = "Label: Blue Note.\nPersonnel: Sonny Clark (piano), Butch Warren (bass), Billy Higgins (drums), Rudy Van Gelder (engineer), Dexter Gordon (tenor saxophone).\nNotes: Recorded August 27, 1962 at Van Gelder Studio."
+        val text = DailyPicker.albumCardText("", facts)
+        org.junit.Assert.assertTrue(text, text.length <= DailyPicker.CARD_BLURB_CHARS)
+        org.junit.Assert.assertTrue(text, text.contains("Blue Note") && text.contains("Sonny Clark (piano)"))
+        org.junit.Assert.assertTrue(text, !text.endsWith(",") && !text.contains("…"))
+        // A real description wins; no facts and no description gives nothing.
+        org.junit.Assert.assertEquals("A fine album.", DailyPicker.albumCardText("A fine album.", facts))
+        org.junit.Assert.assertEquals("", DailyPicker.albumCardText("", ""))
+    }
+
+    @org.junit.Test
+    fun labelIsAFactLineInTheSheet() {
+        val d = DiscogsAlbumNotes(recordingNote = "Recorded 1962.", credits = "A (piano)", label = "Blue Note").asDetail()
+        val parts = PickText.parseDetail(d)
+        org.junit.Assert.assertTrue(parts.facts.any { it.startsWith("Label: Blue Note") })
+        org.junit.Assert.assertTrue(parts.facts.any { it.startsWith("Personnel:") })
+    }
+}
