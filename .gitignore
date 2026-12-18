@@ -18,7 +18,7 @@
 .cxx
 local.properties
 /app/src/main/jniLibs
-!releases/DynamoScrobble-v0.437-debug-signed.apk
+!releases/DynamoScrobble-v0.438-debug-signed.apk
 
 # Local AI-session handover log (contains personal paths; keep out of the public repo)
 STANDING_LOG.md
