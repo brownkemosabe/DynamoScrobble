@@ -105,8 +105,8 @@ class PickTextTest {
     @Test fun autoRefreshOnlyWhenOlderThanSixHoursOrEarlierDay() {
         val utc = TimeZone.getTimeZone("UTC")
         val noon = 1_765_972_800_000L // 17 Dec 2025 12:00 UTC
-        assertFalse(PickText.needsAutoRefresh(noon - 5 * 3_600_000L, noon, utc))
-        assertTrue(PickText.needsAutoRefresh(noon - 7 * 3_600_000L, noon, utc))
+        assertFalse(PickText.needsAutoRefresh(noon - 1 * 3_600_000L, noon, utc))
+        assertTrue(PickText.needsAutoRefresh(noon - 3 * 3_600_000L, noon, utc))
         assertTrue(PickText.needsAutoRefresh(noon - 13 * 3_600_000L, noon, utc))
         assertTrue(PickText.needsAutoRefresh(0L, noon, utc))
     }

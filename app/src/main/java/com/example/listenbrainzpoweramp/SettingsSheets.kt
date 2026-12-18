@@ -367,15 +367,14 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Find Similar and Explore now say what you are looking at, and Refresh returns to your own picks.",
-        "Trends switches between 7 and 30 days faster.",
+        "Discover refreshes when you open it if your picks are over 2 hours old (was 6), so recent plays reach your recommendations sooner.",
+        "Longer rows: Recommended Artists and Deep Cuts now hold up to 20 cards, and other rows grow when more matches exist.",
+        "A refresh can take about a minute because it looks up more records.",
     )
     val bugFixes = listOf(
-        "Discover no longer crashes on phones whose saved data was missing a table. It repairs itself on launch.",
-        "A storage problem can no longer crash Discover or stop the app from opening.",
-        "Trends shows placeholders, not the previous range's numbers, while a new range loads.",
-        "The Now card says \"Last sent from this phone\", so it no longer seems to contradict plays that arrived by sync.",
-        "Saved artists in your Listening Crate show an artist picture and a single title.",
+        "One artist can no longer fill the feed: at most 3 albums or tracks per artist.",
+        "Greatest-hits, best-of and bootleg releases no longer show up as discoveries.",
+        "Your wantlist picks stay the same all day instead of reshuffling on every refresh.",
     )
 }
 

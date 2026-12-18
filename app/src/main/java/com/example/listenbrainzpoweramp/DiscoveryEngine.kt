@@ -207,7 +207,7 @@ class DiscoveryEngine(
         val chosenLabel = iconicLabels.random()
 
         if (discogsToken.isNotBlank()) {
-            discogsClient.searchLandmarkReleasesByStyle(discogsToken, chosenStyle, limit = 6).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByStyle(discogsToken, chosenStyle, limit = 10).forEach { rel ->
                 val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
                 val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
@@ -228,7 +228,7 @@ class DiscoveryEngine(
                     )
                 )
             }
-            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 6).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 10).forEach { rel ->
                 val styleHint = rel.styles.take(2).joinToString(", ")
                 val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
@@ -263,7 +263,7 @@ class DiscoveryEngine(
                     mode = "hard",
                     token = lbToken,
                     excludeKeys = allPlayedKeys + recentRows.map { "${it.normArtist}|${it.normTitle}" }.toSet(),
-                    limit = 8,
+                    limit = 14,
                 )
             )
         }
@@ -395,10 +395,17 @@ class DiscoveryEngine(
         val topGenreHint = trends30d.genres.firstOrNull { !it.name.equals("Unclassified", true) }?.name
             ?: seedProfile.topGenres.firstOrNull()
 
+        val perArtistCount = mutableMapOf<String, Int>()
         fun addIfNew(pick: DiscoveryPick) {
             val k = TrackNormalizer.buildKey(pick.artist, pick.title)
             if (k in dismissedKeys) return
             if (pick.lane == "Fresh" && PickText.isNoiseRelease(pick.title)) return
+            if (pick.entityType == "album" && pick.reason != "On your wantlist" && PickText.isCompilationRelease(pick.album.ifBlank { pick.title })) return
+            // One favourite's circle must not fill every row: at most 3 album or track picks per artist across the whole feed.
+            if (pick.entityType != "artist") {
+                val ak = TrackNormalizer.normalizeArtist(pick.artist)
+                if ((perArtistCount[ak] ?: 0) >= 3) return
+            }
             if (pick.lane == "Albums Worth Hearing" && pick.entityType == "album") {
                 val albKey = "${TrackNormalizer.normalizeArtist(pick.artist)}|${TrackNormalizer.normalizeTitle(pick.album.ifBlank { pick.title })}"
                 if (albKey in scrobbledAlbumKeys) return
@@ -406,6 +413,10 @@ class DiscoveryEngine(
             val alreadyHeardTrack = pick.entityType == "track" && k in allPlayedKeys
             if (k !in seenKeys && !alreadyHeardTrack && pick.artist.isNotBlank() && pick.title.isNotBlank()) {
                 seenKeys.add(k)
+                if (pick.entityType != "artist") {
+                    val ak = TrackNormalizer.normalizeArtist(pick.artist)
+                    perArtistCount[ak] = (perArtistCount[ak] ?: 0) + 1
+                }
                 picks.add(pick)
             }
         }
@@ -446,7 +457,7 @@ class DiscoveryEngine(
             (trends30d.topArtists.take(4).map { it.name } +
                 discogsCollection.map { it.artist }.distinct().shuffled().take(2) +
                 seedProfile.entries.filter { "SPOTIFY" in it.sourceMask || "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }
-                    .shuffled().take(5).map { it.displayArtist }).distinct().take(7)
+                    .shuffled().take(5).map { it.displayArtist }).distinct().take(10)
         }
 
         // 0b. RECOMMENDED ARTISTS (similar-artist consensus) + collaborators of your top artist
@@ -462,16 +473,16 @@ class DiscoveryEngine(
                 val recKeys = mutableListOf<String>()
                 // Seeds are looked up three at a time, then replayed in order, so the 12-artist cap still stops the work early.
                 for (chunk in seedArtistsForRecs.chunked(3)) {
-                    if (recKeys.size >= 12) break
+                    if (recKeys.size >= 20) break
                     val perSeed = chunk.map { seedArt ->
-                        async { runCatching { consensusSimilarArtists(seedArt, lastFmApiKey, knownArtistKeys, artistEnao, limit = 12) }.getOrDefault(emptyList()) }
+                        async { runCatching { consensusSimilarArtists(seedArt, lastFmApiKey, knownArtistKeys, artistEnao, limit = 16) }.getOrDefault(emptyList()) }
                     }.awaitAll()
                     for ((i, seedArt) in chunk.withIndex()) {
-                        if (recKeys.size >= 12) break
+                        if (recKeys.size >= 20) break
                         var taken = 0
                         for (rel in perSeed[i]) {
                             val relKey = TrackNormalizer.normalizeArtist(rel.name)
-                            if (relKey in recKeys || taken >= 6) continue
+                            if (relKey in recKeys || taken >= 8) continue
                             recKeys.add(relKey)
                             taken++
                             // Tags belong to the recommended artist only if we hold them; the seed's tags are context, not a label.
@@ -536,7 +547,7 @@ class DiscoveryEngine(
                         .distinct().take(3)
                     val albums = mutableListOf<DiscoveryPick>()
                     for (st in albumStyles) {
-                        discogsClient.searchLandmarkReleasesByStyle(discogsToken, st, limit = 6).forEach { rel ->
+                        discogsClient.searchLandmarkReleasesByStyle(discogsToken, st, limit = 10).forEach { rel ->
                             val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                             val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
                             albums.add(
@@ -566,7 +577,7 @@ class DiscoveryEngine(
                     } else {
                         "1970-1998"
                     }
-                    discogsClient.searchLandmarkReleasesByEraAndStyle(discogsToken, eraStyle, eraWindow, limit = 6).forEach { rel ->
+                    discogsClient.searchLandmarkReleasesByEraAndStyle(discogsToken, eraStyle, eraWindow, limit = 10).forEach { rel ->
                         val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                         out.add(
                             DiscoveryPick(
@@ -726,13 +737,13 @@ class DiscoveryEngine(
         val collabLane = lane("listeners-like-you") { if (lbUsername.isNotBlank()) fetchCollaborativePicks(lbUsername, allPlayedKeys) else emptyList() }
 
         // 6. DEEP CUTS (own lane, never replaces main picks)
-        val deepLane = lane("deep-cuts") { enrichWithAlbumNotes(generateDeepCutPicks(lbToken, discogsToken).take(12), discogsToken, max = 3) }
+        val deepLane = lane("deep-cuts") { enrichWithAlbumNotes(generateDeepCutPicks(lbToken, discogsToken).take(20), discogsToken, max = 3) }
 
         // 7. Your Discogs wantlist
         val wantLane = lane("wantlist") {
             if (discogsToken.isNotBlank() && discogsUser.isNotBlank()) {
                 runCatching { discogsClient.fetchOwned(discogsToken, discogsUser, wantlist = true, maxPages = 1) }.getOrDefault(emptyList())
-                    .shuffled().take(4).map { w ->
+                    .shuffled(java.util.Random(java.time.LocalDate.now().toEpochDay())).take(4).map { w ->
                         val (g, s) = TagEnrichmentEngine.splitGenresAndStyles(w.genres + w.styles)
                         DiscoveryPick(
                             artist = w.artist, title = w.album, album = w.album, lane = "Albums Worth Hearing",
@@ -782,7 +793,7 @@ class DiscoveryEngine(
      * ListenBrainz collaborative-filtering recommendations (tracks that listeners with a similar history play),
      * resolved to names through the MetaBrainz metadata API. Only tracks you have never played are kept.
      */
-    private suspend fun fetchCollaborativePicks(username: String, playedKeys: Set<String>, limit: Int = 12): List<DiscoveryPick> {
+    private suspend fun fetchCollaborativePicks(username: String, playedKeys: Set<String>, limit: Int = 20): List<DiscoveryPick> {
         val enc = URLEncoder.encode(username.trim(), "UTF-8").replace("+", "%20")
         val recReq = Request.Builder()
             .url("https://api.listenbrainz.org/1/cf/recommendation/user/$enc/recording?count=100")

@@ -2,6 +2,16 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.436] - 2026-12-18
+### What's New
+- Discover refreshes when you open it if your picks are over 2 hours old (was 6), so recent plays reach your recommendations sooner. Today's Picks still change at midnight.
+- Longer rows: Recommended Artists and Deep Cuts now hold up to 20 cards, and other rows grow when more matches exist. A refresh can take about a minute.
+
+### Bug Fixes
+- At most 3 albums or tracks per artist across the whole feed.
+- Greatest-hits, best-of and bootleg releases are no longer offered as discoveries. Live albums stay.
+- Wantlist picks stay the same all day instead of reshuffling on every refresh.
+
 ## [0.435] - 2026-12-18
 ### What's New
 - Find Similar and Explore now say what you are looking at, and Refresh returns to your own picks.

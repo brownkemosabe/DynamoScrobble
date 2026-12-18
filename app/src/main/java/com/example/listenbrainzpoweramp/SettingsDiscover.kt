@@ -514,7 +514,7 @@ internal fun SettingsActivity.loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>
     return picks to prefs.getLong("discover_cache_at", 0L)
 }
 
-/** Opening Discover: show saved picks at once; refresh only if they are from an earlier day or over 6 hours old. */
+/** Opening Discover: show saved picks at once; refresh only if they are from an earlier day or over 2 hours old. */
 internal fun SettingsActivity.onDiscoverTabOpened() {
     maybeShowDiscogsBanner()
     if (cachedDiscoveryPicks.isEmpty()) {
@@ -846,7 +846,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 sec.findViewById<TextView>(R.id.tv_crate_section_sub).text = subtitle
                 sec.findViewById<TextView>(R.id.tv_crate_section_count).text = "${items.size}"
                 val rv = sec.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel)
-                items.take(8).forEach { p ->
+                items.take(20).forEach { p ->
                     artRepo.prefetch(
                         scope = lifecycleScope,
                         entityType = if (p.entityType == "artist") "artist" else "album",

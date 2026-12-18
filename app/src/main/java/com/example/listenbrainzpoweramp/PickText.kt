@@ -202,10 +202,10 @@ object PickText {
         return "Updated $whenText • $picks picks"
     }
 
-    /** True when picks saved at [savedAt] should be refreshed on opening Discover: older than 6 h, or from an earlier calendar day. */
+    /** True when picks saved at [savedAt] should be refreshed on opening Discover: older than 2 h, or from an earlier calendar day. */
     fun needsAutoRefresh(savedAt: Long, now: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Boolean {
         if (savedAt <= 0L) return true
-        if (now - savedAt > 6L * 3_600_000L) return true
+        if (now - savedAt > 2L * 3_600_000L) return true
         return !sameDay(savedAt, now, zone)
     }
 
@@ -225,6 +225,10 @@ object PickText {
 
     /** Demos, alternate takes, remasters and radio edits are not new releases. */
     fun isNoiseRelease(title: String): Boolean = NOISE_RELEASE.containsMatchIn(title)
+
+    private val COMPILATION_RELEASE = Regex("\\b(greatest hits|best of|the very best|bootleg|anthology|essential collection|hits collection)\\b", RegexOption.IGNORE_CASE)
+    /** Compilations and bootlegs are not discoveries. Live albums are kept on purpose: a good live record is a real find. */
+    fun isCompilationRelease(title: String): Boolean = COMPILATION_RELEASE.containsMatchIn(title)
 
     fun yearsAgoText(years: Int): String = if (years == 1) "1 year ago" else "$years years ago"
 
