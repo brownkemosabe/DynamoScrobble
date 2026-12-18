@@ -115,6 +115,7 @@ internal fun SettingsActivity.renderTrends() {
             tvKpiArtists.text = formatPlayCount(0)
             tvKpiPeak.text = "-"
             trendsClockBars.removeAllViews()
+            renderActivityStrip(emptyList(), rangeDays)
             trendsPillarsContainer.removeAllViews()
             tvTrendsPillars.visibility = View.GONE
             val exploreGenres = listOf(
@@ -183,6 +184,9 @@ internal fun SettingsActivity.renderTrends() {
             bar.background = bg
             trendsClockBars.addView(bar)
         }
+
+        // 1b. Listening activity strip: plays per day, folded into at most 30 bars.
+        renderActivityStrip(report.dailyCounts, rangeDays)
 
         // 2. Standard Genres (canonical broad genres only, never blended with specific styles)
         trendsPillarsContainer.removeAllViews()
@@ -329,6 +333,20 @@ internal fun SettingsActivity.renderTrends() {
             }
             col.addView(titleTv)
             col.addView(subTv)
+            // Bar scaled to the most-played track (longest bar = 100%), so the differences are readable.
+            val topCount = report.topTracks.firstOrNull()?.count ?: t.count
+            val share = TrendsCalculator.pctOf(t.count, topCount)
+            val bar = LinearLayout(this@renderTrends).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply { topMargin = dp(4) }
+                weightSum = 100f
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(0xFF232838.toInt()) }
+                addView(View(this@renderTrends).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, share.toFloat())
+                    background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(currentAccentColor()) }
+                })
+            }
+            col.addView(bar)
             val playBtn = MaterialButton(this@renderTrends, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = getString(R.string.card_play)
                 textSize = 11f
@@ -621,6 +639,136 @@ internal fun SettingsActivity.runFullBackfillSync(fromSettings: Boolean = false)
         val summary = summaryWithLiveCount(stored, total)
         tvTrendsSyncStatus.text = summary
         Toast.makeText(this@runFullBackfillSync, summary, Toast.LENGTH_LONG).show()
+        (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+        renderTrends()
+        renderNowLiveHistory()
+    }
+}
+
+
+/** Draws the listening-activity strip. Weekly bars for a year, monthly-ish for all time, daily for 7 and 30 days; at most 30 bars. */
+internal fun SettingsActivity.renderActivityStrip(daily: List<Pair<Long, Int>>, rangeDays: Int) {
+    val bars = findViewById<LinearLayout>(R.id.trends_activity_bars) ?: return
+    val caption = findViewById<TextView>(R.id.trends_activity_caption) ?: return
+    bars.removeAllViews()
+    // 7 and 30 day ranges always draw every day of the range (empty days included), so a quiet week does not look like a busy one.
+    val padded = if (rangeDays in 1..31) {
+        val tz = java.util.TimeZone.getDefault()
+        val nowSec = System.currentTimeMillis() / 1000L
+        val todayLocal = nowSec + tz.getOffset(nowSec * 1000L) / 1000L
+        val today = todayLocal - Math.floorMod(todayLocal, 86_400L)
+        val byDay = daily.toMap()
+        (rangeDays - 1 downTo 0).map { d -> (today - d * 86_400L) to (byDay[today - d * 86_400L] ?: 0) }
+    } else daily
+    val buckets = TrendsCalculator.bucketDays(padded, 30)
+    if (buckets.isEmpty() || buckets.all { it.second == 0 }) {
+        caption.text = getString(R.string.trends_activity_empty)
+        bars.contentDescription = getString(R.string.trends_activity_empty)
+        return
+    }
+    val max = buckets.maxOf { it.second }.coerceAtLeast(1)
+    val peakIdx = buckets.indices.maxByOrNull { buckets[it].second } ?: 0
+    val fmt = java.text.SimpleDateFormat("d MMM yyyy", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+    fun label(i: Int): String = "${fmt.format(java.util.Date(buckets[i].first * 1000L))} \u2022 ${formatPlayCount(buckets[i].second)} plays"
+    buckets.forEachIndexed { i, b ->
+        val hDp = if (b.second == 0) 2 else 6 + (48 * b.second / max)
+        bars.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(hDp), 1f).apply { marginStart = dp(1); marginEnd = dp(1) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(2).toFloat()
+                setColor(if (i == peakIdx) currentAccentColor() else if (b.second > 0) 0xFF3E4458.toInt() else 0xFF181A22.toInt())
+            }
+            setOnClickListener { caption.text = label(i) }
+        })
+    }
+    caption.text = "Busiest: " + label(peakIdx)
+    bars.contentDescription = "Listening activity, peak " + label(peakIdx)
+}
+
+
+/**
+ * One-shot import of a listening-history export (JSON, JSONL or CSV) chosen through the system file picker.
+ * Nothing leaves the phone. The user sees a preview with the skip counts and confirms before any row is written.
+ */
+internal fun SettingsActivity.runHistoryImport(uri: Uri) {
+    lifecycleScope.launch {
+        val parsed = withContext(Dispatchers.IO) {
+            runCatching {
+                // Read through a byte counter: some providers report no length, so the cap must hold while reading.
+                val cap = 32L * 1024L * 1024L
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > cap) return@runCatching null
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: return@runCatching null
+                SelfHostedHistoryParser.parse(String(bytes, Charsets.UTF_8), uri.lastPathSegment.orEmpty())
+            }.getOrNull()
+        }
+        if (isFinishing || isDestroyed) return@launch
+        if (parsed == null) {
+            androidx.appcompat.app.AlertDialog.Builder(this@runHistoryImport)
+                .setTitle("Could not read the file")
+                .setMessage("The file is unreadable or larger than 32 MB. Nothing was imported.")
+                .setPositiveButton("OK", null).show()
+            return@launch
+        }
+        val skipped = parsed.skippedNoIdentity + parsed.skippedNoTime + parsed.skippedBadTime
+        if (parsed.listens.isEmpty()) {
+            androidx.appcompat.app.AlertDialog.Builder(this@runHistoryImport)
+                .setTitle("Nothing to import")
+                .setMessage("No usable plays were found. Skipped: $skipped (no artist or title ${parsed.skippedNoIdentity}, no time ${parsed.skippedNoTime}, bad time ${parsed.skippedBadTime}).")
+                .setPositiveButton("OK", null).show()
+            return@launch
+        }
+        val df = java.text.SimpleDateFormat("d MMM yyyy", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        val range = "${df.format(java.util.Date(parsed.minTs * 1000L))} to ${df.format(java.util.Date(parsed.maxTs * 1000L))}"
+        val extra = buildString {
+            if (skipped > 0) append("\n$skipped rows skipped (no artist or title ${parsed.skippedNoIdentity}, no time ${parsed.skippedNoTime}, bad time ${parsed.skippedBadTime}).")
+            if (parsed.duplicatesInFile > 0) append("\n${parsed.duplicatesInFile} duplicates inside the file are ignored.")
+            if (parsed.truncated > 0) append("\nThe file is very large: ${parsed.truncated} rows beyond the first 200,000 are not imported.")
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this@runHistoryImport)
+            .setTitle("Import ${formatPlayCount(parsed.listens.size)} plays?")
+            .setMessage("$range.$extra\n\nThe file stays on this phone. Plays already in your history, identical to the second, are skipped.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Import") { _, _ -> commitHistoryImport(parsed) }
+            .show()
+    }
+}
+
+private fun SettingsActivity.commitHistoryImport(parsed: ImportParseResult) {
+    tvTrendsSyncStatus.text = "Importing ${formatPlayCount(parsed.listens.size)} plays..."
+    lifecycleScope.launch {
+        val inserted = withContext(Dispatchers.IO) {
+            var total = 0
+            parsed.listens.chunked(500).forEach { chunk ->
+                val rows = chunk.map { l ->
+                    HistoryListenRow(
+                        id = 0L, source = "Import", artist = l.artist, title = l.title, album = l.album,
+                        normArtist = TrackNormalizer.normalizeArtist(l.artist), normTitle = TrackNormalizer.normalizeTitle(l.title),
+                        durationMs = 0L, listenedAt = l.listenedAt, recordingMbid = l.recordingMbid, releaseMbid = "",
+                        spotifyUri = l.spotifyUri, genres = emptyList(), pillar = "", theme = "", loved = false,
+                    )
+                }
+                total += db.insertHistoryExact(rows)
+            }
+            total
+        }
+        if (isFinishing || isDestroyed) return@launch
+        val already = parsed.listens.size - inserted
+        val summary = "Import: +${formatPlayCount(inserted)} added, ${formatPlayCount(already)} already in your history"
+        PreferenceManager.getDefaultSharedPreferences(this@commitHistoryImport)
+            .edit().putString("last_history_import_summary", summary).apply()
+        tvTrendsSyncStatus.text = summary
+        Toast.makeText(this@commitHistoryImport, summary, Toast.LENGTH_LONG).show()
         (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
         renderTrends()
         renderNowLiveHistory()

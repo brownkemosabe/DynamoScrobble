@@ -52,6 +52,8 @@ class TagEnrichmentEngine(
             if (norm.isBlank()) continue
             val existing = db.getArtistTags(norm)
             val alreadyHasDiscogs = existing?.enaoCluster?.endsWith("|dg") == true
+            // An artist that had no tags is not asked again for a week (otherwise every refresh repeats the same calls).
+            if (existing != null && existing.tags.isEmpty() && (now - existing.updatedAt) < 7L * 24L * 3600L) continue
             if (existing != null && (now - existing.updatedAt) < ttl && existing.tags.isNotEmpty() &&
                 (discogsToken.isBlank() || alreadyHasDiscogs)
             ) {
@@ -167,6 +169,9 @@ class TagEnrichmentEngine(
             .take(limit)
             .map { (k, _) -> k.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() } }
     }
+
+    /** Bundled genre map as plain coordinates (lower-case genre name to x, y), for genre-drift suggestions. */
+    fun enaoCoords(): Map<String, Pair<Double, Double>> = enaoMap.mapValues { it.value.x to it.value.y }
 
     fun findExtrapolatedGenre(targetX: Double, targetY: Double, excludeGenres: Set<String>): String? {
         val cx = targetX.coerceIn(0.0, 1.0)

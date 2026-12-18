@@ -24,6 +24,11 @@
             app:key="import_apple_zip"
             app:title="Import Apple Music history"
             app:summary="Load your Apple Music Play Activity CSV or ZIP export" />
+
+        <Preference
+            app:key="import_history_file"
+            app:title="Import history file (JSON or CSV)"
+            app:summary="Load a listening-history export from another app into Trends" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Listening List Export">

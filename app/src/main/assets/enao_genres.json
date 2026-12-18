@@ -6,6 +6,7 @@
     "indie folk": {"x": 0.24, "y": 0.36, "cluster": "Acoustic"},
     "americana": {"x": 0.25, "y": 0.42, "cluster": "Acoustic"},
     "country": {"x": 0.30, "y": 0.56, "cluster": "Acoustic"},
+    "neoclassical": {"x": 0.12, "y": 0.22, "cluster": "Classical"},
     "classical": {"x": 0.08, "y": 0.18, "cluster": "Classical"},
     "indian classical": {"x": 0.10, "y": 0.22, "cluster": "Indian & World"},
     "hindustani": {"x": 0.11, "y": 0.20, "cluster": "Indian & World"},

@@ -485,6 +485,44 @@ class DynamoDbHelper private constructor(context: Context) :
     }
 
     // --- History ---
+    /**
+     * Import path. Unlike [insertHistoryBatch] there is no 180 s window and no metadata update, so two genuine plays 90 s apart
+     * both survive. A row is skipped only when the same artist and title already exist within 3 s from ANY source (so importing
+     * an export of what is already synced adds nothing), or when it is identical to an earlier import row.
+     * The Listening List is not touched. Returns how many rows were new.
+     */
+    fun insertHistoryExact(items: List<HistoryListenRow>): Int {
+        if (items.isEmpty()) return 0
+        val db = writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            for (item in items) {
+                // Already synced from another source (ListenBrainz, Last.fm, a player)? Same artist, title and second (+-3 s): skip.
+                var dup = false
+                db.rawQuery(
+                    "SELECT 1 FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at BETWEEN ? AND ? LIMIT 1",
+                    arrayOf(item.normArtist, item.normTitle, (item.listenedAt - 3L).toString(), (item.listenedAt + 3L).toString()),
+                ).use { c -> dup = c.moveToFirst() }
+                if (dup) continue
+                val cv = ContentValues().apply {
+                    put("source", item.source); put("artist", item.artist); put("title", item.title); put("album", item.album)
+                    put("norm_artist", item.normArtist); put("norm_title", item.normTitle)
+                    put("duration_ms", item.durationMs); put("listened_at", item.listenedAt)
+                    put("recording_mbid", item.recordingMbid); put("release_mbid", item.releaseMbid)
+                    put("artist_mbids_json", "[]"); put("spotify_uri", item.spotifyUri)
+                    put("genres_json", JSONArray(item.genres).toString())
+                    put("pillar", item.pillar); put("theme", item.theme); put("loved", if (item.loved) 1 else 0)
+                }
+                if (db.insertWithOnConflict("scrobble_history", null, cv, SQLiteDatabase.CONFLICT_IGNORE) > 0L) inserted += 1
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return inserted
+    }
+
     fun insertHistoryBatch(items: List<HistoryListenRow>, dedupWindowSec: Long = 120L): Int {
         if (items.isEmpty()) return 0
         val db = writableDatabase

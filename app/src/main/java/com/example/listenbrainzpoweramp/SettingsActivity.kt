@@ -52,6 +52,7 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
     internal lateinit var spotifyZipPicker: ActivityResultLauncher<Array<String>>
     internal lateinit var appleMusicPicker: ActivityResultLauncher<Array<String>>
+    internal lateinit var importHistoryPicker: ActivityResultLauncher<Array<String>>
     internal lateinit var exportCsvLauncher: ActivityResultLauncher<String>
     internal lateinit var exportJsonLauncher: ActivityResultLauncher<String>
     internal lateinit var exportJspfLauncher: ActivityResultLauncher<String>
@@ -265,6 +266,13 @@ class SettingsActivity : AppCompatActivity() {
             registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
                     runAppleMusicImport(uri)
+                }
+            }
+
+        importHistoryPicker =
+            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    runHistoryImport(uri)
                 }
             }
 
@@ -759,6 +767,10 @@ class SettingsActivity : AppCompatActivity() {
 
     fun launchSpotifyZipPicker() {
         spotifyZipPicker.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*"))
+    }
+
+    fun launchImportHistoryPicker() {
+        importHistoryPicker.launch(arrayOf("application/json", "text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream", "*/*"))
     }
 
     fun launchAppleMusicPicker() {
@@ -1412,6 +1424,10 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("import_spotify_zip")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchSpotifyZipPicker()
+                true
+            }
+            findPreference<Preference>("import_history_file")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchImportHistoryPicker()
                 true
             }
             findPreference<Preference>("import_apple_zip")?.setOnPreferenceClickListener {

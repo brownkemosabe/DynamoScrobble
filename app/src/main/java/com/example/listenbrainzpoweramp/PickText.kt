@@ -29,6 +29,17 @@ object PickText {
 
     fun fansOf(seed: String) = "Fans of $seed"
 
+    /** One factual line for a card: only what the data holds (label, year). Empty when nothing is known, never filler. */
+    fun sleeveLine(label: String, year: String): String {
+        val l = label.trim(); val y = year.trim()
+        return when {
+            l.isNotEmpty() && y.isNotEmpty() -> "$y, $l."
+            l.isNotEmpty() -> "On $l."
+            y.isNotEmpty() -> "$y."
+            else -> ""
+        }
+    }
+
     /**
      * Reason for a pick drawn from one of the listener's genres. The finer tag is only named when it adds something:
      * "Jazz" + "jazz" reads "Because you play a lot of Jazz", "Alternative" + "alternative rock" reads

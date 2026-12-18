@@ -33,6 +33,8 @@ data class TrendsReport(
     val hourlyCounts: List<Int> = List(24) { 0 },
     val avgEnaoX: Double? = null,
     val avgEnaoY: Double? = null,
+    /** Plays per local day: (local midnight written as epoch seconds, count), sorted by day. Drives the activity strip. */
+    val dailyCounts: List<Pair<Long, Int>> = emptyList(),
 )
 
 data class EvolutionSnapshot(
@@ -44,6 +46,22 @@ data class EvolutionSnapshot(
 )
 
 object TrendsCalculator {
+
+    /**
+     * Folds per-day counts into at most [maxBuckets] equal spans of days (the last bucket may be shorter), so a year or a whole
+     * history draws as a fixed, small number of bars. Empty days between the first and last day count as zero. Sums are preserved.
+     */
+    fun bucketDays(days: List<Pair<Long, Int>>, maxBuckets: Int): List<Pair<Long, Int>> {
+        if (days.isEmpty() || maxBuckets <= 0) return emptyList()
+        val first = days.first().first; val last = days.last().first
+        val spanDays = (last - first) / 86_400L + 1
+        if (spanDays > 200_000L) return emptyList() // not a real listening range; never size an array from it
+        val per = ((spanDays + maxBuckets - 1) / maxBuckets).coerceAtLeast(1L)
+        val n = ((spanDays + per - 1) / per).toInt()
+        val sums = IntArray(n)
+        for ((d, c) in days) sums[((d - first) / 86_400L / per).toInt().coerceIn(0, n - 1)] += c
+        return List(n) { i -> (first + i.toLong() * per * 86_400L) to sums[i] }
+    }
 
     fun compute(
         rows: List<HistoryListenRow>,
@@ -74,6 +92,8 @@ object TrendsCalculator {
         val genreCounts = mutableMapOf<String, Int>()
         val styleCounts = mutableMapOf<String, Int>()
         val hourCounts = IntArray(24)
+        val dayCounts = java.util.TreeMap<Long, Int>() // key: local midnight, expressed as if UTC
+        val tz = java.util.TimeZone.getDefault()
         var sumEnaoX = 0.0
         var sumEnaoY = 0.0
         var enaoSamples = 0
@@ -84,6 +104,7 @@ object TrendsCalculator {
 
         for (r in rows) {
             total += 1
+            if (r.listenedAt > 0L) { val local = r.listenedAt + tz.getOffset(r.listenedAt * 1000L) / 1000L; val day = local - Math.floorMod(local, 86_400L); dayCounts[day] = (dayCounts[day] ?: 0) + 1 }
             totalMs += if (r.durationMs > 0L) r.durationMs else 210_000L
             artistCounts[r.normArtist] = (artistCounts[r.normArtist] ?: 0) + 1
             artistDisplay.putIfAbsent(r.normArtist, r.artist)
@@ -182,6 +203,7 @@ object TrendsCalculator {
             hourlyCounts = hourCounts.toList(),
             avgEnaoX = if (enaoSamples > 0) sumEnaoX / enaoSamples else null,
             avgEnaoY = if (enaoSamples > 0) sumEnaoY / enaoSamples else null,
+            dailyCounts = dayCounts.entries.map { it.key to it.value },
         )
     }
 

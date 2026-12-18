@@ -653,6 +653,21 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                 }
                 return@launch
             }
+            // Give genre-less picks a real genre before drawing: look up the artists' tags once (cached for 30 days).
+            if (lfmKey.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                        runCatching {
+                            val tagsNow = db.getAllArtistTagsMap()
+                            val canon = DailyPicksStore.canon(this@refreshDiscoverPicks).first.associate { DailyPicker.artistKey(it.name) to it.genre }
+                            val need = picks.filter { it.entityType != "history" && it.genres.isEmpty() &&
+                                ArtistGenre.resolve(it.artist, { k -> tagsNow[k]?.tags }, canon).isBlank() }
+                                .map { it.artist }.distinct().take(30)
+                            if (need.isNotEmpty()) tagEngine.enrichTopArtists(lastFmApiKey = lfmKey, artists = need, maxToFetch = 30)
+                        }
+                    }
+                }
+            }
             if (!deepCutsOnly) { discoverCustomPicks = false; discoverFocusLabel = "" }
             cachedDiscoveryPicks = picks
             saveDiscoverPicks(picks, stamp = !deepCutsOnly)
@@ -692,7 +707,16 @@ internal fun SettingsActivity.renderDiscoverCards() {
             // Genre line for artist and recommendation cards that carry none: the artist's own tags, then the bundled list.
             val tagsMap = db.getAllArtistTagsMap()
             val canonGenres = DailyPicksStore.canon(this@renderDiscoverCards).first.associate { DailyPicker.artistKey(it.name) to it.genre }
-            val resolver: (DiscoveryPick) -> String = { p -> ArtistGenre.resolve(p.artist, { k -> tagsMap[k]?.tags }, canonGenres) }
+            val resolver: (DiscoveryPick) -> String = { p ->
+                // Every card names a genre: the artist's own tags, then the bundled list, then the pick's styles, then the genre of
+                // the artist it was recommended from ("Fans of X" / "Similar to X"), which is the neighbourhood it belongs to.
+                ArtistGenre.resolve(p.artist, { k -> tagsMap[k]?.tags }, canonGenres)
+                    .ifBlank { GenreVocab.fromTags(p.styles) }
+                    .ifBlank {
+                        val seed = Regex("^(?:Fans of|Similar to) (.+)$").find(p.reason.trim())?.groupValues?.get(1).orEmpty()
+                        if (seed.isBlank()) "" else ArtistGenre.resolve(seed, { k -> tagsMap[k]?.tags }, canonGenres)
+                    }
+            }
             DiscoverRenderData(saved, txt, daily, resolver)
         }
         if (isFinishing || isDestroyed) return@launch
@@ -988,10 +1012,11 @@ internal fun SettingsActivity.renderDiscoverCards() {
 
             val byLane = cachedDiscoveryPicks.groupBy { it.lane }
             addCarousel("Today in Music History", "Concerts, release anniversaries, awards and anecdotes", byLane["Today History"].orEmpty())
-            addCarousel("Recommended Artists", "New artists close to your favourites", byLane["Recommended Artists"].orEmpty(), isRecommendedArtists = true)
+            addCarousel("Recommended Artists", seedSubtitle(byLane["Recommended Artists"].orEmpty(), "New artists close to %s", "New artists close to your favourites"), byLane["Recommended Artists"].orEmpty(), isRecommendedArtists = true)
             addCarousel("Albums Worth Hearing", "Recommended albums you haven't scrobbled yet", byLane["Albums Worth Hearing"].orEmpty())
-            addCarousel("Because You Listen", "Artists and tracks like what you played lately", byLane["Builds On"].orEmpty())
+            addCarousel("Because You Listen", seedSubtitle(byLane["Builds On"].orEmpty(), "Because you played %s lately", "Artists and tracks like what you played lately"), byLane["Builds On"].orEmpty())
             addCarousel("New Releases", "New releases from artists you play or follow", byLane["Fresh"].orEmpty())
+            addCarousel("Genre Drift", driftSubtitle(byLane["Genre Drift"].orEmpty()), byLane["Genre Drift"].orEmpty())
             addCarousel("Styles, Bridges & Eras", "Nearby styles and decades to explore", byLane["Pathbreaking"].orEmpty())
             addCarousel(
                 "Listeners Like You",
@@ -1010,7 +1035,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
         val filtered = if (selectedDiscoverFilter == "Listeners Like You") {
             cachedDiscoveryPicks.filter { it.lane == "Listeners Like You" || it.lane == "Weekly Gems" }
         } else {
-            cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter }
+            cachedDiscoveryPicks.filter { it.lane == selectedDiscoverFilter || (selectedDiscoverFilter == "Pathbreaking" && it.lane == "Genre Drift") }
         }
         if (filtered.isEmpty()) {
             addEmptyDiscoverNote(getString(R.string.ui_nothing_here_yet_tap_refresh_o))
@@ -1250,7 +1275,7 @@ private class DiscoverCrateAdapter(
     private val localSaved = savedKeys.toMutableSet()
 
     data class CardTexts(val title: String, val artist: String, val meta: String)
-    data class LineSpec(val title: Int, val artist: Int, val meta: Int)
+    data class LineSpec(val title: Int, val artist: Int, val meta: Int, val blockPx: Int)
 
     /** The three text blocks of one card. Used both to bind the card and to measure the carousel before it is drawn. */
     private fun cardTexts(pick: DiscoveryPick): CardTexts {
@@ -1298,14 +1323,18 @@ private class DiscoverCrateAdapter(
                     .setMaxLines(mx).setEllipsize(android.text.TextUtils.TruncateAt.END).setIncludePad(true).build().lineCount
             }
         }
+        // Artist rows only carry a short reason, so they reserve at most two meta lines; album rows keep three for the facts.
+        val metaMax = if (items.all { it.entityType == "artist" }) 2 else 3
         var t = 0; var a = 0; var m = 0
         for (pick in items) {
             val x = cardTexts(pick)
             t = maxOf(t, count(x.title, pTitle, 2))
             a = maxOf(a, count(x.artist, pArtist, 2))
-            m = maxOf(m, count(x.meta, pMeta, 3))
+            m = maxOf(m, count(x.meta, pMeta, metaMax))
         }
-        LineSpec(t, a, m)
+        fun lineH(p: android.text.TextPaint): Int { val fm = p.fontMetricsInt; return fm.bottom - fm.top + fm.leading }
+        val margins = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, 7f, res.displayMetrics).toInt()
+        LineSpec(t, a, m, t * lineH(pTitle) + a * lineH(pArtist) + m * lineH(pMeta) + margins + (if (a + m > 0) margins else 0))
     }
 
     class VH(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
@@ -1315,6 +1344,7 @@ private class DiscoverCrateAdapter(
         val title: TextView = view.findViewById(R.id.tv_crate_title)
         val artist: TextView = view.findViewById(R.id.tv_crate_artist)
         val meta: TextView = view.findViewById(R.id.tv_crate_meta)
+        val textBlock: View = view.findViewById(R.id.crate_text_block)
         val btnPlay: MaterialButton = view.findViewById(R.id.btn_crate_play)
         val btnSave: MaterialButton = view.findViewById(R.id.btn_crate_save)
     }
@@ -1346,14 +1376,17 @@ private class DiscoverCrateAdapter(
         holder.badge.visibility = if (badgeLabel.isBlank()) View.GONE else View.VISIBLE
         val texts = cardTexts(pick)
         holder.title.text = texts.title
-        holder.title.minLines = spec.title.coerceAtLeast(1)
+        holder.title.minLines = 1
         holder.artist.text = texts.artist
-        // Every card in a carousel reserves the same lines, so all cards are the same height and Play/Save never clip.
-        holder.artist.visibility = if (spec.artist == 0) View.GONE else View.VISIBLE
-        holder.artist.minLines = spec.artist.coerceAtLeast(1)
+        // Blank lines are hidden, not reserved: text sits right under the title. Every card in a carousel still gets the same
+        // block height (minHeight), so cards match and Play/Save never clip; the spare height falls above the buttons.
+        holder.artist.minLines = 1
+        holder.artist.visibility = if (texts.artist.isBlank()) View.GONE else View.VISIBLE
         holder.meta.text = texts.meta
-        holder.meta.visibility = if (spec.meta == 0) View.GONE else View.VISIBLE
-        holder.meta.minLines = spec.meta.coerceAtLeast(1)
+        holder.meta.minLines = 1
+        holder.meta.maxLines = if (items.all { it.entityType == "artist" }) 2 else 3
+        holder.meta.visibility = if (texts.meta.isBlank()) View.GONE else View.VISIBLE
+        holder.textBlock.minimumHeight = spec.blockPx
 
         val key = TrackNormalizer.buildKey(pick.artist, pick.title)
         holder.btnSave.text = if (key in localSaved) "Saved" else "Save"
@@ -1375,6 +1408,7 @@ internal fun SettingsActivity.bindLaneBadge(tv: TextView, lane: String) {
         "Albums Worth Hearing" -> "Album Pick" to 0xFF2B2740.toInt()
         "Deep Cuts" -> "Deep Cuts" to 0xFF33261E.toInt()
         "Pathbreaking" -> "Styles & Eras" to 0xFF3E271E.toInt()
+        "Genre Drift" -> "Genre Drift" to 0xFF2A2B3F.toInt()
         "Fresh" -> "New Releases" to 0xFF1E3329.toInt()
         "Builds On" -> "Because You Listen" to 0xFF1F2D3D.toInt()
         "Weekly Gems" -> "Weekly Picks" to 0xFF2E223A.toInt()
@@ -1770,4 +1804,27 @@ internal fun cleanFormatInfo(raw: String): String {
     return raw.split(",").map { it.trim() }
         .filter { it.isNotBlank() && it.lowercase(java.util.Locale.US) !in noise }
         .distinct().joinToString(" • ")
+}
+
+
+/**
+ * Says why a row exists: the artists most picks in it came from ("Fans of X", "Similar to X"), e.g. "New artists close to A, B and C".
+ * Falls back to [fallback] when the picks do not name their source artist.
+ */
+internal fun seedSubtitle(items: List<DiscoveryPick>, template: String, fallback: String): String {
+    val rx = Regex("^(?:Fans of|Similar to) (.+)$")
+    val counts = LinkedHashMap<String, Int>()
+    for (p in items) rx.find(p.reason.trim())?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { counts[it] = (counts[it] ?: 0) + 1 }
+    val top = counts.entries.sortedByDescending { it.value }.take(3).map { it.key }
+    if (top.isEmpty()) return fallback
+    val names = when (top.size) { 1 -> top[0]; 2 -> "${top[0]} and ${top[1]}"; else -> "${top[0]}, ${top[1]} and ${top[2]}" }
+    return template.format(names)
+}
+
+
+/** Names the genres in the Genre Drift row and where each sits, e.g. "Desert Blues sits between Blues and Jazz, plus 2 more genres". */
+internal fun driftSubtitle(items: List<DiscoveryPick>): String {
+    val reasons = items.map { it.reason.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (reasons.isEmpty()) return "New genres that sit next to what you already play"
+    return if (reasons.size == 1) reasons[0] else "${reasons[0]}, plus ${reasons.size - 1} more genre${if (reasons.size == 2) "" else "s"}"
 }

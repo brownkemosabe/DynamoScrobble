@@ -52,7 +52,7 @@ class V0432FixesTest {
 
     @Test fun carouselReservesLinesInsteadOfGrowingAfterLayout() {
         val s = src("SettingsDiscover.kt")
-        assertTrue(s.contains("holder.title.minLines = spec.title"))
+        assertTrue("one reserved block height per carousel, no per-line gaps", s.contains("holder.textBlock.minimumHeight = spec.blockPx"))
         assertFalse("fixed-size carousels cannot grow for a taller card", s.contains("rv.setHasFixedSize(true)"))
         assertFalse(s.contains("equalizeHeights"))
     }

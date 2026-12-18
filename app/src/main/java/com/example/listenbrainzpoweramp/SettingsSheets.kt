@@ -367,14 +367,16 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Discover refreshes when you open it if your picks are over 2 hours old (was 6), so recent plays reach your recommendations sooner.",
-        "Longer rows: Recommended Artists and Deep Cuts now hold up to 20 cards, and other rows grow when more matches exist.",
-        "A refresh can take about a minute because it looks up more records.",
+        "Import a listening-history file (JSON, JSONL or CSV) from another app into Trends. You see a preview first, and the file stays on this phone.",
+        "Trends gains a Listening activity strip, and each top track shows a bar scaled to your most-played track.",
+        "Genre Drift: a new Discover row of genres that sit next to or between the ones you play (for example post-rock between progressive rock and neoclassical), with albums to start on.",
+        "Rows now say why they exist: \"New artists close to ...\" and \"Because you played ...\" name your own artists.",
+        "Every Discover card names a genre, and cards no longer have empty gaps between lines.",
     )
     val bugFixes = listOf(
-        "One artist can no longer fill the feed: at most 3 albums or tracks per artist.",
-        "Greatest-hits, best-of and bootleg releases no longer show up as discoveries.",
-        "Your wantlist picks stay the same all day instead of reshuffling on every refresh.",
+        "Recommended rows no longer repeat the same reason on every card: at most 5 picks per source artist.",
+        "Card text that only restated a label or style is replaced with real facts (year and record label) or left out.",
+        "Discover looks up missing genres when it refreshes, so fewer cards go without one.",
     )
 }
 

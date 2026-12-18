@@ -89,4 +89,24 @@ class DeviceRegressionTest {
         }
         assertTrue(PickText.dedupeReason("Because you love Jazz: jazz").isNotBlank())
     }
+
+    @Test
+    fun importInsertKeepsCloseRepeatsAndSkipsExactDuplicates() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "qa_import_${System.nanoTime()}.db"
+        val ctx = ScratchContext(base, name)
+        try {
+            val db = helperFor(ctx)
+            fun row(ts: Long) = HistoryListenRow(0L, "Import", "QA Band", "Song", "", "qa band", "song", 0L, ts, "", "", "", emptyList(), "", "", false)
+            // Two genuine plays 90 s apart both survive; the identical row is skipped; a second run adds nothing.
+            assertEquals(2, db.insertHistoryExact(listOf(row(1_700_000_000L), row(1_700_000_090L), row(1_700_000_000L))))
+            assertEquals(0, db.insertHistoryExact(listOf(row(1_700_000_000L), row(1_700_000_090L))))
+            // Already synced from another source within 3 s: an imported copy is skipped.
+            db.insertHistoryExact(listOf(row(1_700_100_000L).copy(source = "ListenBrainz")))
+            assertEquals(0, db.insertHistoryExact(listOf(row(1_700_100_001L))))
+            db.close()
+        } finally {
+            base.deleteDatabase(name)
+        }
+    }
 }

@@ -224,7 +224,7 @@ class DiscoveryEngine(
                         styles = sList.ifEmpty { listOf(chosenStyle) },
                         formatInfo = rel.cardLine(),
                         discogsMasterId = rel.masterId,
-                        editorialDetail = "A $chosenStyle release${if (rel.label.isNotBlank()) " on ${rel.label}" else ""}.",
+                        editorialDetail = PickText.sleeveLine(rel.label, rel.year),
                     )
                 )
             }
@@ -249,7 +249,7 @@ class DiscoveryEngine(
                         styles = sList,
                         formatInfo = rel.cardLine(),
                         discogsMasterId = rel.masterId,
-                        editorialDetail = "Catalog pressing on iconic imprint $chosenLabel${if (rel.year.isNotBlank()) " (${rel.year})" else ""}.",
+                        editorialDetail = PickText.sleeveLine(chosenLabel, rel.year),
                     )
                 )
             }
@@ -347,7 +347,7 @@ class DiscoveryEngine(
                         styles = sList,
                         formatInfo = rel.cardLine(),
                         discogsMasterId = rel.masterId,
-                        editorialDetail = "Essential $tag release${if (rel.label.isNotBlank()) " via ${rel.label}" else ""}.",
+                        editorialDetail = PickText.sleeveLine(rel.label, rel.year),
                     )
                 )
             }
@@ -396,11 +396,16 @@ class DiscoveryEngine(
             ?: seedProfile.topGenres.firstOrNull()
 
         val perArtistCount = mutableMapOf<String, Int>()
+        val perReasonCount = mutableMapOf<String, Int>()
         fun addIfNew(pick: DiscoveryPick) {
             val k = TrackNormalizer.buildKey(pick.artist, pick.title)
             if (k in dismissedKeys) return
             if (pick.lane == "Fresh" && PickText.isNoiseRelease(pick.title)) return
             if (pick.entityType == "album" && pick.reason != "On your wantlist" && PickText.isCompilationRelease(pick.album.ifBlank { pick.title })) return
+            // One seed must not fill a row: at most 5 picks per identical reason ("Fans of X") within a lane.
+            if (pick.lane == "Recommended Artists" || pick.lane == "Builds On") {
+                if ((perReasonCount["${pick.lane}|${pick.reason}"] ?: 0) >= 5) return
+            }
             // One favourite's circle must not fill every row: at most 3 album or track picks per artist across the whole feed.
             if (pick.entityType != "artist") {
                 val ak = TrackNormalizer.normalizeArtist(pick.artist)
@@ -413,6 +418,9 @@ class DiscoveryEngine(
             val alreadyHeardTrack = pick.entityType == "track" && k in allPlayedKeys
             if (k !in seenKeys && !alreadyHeardTrack && pick.artist.isNotBlank() && pick.title.isNotBlank()) {
                 seenKeys.add(k)
+                if (pick.lane == "Recommended Artists" || pick.lane == "Builds On") {
+                    val rk = "${pick.lane}|${pick.reason}"; perReasonCount[rk] = (perReasonCount[rk] ?: 0) + 1
+                }
                 if (pick.entityType != "artist") {
                     val ak = TrackNormalizer.normalizeArtist(pick.artist)
                     perArtistCount[ak] = (perArtistCount[ak] ?: 0) + 1
@@ -564,7 +572,7 @@ class DiscoveryEngine(
                                     styles = sList.ifEmpty { listOf(st) },
                                     formatInfo = rel.cardLine(),
                                     discogsMasterId = rel.masterId,
-                                    editorialDetail = "An essential $st pressing${if (rel.label.isNotBlank()) " on ${rel.label}" else ""}.",
+                                    editorialDetail = PickText.sleeveLine(rel.label, rel.year),
                                 )
                             )
                         }
@@ -593,7 +601,7 @@ class DiscoveryEngine(
                                 styles = sList.ifEmpty { listOf(eraStyle) },
                                 formatInfo = rel.cardLine(),
                                 discogsMasterId = rel.masterId,
-                                editorialDetail = "Captured from the $eraWindow $eraStyle scene${if (rel.label.isNotBlank()) " (${rel.label})" else ""}.",
+                                editorialDetail = PickText.sleeveLine(rel.label, rel.year),
                             )
                         )
                     }
@@ -732,6 +740,24 @@ class DiscoveryEngine(
             out
         }
 
+        // 3c. GENRE DRIFT: genres next to (or between) the ones you play that you have not explored yet, with a few albums each.
+        val driftLane = lane("genre-drift") {
+            if (lbToken.isBlank() && discogsToken.isBlank()) return@lane emptyList<DiscoveryPick>()
+            val weights = HashMap<String, Double>()
+            for (g in trends30d.genres + trends30d.styles) weights.merge(g.name.lowercase(java.util.Locale.US), g.count.toDouble(), Double::plus)
+            val playedArtists = db.getArtistPlayCounts().keys
+            val known = artistTagsMap.filterKeys { it in playedArtists }.values.flatMap { e -> e.tags.map { it.lowercase(java.util.Locale.US) } }.toSet() +
+                seedProfile.topGenres.map { it.lowercase(java.util.Locale.US) }
+            val out = mutableListOf<DiscoveryPick>()
+            for (sg in GenreDrift.suggest(weights, tagEngine.enaoCoords(), known, max = 3)) {
+                val reason = sg.reason()
+                generateIndependentGenrePicks(sg.genre, lbToken, discogsToken).take(6).forEach {
+                    out.add(it.copy(lane = "Genre Drift", reason = reason, genres = listOf(DriftSuggestion.display(sg.genre))))
+                }
+            }
+            out
+        }
+
         // 4. WEEKLY GEMS, 5. LISTENERS LIKE YOU (never-played tracks only)
         val gemsLane = lane("weekly-gems") { if (lbUsername.isNotBlank()) fetchCreatedForPicks(lbUsername, lbToken) else emptyList() }
         val collabLane = lane("listeners-like-you") { if (lbUsername.isNotBlank()) fetchCollaborativePicks(lbUsername, allPlayedKeys) else emptyList() }
@@ -765,6 +791,7 @@ class DiscoveryEngine(
         }
         recLane.await().forEach { addIfNew(it) }
         pathLane.await().forEach { addIfNew(it) }
+        driftLane.await().forEach { addIfNew(it) }
         freshLane.await().forEach { addIfNew(it) }
         buildsLane.await().forEach { addIfNew(it) }
         gemsLane.await().forEach { addIfNew(it) }

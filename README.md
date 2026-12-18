@@ -13,6 +13,8 @@
 
 Android 11+ only. Created by **brownkemosabe**, forked from the [listenbrainz-poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) plugin by Isaac Mills (`StratusFearMe21`).
 
+Contributors and forks: start with [CONTRIBUTING.md](CONTRIBUTING.md), the project's mistakes and lessons in [HISTORY.md](HISTORY.md), and the release checklist in [docs/RELEASING.md](docs/RELEASING.md).
+
 ---
 
 ## Visual Setup Guide
@@ -57,6 +59,8 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 | Apple Music | Off | Turn ON to record listens from the Apple Music app. Linking Apple Music in ListenBrainz Music Services is for playback only, so it does not replace this switch. Also shows a live preview when OFF. Play Activity CSV/ZIP import in **Settings -> History & Imports**. |
 
 Spotify history: request your "Extended streaming history" from Spotify privacy settings, then import the ZIP or JSON in **Settings -> History & Imports**.
+
+Other apps' history: export a JSON, JSONL or CSV file (artist, title and a time per play) and load it with **Import history file** in **Settings -> History & Imports**. You see a preview before anything is added.
 
 ---
 

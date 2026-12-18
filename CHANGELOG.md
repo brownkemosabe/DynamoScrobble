@@ -1,6 +1,20 @@
 # Changelog
 
-> **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
+> **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
+
+## [0.437] - 2026-12-18
+### What's New
+- Import a listening-history file (JSON, JSONL or CSV) from another app into Trends, under Settings > History, Imports & Export. You see a preview with skip counts first, and the file stays on this phone.
+- Trends gains a Listening activity strip (up to 30 bars, tap a bar for its day) and a bar under each top track scaled to your most-played track.
+- Genre Drift: a new Discover row of genres that sit next to or between the ones you play, from the built-in genre map and your own history, with albums to start on.
+- Rows say why they exist, naming your own artists.
+- Every Discover card names a genre.
+
+### Bug Fixes
+- Discover cards no longer leave empty gaps between the title, genre and reason lines.
+- Recommended rows no longer repeat one reason on every card (at most 5 picks per source artist).
+- Filler lines such as "An essential X pressing" are replaced with real facts (year, record label) or omitted.
+- Discover looks up missing genres on refresh.
 
 ## [0.436] - 2026-12-18
 ### What's New

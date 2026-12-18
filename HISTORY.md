@@ -1,0 +1,98 @@
+# Project history and lessons
+
+A plain record of what went wrong, what we fixed, what we built, and what we chose not to build, and why. It is written for anyone who contributes or forks: developers, tools and AI assistants. Add to it whenever something instructive happens. Keep entries short, factual and free of personal data (no device ids, paths, tokens or listening data).
+
+Newest first inside each section. Version numbers match `CHANGELOG.md`. The release checklist that came out of these lessons is [docs/RELEASING.md](docs/RELEASING.md); contributor rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+## 1. The biggest mistakes, and what they taught us
+
+### 1.1 A crash only a real phone could show (v0.432 to v0.433)
+- **What happened.** Discover crashed on the first tap. The cause was a regular expression with a character class starting `[:` next to a later `[^:]`. The JVM accepts it. Android's own regex engine (ICU) rejects it with `PatternSyntaxException`.
+- **Why it shipped.** All 212 tests ran on the development machine's JVM, which never uses ICU. They passed while the app crashed.
+- **Fix.** Move `:` off the first position in the class. Add `DeviceRegressionTest` (runs on a real device) to run the text-cleaning code on Android's engine.
+- **Lesson.** A green JVM test run says nothing about Android behaviour: regex, SQLite, Keystore, layout. Anything that touches those needs a test on a device or emulator.
+
+### 1.2 The Discover crash after the "fix" (v0.433)
+- **What happened.** A second Discover crash: `no such table: app_state`. A database already stamped as version 8 by an earlier build lacked the table, so the upgrade step never ran for it.
+- **Fix.** `onOpen` now creates the table idempotently (and rebuilds the cache table if its schema is unreadable). Discover's save and load can no longer crash on any storage error.
+- **Why we missed it.** The release gate tapped one tab once. A single happy-path tap is not a test.
+- **Lessons.**
+  - Schema creation must be idempotent and repeated on open, not only in `onCreate` and `onUpgrade`. A version number can lie.
+  - Test the upgrade path: install the new build over the old one with its data, then open every tab.
+  - A schema check must never be able to crash every launch. Treat a cache table as disposable.
+
+### 1.3 Gradle's connected-test command can wipe user data
+- `connectedAndroidTest` uninstalls the app after the run. On a phone with real data that deletes the database.
+- **Rule.** Install with `adb install -r -d` only. Never uninstall. Run instrumented tests by hand: install the test APK with `-t`, then `adb shell am instrument -w ...`. `scripts/device_release_check.sh` does exactly this.
+
+### 1.4 Numbers that did not add up are bugs, not noise
+- Trends was months behind because incremental sync asked only for listens newer than the newest one held. Listens that reached the server with past dates (importers, other scrobblers) were never pulled in. We found it by comparing the local total with the online total.
+- Trends showed plausible zeros for 3 to 8 seconds while computing, and later showed the previous range's numbers under a new range chip. **Lesson:** while loading, show a loading state, never a stale or zero value that looks real. Label every number with what it counts.
+- Settings summaries showed a cached count that contradicted the live one. Show counts live, or show them with a timestamp.
+
+### 1.5 Secrets
+- The ListenBrainz token was also kept in plain preferences next to the encrypted copy. Removed, with a migration. **Lesson:** one place for a secret, encrypted; grep for every old key name when you move one.
+- A temporary Keystore failure once deleted saved account keys. Failure to read must never mean "delete".
+
+### 1.6 Layout: reserving space per line creates gaps
+- To make carousel cards equal height, every text line was reserved for the tallest card. A card with no genre then showed a hole between its title and its reason, and the same row looked uneven.
+- **Fix.** Reserve one block height per carousel, pack the text at the top, hide blank lines, and let the spare height fall above the buttons. And give every card a real genre (own tags, bundled list, styles, the recommending artist's genre) so lines are not blank in the first place.
+- **Lesson.** Equal heights are a layout problem; do not solve them by inventing blank content.
+
+### 1.7 Process mistakes (tools and agents)
+- **Agents tapping the wrong app.** An automated phone tester kept sending taps after another app took the foreground. Every phone tap now goes through a guard that aborts unless this app is in front.
+- **Random-input testing flips settings.** A monkey run once toggled preferences and started a real backfill. Limit it to this package, no system keys, and compare settings before and after.
+- **Stalled helpers.** A delegated agent produced no files for many minutes. If a helper has shown nothing in a few minutes, stop it and do the work directly.
+- **Unverified probing.** A few quick calls to a small public service got us rate-limited. Probe once, record what you learned, and stop.
+- **Commit hygiene.** Commits carry no AI trailer (the contributor list once showed a tool name). Internal notes stay out of the public repo.
+- **Local-only notes.** A standing log with device ids and paths is kept out of git. This file is the public counterpart: lessons only.
+
+### 1.8 What an independent review caught before release (v0.437)
+- **Import duplicated synced plays.** The first import design skipped only rows identical to earlier imports, so importing an export of already-synced history would have counted every play twice. Now a play is skipped when the same artist and title exist within 3 seconds from any source.
+- **One absurd timestamp could crash Trends on every launch.** A 19-digit nanosecond value became a date billions of years away; sizing a chart array from that span overflowed. Now timestamps are normalised (seconds, milliseconds, microseconds, nanoseconds), anything outside 2000 to tomorrow is rejected, and chart sizing uses 64-bit maths and refuses impossible spans.
+- **Cap file size while reading, not before.** Some storage providers report no length, so a size check can be skipped. Count bytes as you read.
+- **Do not re-ask for the same empty answer.** An artist with no tags was looked up again on every refresh; empty results are now remembered for a week.
+- **Define "already known" from your own listening**, not from every tag the app ever fetched, or the exploration feature slowly starves itself.
+- **Lesson.** Ask a reviewer who did not write the code to try to break it, before release. These were all found by reading, not by running.
+
+---
+
+## 2. Features we built, and why
+
+| Version | Feature | Why |
+|---|---|---|
+| 0.437 | Import a listening-history file (JSON, JSONL, CSV) | Let people bring history from other apps. Preview first; nothing uploaded; skips anything already synced. |
+| 0.437 | Listening activity strip and top-track bars on Trends | Make trends readable at a glance; bars scaled to the most-played track so differences show. |
+| 0.437 | Genre Drift row | Show genres that sit next to or between the ones you play (for example post-rock between progressive rock and neoclassical). Uses the bundled genre map and your own history, no account. |
+| 0.437 | Rows explain themselves | "New artists close to A, B and C" names your own artists, like a record-store clerk would. |
+| 0.436 | Fresher, longer rows | Refresh after 2 h, not 6; rows up to 20 cards; cap of 3 picks per artist; no compilations or bootlegs as "discoveries". |
+| 0.433 | Encrypted settings and keys backup, JSPF playlist export, online-account card on Trends, update notes | Open formats and user-held passphrases over accounts. Local numbers and online numbers are shown side by side, never blended. |
+| 0.432 | Whole-history sync; daily update check | Trends and "already heard" must cover everything. |
+| 0.430 | Today's Picks (Artist and Album of the Day) | Driven by the genres and styles in your own listening, not by specific artists. |
+
+---
+
+## 3. Features we abandoned or deferred, and why
+
+- **Libre.fm as a third scrobble destination (v0.437, dropped).** The API looked Last.fm-compatible, but it could not be verified without an account, probing got us rate-limited, and shipping an unverified write path to a new service was not worth the risk. Revisit with a real test account and a verified auth flow. Everything else in that plan (import, charts) shipped.
+- **Floating mini-player, FAB, grid/list toggle (rejected).** The app has no playback engine and no "create" action. Copying another app's controls would have meant fake controls.
+- **Artwork-derived dynamic colour and glass blur (rejected).** Conflicts with the black theme and five fixed accents, and costs frame time.
+- **Switching the release signing key (deferred).** Releases are signed with the debug key so they install over existing data. A real key means a one-time uninstall, which wipes data. Do it only before 1.0 and only with a backup path.
+- **Recommendation ideas deferred (planned, not built):** top-up of short rows, an obscurity ladder, listening-arc ordering, richer credits from MusicBrainz and Discogs, canon-as-seed so the bundled lists do not gate discovery, country and scene spread as a soft cap, and Hide signals that demote an artist. Each must respect source rate limits and keep a refresh near a minute.
+
+---
+
+## 4. Rules we now follow
+
+1. Test on a real device before release: upgrade over the previous build with its data, open every tab, run the on-device tests (`scripts/device_release_check.sh`).
+2. Never uninstall; install with `adb install -r -d`.
+3. A number on screen must say what it counts, and must never be a stale or zero placeholder.
+4. Schema changes are idempotent and re-checked on open. A cache can always be rebuilt.
+5. No secret in two places. No "delete" on a read failure.
+6. Recommendations explain themselves with a real fact, or say nothing. No filler adjectives, no run-time generated blurbs (they invent facts).
+7. Never infer identity (gender, race, sexuality) from names or photos; use public metadata only.
+8. Raise limits in steps and measure refresh time and external call counts.
+9. Guard every automated tap with a foreground check. Stop helpers that show no output.
+10. Keep personal data, paths and device ids out of git. Keep this file honest: record mistakes as plainly as wins.
