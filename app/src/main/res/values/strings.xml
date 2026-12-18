@@ -135,7 +135,6 @@
     <string name="ui_in_your_library">In your library: %1$s</string>
     <string name="ui_explore_landmark_albums_tracks">Explore</string>
     <string name="ui_nearby_styles_on_every_noise">Nearby styles:</string>
-    <string name="ui_connect_listenbrainz_to_dive_d">Connect an account in Settings to dive deeper on %1$s</string>
     <string name="ui_diving_deeper_from">Diving deeper from %1$s...</string>
     <string name="ui_no_additional_matches_for">Nothing new found for %1$s right now</string>
     <string name="ui_connect_listenbrainz_or_discog_2">Connect an account in Settings to explore %1$s</string>

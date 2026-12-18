@@ -28,6 +28,45 @@ object PickText {
     }
 
     fun fansOf(seed: String) = "Fans of $seed"
+
+    /**
+     * Reason for a pick drawn from one of the listener's genres. The finer tag is only named when it adds something:
+     * "Jazz" + "jazz" reads "Because you play a lot of Jazz", "Alternative" + "alternative rock" reads
+     * "From the alternative rock side of your Alternative listening".
+     */
+    fun becauseYouLove(group: String?, tag: String): String {
+        val t = tag.trim()
+        val g = group?.trim().orEmpty()
+        if (g.isBlank()) return "Because you play a lot of ${titleCase(t)}"
+        val same = norm(g).isNotBlank() && (norm(g) == norm(t)) || norm(t).split(' ').all { it in norm(g).split(' ') }
+        return if (same) "Because you play a lot of $g" else "From the $t side of your $g listening"
+    }
+
+    private fun norm(s: String) = s.lowercase(java.util.Locale.US).replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
+
+    private fun titleCase(s: String) = s.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.titlecase(java.util.Locale.US) } }
+
+    /**
+     * Safety net for every reason line, including picks saved by older versions: drops a tail that only repeats the head.
+     * "Because you love Jazz: jazz" -> "Because you love Jazz"; "Similar to X (jazz, jazz)" -> "Similar to X (jazz)".
+     */
+    fun dedupeReason(reason: String): String {
+        var r = reason.trim()
+        // "Head: tail" or "Head - tail" where tail words are all already in head.
+        Regex("^(.*?\\S)\\s*[:\u2013\u2014-]\\s+([^:]+)$").find(r)?.let { m ->
+            val head = m.groupValues[1]; val tail = m.groupValues[2]
+            val headWords = norm(head).split(' ').toSet()
+            if (norm(tail).isNotBlank() && norm(tail).split(' ').all { it in headWords }) r = head
+        }
+        // "(a, a)" -> "(a)".
+        r = Regex("\\(([^()]*)\\)").replace(r) { m ->
+            val parts = m.groupValues[1].split(',').map { it.trim() }.filter { it.isNotBlank() }
+            val uniq = parts.distinctBy { norm(it).ifBlank { it } }
+            if (uniq.isEmpty()) "" else "(" + uniq.joinToString(", ") + ")"
+        }.replace(Regex("\\s{2,}"), " ").trim()
+        return r
+    }
+
     fun similarTo(seed: String) = "Similar to $seed"
 
     /** Pieces of a saved editorialDetail, split so the sheet can show prose first and facts after. */
@@ -210,4 +249,11 @@ object RefreshPolicy {
         if (previous.isNotEmpty() && fresh.size * 2 < previous.size) return true
         return false
     }
+}
+
+/** Line counts for Discover cards. The measuring itself is a platform call passed in, so the rule is unit-testable. */
+object CardLines {
+    /** Lines [text] needs, capped at [max]; 0 for blank text. */
+    fun measure(text: String, max: Int, layout: (String, Int) -> Int): Int =
+        if (text.isBlank()) 0 else layout(text, max).coerceIn(1, max)
 }

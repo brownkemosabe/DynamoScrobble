@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
@@ -82,8 +83,6 @@ class DiscoveryEngine(
         val picks = mutableListOf<DiscoveryPick>()
         val seenKeys = mutableSetOf<String>()
         val now = System.currentTimeMillis() / 1000L
-        val allHistory = db.queryHistorySince(0L, limit = 30_000)
-
         fun addIfNew(pick: DiscoveryPick) {
             val k = TrackNormalizer.buildKey(pick.artist, pick.title)
             if (k !in seenKeys && pick.artist.isNotBlank() && pick.title.isNotBlank()) {
@@ -93,25 +92,25 @@ class DiscoveryEngine(
         }
 
         val ninetyDaysAgo = now - 90L * 24L * 3600L
-        allHistory.groupBy { "${it.normArtist}|${it.normTitle}" }.values
-            .filter { list -> list.size >= 3 && list.maxOf { it.listenedAt } < ninetyDaysAgo }
-            .sortedByDescending { it.size }
+        // Whole library, not just recent rows: an old favourite from years ago is exactly what this lane is for.
+        db.queryThrowbacks(ninetyDaysAgo)
             .let { ThrowbackPicker.pick(it, shuffleSeed) }
-            .forEach { list ->
-                val sample = list.first()
+            .forEach { tb ->
+                val sample = tb.sample
                 addIfNew(
                     DiscoveryPick(
                         artist = sample.artist,
                         title = sample.title,
                         album = sample.album,
                         lane = "Rediscover",
-                        reason = "Played ${list.size}x before • untouched 90+ days",
+                        reason = "Played ${tb.plays}x before • untouched 90+ days",
                         recordingMbid = sample.recordingMbid,
                         spotifyUri = sample.spotifyUri,
                     )
                 )
             }
 
+        val allHistory = db.queryHistorySince(0L, limit = 30_000)
         val nonRadioPlayed = allHistory
             .filter { !it.source.contains("TuneIn", ignoreCase = true) }
             .map { "${it.normArtist}|${it.normTitle}" }
@@ -161,8 +160,8 @@ class DiscoveryEngine(
         val picks = mutableListOf<DiscoveryPick>()
         val now = System.currentTimeMillis() / 1000L
         val recentRows = db.queryHistorySince(now - 30L * 86_400L, limit = 5_000)
-        val allHistory = db.queryHistorySince(0L, limit = 30_000)
-        val allPlayedKeys = allHistory.map { "${it.normArtist}|${it.normTitle}" }.toHashSet()
+        // Whole library: a track heard years ago is still "already heard".
+        val (allPlayedKeys, scrobbledAlbumKeys) = db.playedKeys()
 
         // 1. Dig into the user's taste palette (top 30d artists + 1-3 play long-tail archive)
         val thirtyDaysAgo = now - 30L * 86_400L
@@ -269,10 +268,6 @@ class DiscoveryEngine(
             )
         }
         val dismissedKeys = db.getDismissedPickKeys()
-        val scrobbledAlbumKeys = allHistory
-            .filter { it.album.isNotBlank() }
-            .map { "${it.normArtist}|${TrackNormalizer.normalizeTitle(it.album)}" }
-            .toHashSet()
         val filtered = picks.filter { p ->
             val key = TrackNormalizer.buildKey(p.artist, p.title)
             val normAlb = "${TrackNormalizer.normalizeArtist(p.artist)}|${TrackNormalizer.normalizeTitle(p.album.ifBlank { p.title })}"
@@ -283,23 +278,47 @@ class DiscoveryEngine(
         return verified
     }
 
+    /**
+     * "Find Similar" for one artist. Never depends on a single source: similar artists come from the cross-referenced
+     * consensus (listening data, editorial map, related-artist lists), and tracks from ListenBrainz Radio when a token
+     * exists (easy, then medium, then hard, since a niche or very famous artist can come back empty in one mode).
+     * Artists the listener already plays are kept, ranked after new ones, so a well-explored artist still gets results.
+     */
     suspend fun generateArtistDeepDivePicks(
         artist: String,
         lbToken: String,
-    ): List<DiscoveryPick> {
-        val primary = TrackNormalizer.primaryArtist(artist)
-        if (primary.isBlank() || lbToken.isBlank()) return emptyList()
-        val picks = fetchLbRadioPrompt(
-            prompt = "artist:($primary)",
-            reason = "Go deeper with $primary",
-            lane = "Builds On",
-            mode = "hard",
-            token = lbToken,
-            excludeKeys = emptySet(),
-            limit = 12,
-        )
-        val (verified, _) = DynamoQaGate.verifyRecommendations(picks, emptySet())
-        return verified
+        lastFmApiKey: String = "",
+        knownArtistKeys: Set<String> = emptySet(),
+    ): List<DiscoveryPick> = coroutineScope {
+        val primary = TrackNormalizer.primaryArtist(artist).ifBlank { artist.trim() }
+        if (primary.isBlank()) return@coroutineScope emptyList()
+        val similar = async {
+            runCatching { consensusSimilarArtists(primary, lastFmApiKey, emptySet(), { null }, limit = 16) }.getOrDefault(emptyList())
+        }
+        val radio = async {
+            if (lbToken.isBlank()) emptyList()
+            else {
+                var got = emptyList<DiscoveryPick>()
+                for (mode in listOf("easy", "medium", "hard")) {
+                    got = runCatching {
+                        fetchLbRadioPrompt(
+                            prompt = "artist:($primary)", reason = PickText.similarTo(primary), lane = "Builds On",
+                            mode = mode, token = lbToken, excludeKeys = emptySet(), limit = 12,
+                        )
+                    }.getOrDefault(emptyList())
+                    if (got.isNotEmpty()) break
+                }
+                got
+            }
+        }
+        val artists = DeepDiveOrder.newFirst(similar.await(), knownArtistKeys).take(10).map { sim ->
+            DiscoveryPick(
+                artist = sim.name, title = sim.name, album = "", lane = "Builds On",
+                reason = PickText.similarTo(primary), entityType = "artist",
+            )
+        }
+        val (verified, _) = DynamoQaGate.verifyRecommendations(artists + radio.await(), emptySet())
+        verified
     }
 
     suspend fun generateIndependentGenrePicks(
@@ -364,15 +383,11 @@ class DiscoveryEngine(
         val sevenDaysAgo = now - 7L * 24L * 3600L
         val recentRows = db.queryHistorySince(thirtyDaysAgo, limit = 5_000)
         val recent7dRows = recentRows.filter { it.listenedAt >= sevenDaysAgo }
-        val allHistory = db.queryHistorySince(0L, limit = 30_000)
-        val allPlayedKeys = allHistory.map { "${it.normArtist}|${it.normTitle}" }.toHashSet()
-        val scrobbledAlbumKeys = allHistory
-            .filter { it.album.isNotBlank() }
-            .map { "${it.normArtist}|${TrackNormalizer.normalizeTitle(it.album)}" }
-            .toHashSet()
+        // Whole library: a track heard years ago is still "already heard".
+        val (allPlayedKeys, scrobbledAlbumKeys) = db.playedKeys()
         val dismissedKeys = db.getDismissedPickKeys()
         val seedProfile = CatalogSeedRepository(context, db).syncAndBuildProfile()
-        val seedRows = if (recentRows.isNotEmpty()) recentRows else allHistory.take(500)
+        val seedRows = if (recentRows.isNotEmpty()) recentRows else db.queryHistorySince(0L, limit = 500)
         val artistTagsMap = db.getAllArtistTagsMap()
         val enaoLookup: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
         val trends30d = TrendsCalculator.compute(seedRows, artistTagsMap, db.getUserPillars(), enaoLookup)
@@ -663,11 +678,7 @@ class DiscoveryEngine(
                     out.addAll(
                         fetchLbRadioPrompt(
                             prompt = "tag:($themeTag)",
-                            reason = if (topTheme != null) {
-                                "Because you love ${topTheme.name}: $themeTag"
-                            } else {
-                                "Because you love $themeTag"
-                            },
+                            reason = PickText.becauseYouLove(topTheme?.name, themeTag),
                             lane = "Builds On",
                             mode = "easy",
                             token = lbToken,

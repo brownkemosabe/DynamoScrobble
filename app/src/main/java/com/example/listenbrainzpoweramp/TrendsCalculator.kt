@@ -50,12 +50,19 @@ object TrendsCalculator {
         artistTags: Map<String, ArtistTagsEntry>,
         pillars: List<UserPillar>,
         enaoLookup: (List<String>) -> EnaoCoord? = { null },
-    ): TrendsReport {
-        if (rows.isEmpty()) {
-            return TrendsReport(0, 0.0, 0, 0, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null)
-        }
+    ): TrendsReport = computeStream(rows.asSequence(), artistTags, pillars, enaoLookup)
 
-        val total = rows.size
+    /**
+     * Same report from a stream of rows, read once. Lets Trends cover a whole history of any size straight from the
+     * database cursor, with no row cap (a cap silently drops the oldest listens from "All time").
+     */
+    fun computeStream(
+        rows: Sequence<HistoryListenRow>,
+        artistTags: Map<String, ArtistTagsEntry>,
+        pillars: List<UserPillar>,
+        enaoLookup: (List<String>) -> EnaoCoord? = { null },
+    ): TrendsReport {
+        var total = 0
         var totalMs = 0L
         val artistCounts = mutableMapOf<String, Int>()
         val artistDisplay = mutableMapOf<String, String>()
@@ -76,6 +83,7 @@ object TrendsCalculator {
         val artistThemeMemo = HashMap<String, String>(256)
 
         for (r in rows) {
+            total += 1
             totalMs += if (r.durationMs > 0L) r.durationMs else 210_000L
             artistCounts[r.normArtist] = (artistCounts[r.normArtist] ?: 0) + 1
             artistDisplay.putIfAbsent(r.normArtist, r.artist)
@@ -134,6 +142,9 @@ object TrendsCalculator {
             hourCounts[cal.get(Calendar.HOUR_OF_DAY)] += 1
         }
 
+        if (total == 0) {
+            return TrendsReport(0, 0.0, 0, 0, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null)
+        }
         val peakHour = hourCounts.indices.maxByOrNull { hourCounts[it] }
 
         fun toShares(map: Map<String, Int>, limit: Int): List<CountShare> =

@@ -38,6 +38,12 @@
             app:title="Check for updates"
             app:summary="Downloads updates directly from GitHub Releases" />
 
+        <SwitchPreferenceCompat
+            app:key="ota_daily_check"
+            app:defaultValue="true"
+            app:title="Check for updates daily"
+            app:summary="Once a day, in the background. You get a notification when a new version is out." />
+
         <Preference
             app:key="replay_walkthrough_row"
             app:title="Replay guided walkthrough"

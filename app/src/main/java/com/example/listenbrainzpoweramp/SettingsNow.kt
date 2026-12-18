@@ -75,6 +75,7 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
         val u = tokenMsg.removePrefix("Connected as ").trim()
         if (u.isNotEmpty() && u != cachedUser) {
             prefs.edit().putString("verified_username", u).apply()
+            BackgroundJobs.scheduleLbSyncNow(this)
         }
     }
     val activeCachedUser = if (hasToken) prefs.getString("verified_username", "").orEmpty().trim() else ""
@@ -403,7 +404,7 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
         ellipsize = android.text.TextUtils.TruncateAt.END
     })
     col.addView(TextView(this).apply {
-        text = "${TextFix.line(r.artist)} • ${TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri)}"
+        text = TextFix.joinMeta(r.artist, TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri))
         setTextColor(getColor(R.color.app_text_secondary))
         textSize = 12f
         maxLines = 1

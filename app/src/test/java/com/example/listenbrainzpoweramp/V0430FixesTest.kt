@@ -377,7 +377,7 @@ class V0430FixesTest {
             File("src/main/res/values/strings.xml"), File("app/src/main/res/values/strings.xml"),
         ).first { it.exists() }.readText()
         for (name in listOf(
-            "ui_connect_listenbrainz_or_discog", "ui_connect_listenbrainz_or_discog_2", "ui_connect_listenbrainz_to_dive_d",
+            "ui_connect_listenbrainz_or_discog", "ui_connect_listenbrainz_or_discog_2",
             "ui_we_couldn_t_reach_the_music_se", "ui_nothing_here_yet_tap_refresh_o", "ui_finding_music_based_on_what_yo",
         )) {
             val text = Regex("<string name=\"$name\"[^>]*>(.*?)</string>", RegexOption.DOT_MATCHES_ALL).find(strings)!!.groupValues[1]

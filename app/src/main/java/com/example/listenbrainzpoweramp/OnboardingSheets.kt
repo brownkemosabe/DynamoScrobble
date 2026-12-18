@@ -375,6 +375,8 @@ private class OnboardingSheet(
             val e = prefs.edit().putString("token", token)
             if (user.isNotBlank()) e.putString("verified_username", user) else e.remove("verified_username")
             e.apply()
+            // First sync of a new account starts now, not at the next 6-hourly run.
+            if (user.isNotBlank()) BackgroundJobs.scheduleLbSyncNow(act)
             ServiceStatusStore.update { it.copy(tokenStatus = if (user.isNotBlank()) "Connected as $user" else "Token saved") }
             act.startScrobblerServiceIfNeeded()
             act.triggerVerifyAndFlush()

@@ -159,6 +159,12 @@ object TextFix {
         val base = if (sp > max / 2) cut.substring(0, sp) else cut
         return base.trimEnd(' ', ',', ';', ':', '-') + "\u2026"
     }
+
+    /** Drops separators left dangling at either end of a metadata part ("Sharon Jones & The Dap-Kings -" -> "...Dap-Kings"). */
+    fun trimSeparators(s: String): String = line(s).trim(' ', '-', '\u2013', '\u2014', '\u2022', ',', ';', ':', '|').trim()
+
+    /** Joins metadata parts with " \u2022 ", skipping blanks and dangling separators. */
+    fun joinMeta(vararg parts: String): String = parts.map { trimSeparators(it) }.filter { it.isNotBlank() }.joinToString(" \u2022 ")
 }
 
 /** Clean every user-visible string on a pick (mojibake, entities, stray markup). */
@@ -166,7 +172,7 @@ fun DiscoveryPick.sanitized(): DiscoveryPick = copy(
     artist = TextFix.line(artist),
     title = TextFix.line(title),
     album = TextFix.line(album),
-    reason = TextFix.line(reason),
+    reason = PickText.dedupeReason(TextFix.line(reason)),
     genres = genres.map { TextFix.line(it) }.filter { it.isNotBlank() },
     styles = styles.map { TextFix.line(it) }.filter { it.isNotBlank() },
     formatInfo = TextFix.line(formatInfo),

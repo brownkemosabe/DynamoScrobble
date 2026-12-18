@@ -254,7 +254,13 @@ class SettingsActivity : AppCompatActivity() {
         requestNeededPermissions()
         startScrobblerServiceIfNeeded()
         launchGuidedWalkthroughIfFirstRun()
-        checkForGitHubUpdates(manual = false)
+        BackgroundJobs.ensureScheduled(this)
+        if (intent?.getBooleanExtra(BackgroundJobs.EXTRA_SHOW_UPDATE, false) == true) {
+            intent.removeExtra(BackgroundJobs.EXTRA_SHOW_UPDATE)
+            checkForGitHubUpdates(manual = true)
+        } else {
+            checkForGitHubUpdates(manual = false)
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -652,6 +658,12 @@ class SettingsActivity : AppCompatActivity() {
         else if (targetView === tabTrends) renderTrends()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Tapped the "new version" notification while the app was already open.
+        if (intent.getBooleanExtra(BackgroundJobs.EXTRA_SHOW_UPDATE, false)) checkForGitHubUpdates(manual = true)
+    }
+
     override fun onResume() {
         super.onResume()
         val autoWakeEnabled = PowerampNotificationListener.isEnabled(this)
@@ -730,7 +742,10 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val (msg, total) = withContext(Dispatchers.IO) {
                 val res = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 10, fullBackfill = false)
-                res.message to db.historyCount()
+                val win = syncManager.syncRecentWindow(lbUser, lbToken)
+                val rec = syncManager.reconcileStep(lbUser, lbToken, maxPages = 25)
+                if (!rec.done) BackgroundJobs.scheduleLbSyncNow(this@SettingsActivity)
+                SyncSummary.text(res.inserted + win.inserted + rec.inserted, rec) to db.historyCount()
             }
             if (isFinishing || isDestroyed) return@launch
             val summary = "$msg • $total plays cached"
@@ -790,6 +805,13 @@ class SettingsActivity : AppCompatActivity() {
                         runOnUiThread { tvTrendsSyncStatus.text = msg }
                     }
                     totalIns += lbRes.inserted
+                    // Listens that arrived on ListenBrainz with past dates (importers, offline scrobblers).
+                    totalIns += syncManager.syncRecentWindow(lbUser, lbToken).inserted
+                    val rec = syncManager.reconcileStep(lbUser, lbToken, maxPages = 25) { msg ->
+                        runOnUiThread { tvTrendsSyncStatus.text = msg }
+                    }
+                    totalIns += rec.inserted
+                    if (!rec.done) BackgroundJobs.scheduleLbSyncNow(this@SettingsActivity)
                 }
                 if (lfmKey.isNotBlank() && lfmUser.isNotBlank()) {
                     val lfmRes = syncManager.syncLastFmRecent(lastFmClient, lfmKey, lfmUser, maxPages = 3)
@@ -1097,6 +1119,12 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("how_to_use_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showHowToUseSheet()
+                true
+            }
+            findPreference<Preference>(BackgroundJobs.KEY_OTA_DAILY)?.setOnPreferenceChangeListener { _, newVal ->
+                val ctx = requireContext()
+                PreferenceManager.getDefaultSharedPreferences(ctx).edit().putBoolean(BackgroundJobs.KEY_OTA_DAILY, newVal as? Boolean ?: true).apply()
+                BackgroundJobs.ensureScheduled(ctx)
                 true
             }
             findPreference<Preference>("battery_safe_pulse")?.setOnPreferenceChangeListener { _, newVal ->

@@ -124,7 +124,11 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     // ABOUT first: full sentences only. "Dive Deeper" opens the rest.
     val detail = PickText.parseDetail(pick.editorialDetail)
     val isHistory = pick.entityType == "history"
-    val savedAbout = if (isHistory) PickText.historyText(pick.reason) else detail.about
+    // Saved text can predate the rule "album and track sheets never show the artist's biography". Only trust it for artists,
+    // history and Today's Picks (written by this version), or when it is short engine text that a real description replaces.
+    val trustSaved = ReleaseAbout.wantsArtistBio(pick.entityType) || pick.lane == "Today's Picks"
+    val savedAbout = if (isHistory) PickText.historyText(pick.reason)
+    else if (trustSaved || detail.about.length < 120) detail.about else ""
     val aboutTv = TextView(this).apply {
         setTextColor(getColor(R.color.app_text_primary))
         textSize = 14f
@@ -136,13 +140,20 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         aboutTv.text = full
         aboutTv.visibility = if (full.isBlank()) View.GONE else View.VISIBLE
     }
-    setAbout(savedAbout)
-    if (dgToken.isNotBlank() && !isHistory && (pick.entityType != "album" || savedAbout.isBlank()) &&
-        (pick.lane != "Today's Picks" || savedAbout.isBlank())
-    ) {
+    // The text describes the entity on the card. Artist sheets get the artist's profile; album and track sheets get
+    // the release's own page or notes, else a plain facts line - never the artist's biography (see ReleaseAbout).
+    val factsFallback = ReleaseAbout.factsLine(pick.entityType, pick.artist, pick.year, pick.reason, pick.lane)
+    setAbout(savedAbout.ifBlank { if (isHistory || ReleaseAbout.wantsArtistBio(pick.entityType)) "" else factsFallback })
+    // Engine lines such as "A soul-jazz release on Blue Note." are short placeholders: a real description replaces them.
+    val savedIsPlaceholder = savedAbout.length < 120 && !ReleaseAbout.wantsArtistBio(pick.entityType)
+    if (!isHistory && (savedAbout.isBlank() || savedIsPlaceholder)) {
         lifecycleScope.launch {
-            val bio = withContext(Dispatchers.IO) { discogsClient.fetchArtistBioSnippet(dgToken, pick.artist) }
-            if (dialog.isShowing && !isFinishing && !isDestroyed && bio.isNotBlank()) setAbout(bio)
+            val text = if (ReleaseAbout.wantsArtistBio(pick.entityType)) {
+                if (dgToken.isBlank()) "" else withContext(Dispatchers.IO) { discogsClient.fetchArtistBioSnippet(dgToken, pick.artist) }
+            } else {
+                ReleaseAbout.resolve(pick, discogsClient, dgToken)
+            }
+            if (dialog.isShowing && !isFinishing && !isDestroyed && text.isNotBlank()) setAbout(text)
         }
     }
 
@@ -399,14 +410,13 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     val lbToken = getEffectiveLbToken()
     selectDiscoverAllFilterSilently()
     bottomNav.selectedItemId = R.id.nav_discover
-    if (lbToken.isBlank()) {
-        Toast.makeText(this, getString(R.string.ui_connect_listenbrainz_to_dive_d, artist), Toast.LENGTH_SHORT).show()
-        return
-    }
+    // No account needed: similar artists come from public sources; ListenBrainz Radio adds tracks when connected.
     tvDiscoverStatus.text = getString(R.string.ui_diving_deeper_from, artist)
+    val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
     lifecycleScope.launch {
         val picks = withContext(Dispatchers.IO) {
-            discoveryEngine.generateArtistDeepDivePicks(artist, lbToken)
+            val known = runCatching { db.getArtistPlayCounts().filterValues { it >= 3 }.keys }.getOrDefault(emptySet())
+            discoveryEngine.generateArtistDeepDivePicks(artist, lbToken, lfmKey, known)
         }
         if (isFinishing || isDestroyed) return@launch
         if (picks.isNotEmpty()) {
@@ -580,6 +590,20 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                     renderDiscoverCards()
                 }
             }
+            // Picks are built from the local copy of the listening history, so bring it up to date first: new listens,
+            // plus the last 30 days re-read (catches listens that arrived on ListenBrainz with past dates). Bounded, so a
+            // slow network never blocks the picks; a full history check continues in the background job.
+            if (lbUser.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                        runCatching {
+                            syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 3, fullBackfill = false)
+                            syncManager.syncRecentWindow(lbUser, lbToken, maxPages = 2)
+                        }
+                    }
+                }
+                BackgroundJobs.scheduleLbSyncNow(this@refreshDiscoverPicks)
+            }
             val result = withContext(Dispatchers.IO) {
                 kotlinx.coroutines.withTimeoutOrNull(75_000L) {
                     runCatching {
@@ -651,15 +675,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
     val job = lifecycleScope.launch {
         val (savedList, seedSummary, dailySel, genreOf) = withContext(Dispatchers.IO) {
             val saved = db.getListeningList()
-            val seeds = db.getAllSeedArtists()
-            val driveCnt = seeds.count { "DRIVE" in it.sourceMask }
-            val localCnt = seeds.count { "LOCAL" in it.sourceMask }
-            val spCnt = seeds.count { "SPOTIFY" in it.sourceMask }
-            val txt = buildString {
-                append("Taste seeds: $driveCnt Drive artists")
-                if (localCnt > 0) append(" • $localCnt local folder")
-                if (spCnt > 0) append(" • $spCnt Spotify followed")
-            }
+            val txt = ""
             // Today's picks come from storage (instant). A new day, or a hidden pick, chooses again from local data only.
             val daily = if (selectedDiscoverFilter == "All") {
                 runCatching { DailyPicksStore.ensureToday(this@renderDiscoverCards, db, cachedDiscoveryPicks) }.getOrNull()
@@ -764,11 +780,14 @@ internal fun SettingsActivity.renderDiscoverCards() {
                     recycleChildrenOnDetach = true
                 }
                 rv.layoutManager = lm
-                rv.setHasFixedSize(true)
+                // Not fixed size: the carousel must re-measure if a card's height changes (font scale, late text).
+                rv.setHasFixedSize(false)
                 rv.setItemViewCacheSize(6)
                 rv.isNestedScrollingEnabled = false
                 rv.setRecycledViewPool(sharedPool)
                 val crateAdapter = DiscoverCrateAdapter(
+                    context = this@renderDiscoverCards,
+                    cleanFormatInfoText = { cleanFormatInfo(it) },
                     items = items,
                     savedKeys = savedByKey.keys,
                     artRepo = artRepo,
@@ -808,7 +827,6 @@ internal fun SettingsActivity.renderDiscoverCards() {
                     },
                 )
                 rv.adapter = crateAdapter
-                crateAdapter.equalizeHeights(rv)
             }
 
             fun addCarousel(title: String, subtitle: String, items: List<DiscoveryPick>, isRecommendedArtists: Boolean = false) {
@@ -972,14 +990,10 @@ internal fun SettingsActivity.renderDiscoverCards() {
             )
             addCarousel("Deep Cuts", "Lesser-known tracks from artists within your taste palette", byLane["Deep Cuts"].orEmpty())
 
-            discoverCardsContainer.addView(
-                TextView(this@renderDiscoverCards).apply {
-                    text = seedSummary
-                    setTextColor(getColor(R.color.app_text_secondary))
-                    textSize = 12f
-                    setPadding(dp(4), dp(16), dp(4), dp(8))
-                }
-            )
+            // Room under the last carousel so the floating navigation bar never covers its buttons.
+            discoverCardsContainer.addView(android.widget.Space(this@renderDiscoverCards).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(24))
+            })
             return@launch
         }
 
@@ -1209,6 +1223,8 @@ private fun SettingsActivity.addTodaysPicks(
 }
 
 private class DiscoverCrateAdapter(
+    private val context: android.content.Context,
+    private val cleanFormatInfoText: (String) -> String,
     private val items: List<DiscoveryPick>,
     savedKeys: Set<String>,
     private val artRepo: ArtworkRepository,
@@ -1223,25 +1239,63 @@ private class DiscoverCrateAdapter(
 
     private val localSaved = savedKeys.toMutableSet()
 
-    /** Height of the tallest card seen in this carousel so far; every card is given at least this, so Play/Save line up. */
-    private var rowHeightPx = 0
+    data class CardTexts(val title: String, val artist: String, val meta: String)
+    data class LineSpec(val title: Int, val artist: Int, val meta: Int)
+
+    /** The three text blocks of one card. Used both to bind the card and to measure the carousel before it is drawn. */
+    private fun cardTexts(pick: DiscoveryPick): CardTexts {
+        val isArtist = pick.entityType == "artist"
+        val title = TextFix.line(pick.title)
+        // Genre for artist and recommendation cards: the pick's own, else the artist's tags, else the bundled list, else nothing.
+        val genre = pick.genres.firstOrNull().orEmpty().ifBlank { if (pick.entityType == "history") "" else genreOf(pick) }
+        val artistLine = when {
+            isArtist -> genre
+            pick.entityType == "history" && TextFix.line(pick.artist).equals(TextFix.line(pick.title), ignoreCase = true) -> ""
+            else -> TextFix.line(pick.artist)
+        }
+        val lines = mutableListOf<String>()
+        if (pick.entityType == "history") {
+            PickText.historyCardMeta(pick.reason, pick.year, pick.genres.firstOrNull().orEmpty()).takeIf { it.isNotBlank() }?.let { lines.add(it) }
+            PickText.historyBlurb(pick.reason, pick.title).takeIf { it.isNotBlank() }?.let { lines.add(it) }
+        } else {
+            // For an artist the genre already sits under the name, so only the finer styles follow.
+            val taxLine = ((if (isArtist) emptyList() else listOf(genre).filter { it.isNotBlank() }) + pick.styles.take(2)).distinct().joinToString(" \u2022 ")
+            if (taxLine.isNotBlank()) lines.add(taxLine)
+            cleanFormatInfoText(pick.formatInfo).takeIf { it.isNotBlank() }?.let { lines.add(it) }
+            if (showReason && (lines.isEmpty() || isArtist)) lines.add(PickText.scrubSources(pick.reason))
+        }
+        return CardTexts(title, artistLine, lines.joinToString("\n") { TextFix.line(it) })
+    }
 
     /**
-     * Cards in one carousel share the height of the tallest one. Cards are measured at their natural height; when any is
-     * taller than the shared height, all attached cards are raised to it. The height only grows, so this settles at once.
+     * Lines each text block needs across the whole carousel, measured at the card's real text width and font sizes.
+     * Computed once, before any card is drawn, so the carousel's height is right from the first frame.
      */
-    fun equalizeHeights(rv: androidx.recyclerview.widget.RecyclerView) {
-        rv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            var tallest = rowHeightPx
-            for (i in 0 until rv.childCount) {
-                val h = rv.getChildAt(i).findViewById<View>(R.id.crate_content)?.height ?: 0
-                if (h > tallest) tallest = h
-            }
-            if (tallest > rowHeightPx) {
-                rowHeightPx = tallest
-                for (i in 0 until rv.childCount) rv.getChildAt(i).findViewById<View>(R.id.crate_content)?.minimumHeight = tallest
+    private val spec: LineSpec by lazy {
+        val res = context.resources
+        val widthPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, 144f, res.displayMetrics).toInt()
+        fun paint(sp: Float, medium: Boolean) = android.text.TextPaint(android.text.TextPaint.ANTI_ALIAS_FLAG).apply {
+            textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, res.displayMetrics)
+            typeface = if (medium) android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) else android.graphics.Typeface.DEFAULT
+        }
+        val pTitle = paint(14f, true)
+        val pArtist = paint(13f, false)
+        val pMeta = paint(11f, false)
+        fun count(text: String, p: android.text.TextPaint, max: Int): Int {
+            if (text.isBlank()) return 0
+            return CardLines.measure(text, max) { t, mx ->
+                android.text.StaticLayout.Builder.obtain(t, 0, t.length, p, widthPx)
+                    .setMaxLines(mx).setEllipsize(android.text.TextUtils.TruncateAt.END).setIncludePad(true).build().lineCount
             }
         }
+        var t = 0; var a = 0; var m = 0
+        for (pick in items) {
+            val x = cardTexts(pick)
+            t = maxOf(t, count(x.title, pTitle, 2))
+            a = maxOf(a, count(x.artist, pArtist, 2))
+            m = maxOf(m, count(x.meta, pMeta, 3))
+        }
+        LineSpec(t, a, m)
     }
 
     class VH(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
@@ -1265,7 +1319,6 @@ private class DiscoverCrateAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val pick = items[position]
         val isArtist = pick.entityType == "artist"
-        holder.content.minimumHeight = rowHeightPx
         artRepo.bindArtwork(
             imageView = holder.art,
             scope = scope,
@@ -1281,31 +1334,16 @@ private class DiscoverCrateAdapter(
         val badgeLabel = if (pick.entityType == "artist") "" else pick.year.trim()
         holder.badge.text = badgeLabel
         holder.badge.visibility = if (badgeLabel.isBlank()) View.GONE else View.VISIBLE
-        holder.title.text = TextFix.line(pick.title)
-        // Genre for artist and recommendation cards: the pick's own, else the artist's tags, else the bundled list, else nothing.
-        val genre = pick.genres.firstOrNull().orEmpty().ifBlank { if (pick.entityType == "history") "" else genreOf(pick) }
-        val artistLine = when {
-            isArtist -> genre
-            pick.entityType == "history" && TextFix.line(pick.artist).equals(TextFix.line(pick.title), ignoreCase = true) -> ""
-            else -> TextFix.line(pick.artist)
-        }
-        holder.artist.text = artistLine
-        // Hidden (not just empty) when blank, so the text sits directly under the title.
-        holder.artist.visibility = if (artistLine.isBlank()) View.GONE else View.VISIBLE
-
-        val lines = mutableListOf<String>()
-        if (pick.entityType == "history") {
-            // "Jazz • Born 1903", then a short line about who or what it is. No genre line when the genre is unknown.
-            PickText.historyCardMeta(pick.reason, pick.year, pick.genres.firstOrNull().orEmpty()).takeIf { it.isNotBlank() }?.let { lines.add(it) }
-            PickText.historyBlurb(pick.reason, pick.title).takeIf { it.isNotBlank() }?.let { lines.add(it) }
-        } else {
-            // For an artist the genre already sits under the name, so only the finer styles follow.
-            val taxLine = ((if (isArtist) emptyList() else listOf(genre).filter { it.isNotBlank() }) + pick.styles.take(2)).distinct().joinToString(" • ")
-            if (taxLine.isNotBlank()) lines.add(taxLine)
-            cleanFormatInfo(pick.formatInfo).takeIf { it.isNotBlank() }?.let { lines.add(it) }
-            if (showReason && (lines.isEmpty() || isArtist)) lines.add(PickText.scrubSources(pick.reason))
-        }
-        holder.meta.text = lines.joinToString("\n") { TextFix.line(it) }
+        val texts = cardTexts(pick)
+        holder.title.text = texts.title
+        holder.title.minLines = spec.title.coerceAtLeast(1)
+        holder.artist.text = texts.artist
+        // Every card in a carousel reserves the same lines, so all cards are the same height and Play/Save never clip.
+        holder.artist.visibility = if (spec.artist == 0) View.GONE else View.VISIBLE
+        holder.artist.minLines = spec.artist.coerceAtLeast(1)
+        holder.meta.text = texts.meta
+        holder.meta.visibility = if (spec.meta == 0) View.GONE else View.VISIBLE
+        holder.meta.minLines = spec.meta.coerceAtLeast(1)
 
         val key = TrackNormalizer.buildKey(pick.artist, pick.title)
         holder.btnSave.text = if (key in localSaved) "Saved" else "Save"

@@ -72,12 +72,11 @@ internal fun SettingsActivity.renderTrends() {
             // Same range, same data: draw from memory. Changes after a sync, a range change or edited pillars.
             val computed = trendsCache.get(key) ?: run {
                 val since = if (rangeDays > 0) now - (rangeDays.toLong() * 86_400L) else 0L
-                val rows = db.queryHistorySince(since, limit = 50_000)
-                val rows7d = db.queryHistorySince(now - 7L * 86_400L, limit = 5_000)
-                val rows30d = db.queryHistorySince(now - 30L * 86_400L, limit = 15_000)
-                val comp = TrendsCalculator.compute(rows, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
-                val rep7 = TrendsCalculator.compute(rows7d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
-                val rep30 = TrendsCalculator.compute(rows30d, tagsMap, pillars) { tags -> tagEngine.findEnaoCoord(tags) }
+                // Streamed with no row cap: every listen in the range counts, however large the history.
+                val enao: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
+                val comp = db.withHistorySince(since) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                val rep7 = db.withHistorySince(now - 7L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                val rep30 = db.withHistorySince(now - 30L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
                 val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (rangeDays > 0) "the last $rangeDays days" else "your whole history", pillars.map { it.name }.toSet())
                 Triple(comp, histCount, evo).also { trendsCache.put(key, it) }
             }
@@ -343,7 +342,7 @@ internal fun SettingsActivity.renderTrends() {
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
                 col.addView(TextView(this@renderTrends).apply {
-                    text = "${tb.artist} • ${tb.reason}"
+                    text = TextFix.joinMeta(tb.artist, tb.reason)
                     setTextColor(getColor(R.color.app_text_secondary))
                     textSize = 11f
                     maxLines = 1
@@ -554,10 +553,13 @@ internal fun SettingsActivity.runFullBackfillSync(fromSettings: Boolean = false)
     Toast.makeText(this, getString(R.string.ui_starting_full_listenbrainz_bac), Toast.LENGTH_SHORT).show()
     lifecycleScope.launch {
         val (res, total) = withContext(Dispatchers.IO) {
-            val syncRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 50, fullBackfill = true) { msg ->
+            // A full check walks the whole ListenBrainz history (newest to oldest) and adds only what is missing, so gaps
+            // in the middle are filled too. What does not fit in this run carries on in the background.
+            val rec = syncManager.reconcileStep(lbUser, lbToken, maxPages = 50, forceWalk = true) { msg ->
                 runOnUiThread { tvTrendsSyncStatus.text = msg }
             }
-            syncRes.inserted to db.historyCount()
+            if (!rec.done) BackgroundJobs.scheduleLbSyncNow(this@runFullBackfillSync)
+            rec.inserted to db.historyCount()
         }
         if (isFinishing || isDestroyed) return@launch
         val summary = getString(R.string.ui_full_backfill_added_total_cach, res, total)

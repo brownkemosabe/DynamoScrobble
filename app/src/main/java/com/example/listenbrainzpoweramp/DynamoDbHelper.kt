@@ -575,34 +575,86 @@ class DynamoDbHelper private constructor(context: Context) :
 
     private fun readHistoryRows(c: android.database.Cursor): List<HistoryListenRow> {
         val rows = mutableListOf<HistoryListenRow>()
-        while (c.moveToNext()) {
-            val genres = runCatching {
-                val arr = JSONArray(c.getString(12))
-                List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
-            }.getOrDefault(emptyList())
-            rows.add(
-                HistoryListenRow(
-                    id = c.getLong(0),
-                    source = c.getString(1),
-                    artist = c.getString(2),
-                    title = c.getString(3),
-                    album = c.getString(4),
-                    normArtist = c.getString(5),
-                    normTitle = c.getString(6),
-                    durationMs = c.getLong(7),
-                    listenedAt = c.getLong(8),
-                    recordingMbid = c.getString(9),
-                    releaseMbid = c.getString(10),
-                    spotifyUri = c.getString(11),
-                    genres = genres,
-                    pillar = c.getString(13),
-                    theme = c.getString(14),
-                    loved = c.getInt(15) == 1,
-                )
-            )
-        }
+        while (c.moveToNext()) rows.add(readHistoryRow(c))
         return rows
     }
+
+    private fun readHistoryRow(c: android.database.Cursor): HistoryListenRow {
+        val genres = runCatching {
+            val arr = JSONArray(c.getString(12))
+            List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+        return HistoryListenRow(
+            id = c.getLong(0),
+            source = c.getString(1),
+            artist = c.getString(2),
+            title = c.getString(3),
+            album = c.getString(4),
+            normArtist = c.getString(5),
+            normTitle = c.getString(6),
+            durationMs = c.getLong(7),
+            listenedAt = c.getLong(8),
+            recordingMbid = c.getString(9),
+            releaseMbid = c.getString(10),
+            spotifyUri = c.getString(11),
+            genres = genres,
+            pillar = c.getString(13),
+            theme = c.getString(14),
+            loved = c.getInt(15) == 1,
+        )
+    }
+
+    /** Track keys ("normArtist|normTitle") and album keys ("normArtist|normalisedAlbum") over the whole library, no cap. */
+    fun playedKeys(): Pair<HashSet<String>, HashSet<String>> {
+        val tracks = HashSet<String>()
+        val albums = HashSet<String>()
+        readableDatabase.rawQuery("SELECT DISTINCT norm_artist, norm_title, album FROM scrobble_history", null).use { c ->
+            while (c.moveToNext()) {
+                val a = c.getString(0)
+                tracks.add(a + "|" + c.getString(1))
+                val alb = c.getString(2).orEmpty()
+                if (alb.isNotBlank()) albums.add(a + "|" + TrackNormalizer.normalizeTitle(alb))
+            }
+        }
+        return tracks to albums
+    }
+
+    /** A track played [minPlays]+ times, not since [notSinceTs], with its most recent row as the sample. */
+    data class ThrowbackRow(val sample: HistoryListenRow, val plays: Int)
+
+    /**
+     * Old favourites across the whole library, most-played first. SQLite fills the bare columns from the row holding
+     * MAX(listened_at), so each sample is the latest play of that track.
+     */
+    fun queryThrowbacks(notSinceTs: Long, minPlays: Int = 3, limit: Int = 200): List<ThrowbackRow> {
+        val out = ArrayList<ThrowbackRow>()
+        readableDatabase.rawQuery(
+            """
+            SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
+                   MAX(listened_at), recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved, COUNT(*) AS plays
+            FROM scrobble_history
+            GROUP BY norm_artist, norm_title
+            HAVING plays >= ? AND MAX(listened_at) < ?
+            ORDER BY plays DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(minPlays.toString(), notSinceTs.toString(), limit.toString()),
+        ).use { c -> while (c.moveToNext()) out.add(ThrowbackRow(readHistoryRow(c), c.getInt(16))) }
+        return out
+    }
+
+    /** Every listen since [sinceTs], newest first, streamed from the cursor (no row cap, no full list in memory). */
+    fun <T> withHistorySince(sinceTs: Long, block: (Sequence<HistoryListenRow>) -> T): T =
+        readableDatabase.rawQuery(
+            """
+            SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
+                   listened_at, recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved
+            FROM scrobble_history
+            WHERE listened_at >= ?
+            ORDER BY listened_at DESC
+            """.trimIndent(),
+            arrayOf(sinceTs.toString()),
+        ).use { c -> block(generateSequence { if (c.moveToNext()) readHistoryRow(c) else null }) }
 
     fun historyCountSince(sinceTs: Long): Int {
         readableDatabase.rawQuery(

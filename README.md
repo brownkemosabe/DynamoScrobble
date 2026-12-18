@@ -105,7 +105,6 @@ All external metadata, artwork, and third-party libraries are cited in-app under
 - **Last.fm API:** Accessed only when the user supplies their own Last.fm API key & session.
 - **Music Map (music-map.com):** No API exists, so the app reads the public page for an artist name only: generic app User-Agent, one request every 3 seconds, 30-day cache, and an off switch in Settings > Accounts & Destinations > Recommendations.
 - **Spotify oEmbed:** Public cover thumbnails for tracks that carry a Spotify link in your own listens. No account or key is used.
-- **Rate Your Music:** Not used. Its terms prohibit automated access.
 - **Every Noise at Once (Glenn McDonald):** The bundled `enao_genres.json` is a small app-specific genre grouping table (78 genres with approximate coordinates) modelled on the idea of the Every Noise map; the app does not contact or scrape `everynoise.com`.
 - **AndroidX, Material Components, OkHttp, Kotlin / `kotlinx.coroutines`:** All licensed under **Apache License 2.0**, compatible with GPL-3.0.
 

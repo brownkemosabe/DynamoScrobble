@@ -447,7 +447,7 @@ private class HistoryPageAdapter(
             }
             title.text = TextFix.line(r.title)
             val src = TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri)
-            sub.text = if (r.album.isNotBlank()) "${TextFix.line(r.artist)} • ${TextFix.line(r.album)} • $src" else "${TextFix.line(r.artist)} • $src"
+            sub.text = TextFix.joinMeta(r.artist, r.album, src)
             val nowSec = System.currentTimeMillis() / 1000L
             val age = (nowSec - r.listenedAt).coerceAtLeast(0L)
             time.text = when {

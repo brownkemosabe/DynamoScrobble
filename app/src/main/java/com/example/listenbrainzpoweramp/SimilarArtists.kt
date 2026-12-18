@@ -66,3 +66,11 @@ object MusicMapParser {
     private fun decode(s: String) = s.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"")
         .replace("&apos;", "'").replace("&nbsp;", " ")
 }
+
+/** Ordering for "Find Similar": artists the listener does not play yet come first, known ones after, each in rank order. */
+object DeepDiveOrder {
+    fun newFirst(list: List<ConsensusArtist>, knownArtistKeys: Set<String>): List<ConsensusArtist> {
+        val (known, fresh) = list.partition { TrackNormalizer.normalizeArtist(it.name) in knownArtistKeys }
+        return fresh + known
+    }
+}

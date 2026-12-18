@@ -2,6 +2,16 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.432] - 2026-12-18
+- **Trends and picks follow your real listening:** the app now checks your ListenBrainz history against what it holds. Listens that reached ListenBrainz with past dates (history importers, offline scrobblers) were never pulled in before; they are now. Refresh and Sync re-read the last 30 days, and a full catch-up of older history runs in the background until it matches. Trends and the "already heard" filter now cover your whole history with no row cap.
+- **Background sync:** every 6 hours, even when the app is closed.
+- **Daily update check:** once a day the app looks for a new version and sends one notification per release. Tap it to install. Switch it off under Settings > Help, Updates & About.
+- **Find Similar works for every artist:** it no longer needs an account or a single source. Similar artists come from several sources, new ones first, with tracks added when ListenBrainz is connected.
+- **Album and track pop-ups describe the album or track:** they no longer show the artist's biography. If no page describes the release, a short line of release facts is shown.
+- **Reasons read cleanly:** "Because you love Jazz: jazz" is now "Because you play a lot of Jazz", and repeated words in reasons are removed, including on saved picks.
+- **Discover cards:** every card in a row is the same height, so Play and Save never clip or overlap.
+- **Tidying:** dangling dashes in Throwbacks and recent plays removed; a leftover debug line under Discover removed; extra room under the last row so the bottom bar never covers buttons.
+
 ## [0.431] - 2026-12-17
 - **Album of the Day facts:** with a Discogs token the card now shows the facts that matter: record label, the players (instruments), producer and engineer, and the recording note when Discogs has one. The same details are in the full pick sheet with the rating.
 
