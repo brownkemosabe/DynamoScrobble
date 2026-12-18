@@ -109,4 +109,25 @@ class DeviceRegressionTest {
             base.deleteDatabase(name)
         }
     }
+
+    /** v0.438: the YouTube music gate builds several regexes at class load. A pattern ICU rejects would crash every YouTube play. */
+    @Test
+    fun youtubeMusicGateRunsOnAndroidIcu() {
+        fun v(artist: String, title: String, ms: Long, album: String = "") =
+            MediaMetadataParser.parseRaw(ScrobbleSource.YOUTUBE_MUSIC, artist, title, album, ms, videoApp = true)
+        val song = v("ArtistVEVO", "Maceo Parker - Pass the Peas (Official Video)", 240_000)
+        assertEquals("Maceo Parker", song?.artist)
+        assertEquals("Pass the Peas", song?.title)
+        assertTrue(v("Nina Simone - Topic", "Feeling Good", 177_000) != null)
+        assertTrue(v("Band", "Song (Live) [Live]", 200_000, "Album") != null)
+        assertNull(v("Chan", "Honest Review of a phone", 600_000))
+        assertNull(v("Pod", "Episode 42 - Jazz history", 3_000_000))
+        assertNull(v("Radio", "lofi beats - relax", 0))
+        assertNull(v("Vlogger", "My day in Mumbai", 300_000))
+        assertEquals("Song", YoutubeMusicGate.cleanTitle("Song [HD]"))
+        // Odd input must never throw.
+        for (t in listOf("", " ", "(", "[", "\\", "- - -", "\u2013", "a".repeat(5000))) {
+            runCatching { MediaMetadataParser.parseRaw(ScrobbleSource.YOUTUBE_MUSIC, t, t, t, 100_000, videoApp = true) }.getOrThrow()
+        }
+    }
 }
