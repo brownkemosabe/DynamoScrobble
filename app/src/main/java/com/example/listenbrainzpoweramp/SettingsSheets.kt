@@ -367,12 +367,15 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "A stability update with no new features: Discover and Trends are more dependable.",
+        "Find Similar and Explore now say what you are looking at, and Refresh returns to your own picks.",
+        "Trends switches between 7 and 30 days faster.",
     )
     val bugFixes = listOf(
         "Discover no longer crashes on phones whose saved data was missing a table. It repairs itself on launch.",
         "A storage problem can no longer crash Discover or stop the app from opening.",
-        "Trends no longer shows the previous range's numbers under a new range. It shows placeholders until the real ones arrive.",
+        "Trends shows placeholders, not the previous range's numbers, while a new range loads.",
+        "The Now card says \"Last sent from this phone\", so it no longer seems to contradict plays that arrived by sync.",
+        "Saved artists in your Listening Crate show an artist picture and a single title.",
     )
 }
 

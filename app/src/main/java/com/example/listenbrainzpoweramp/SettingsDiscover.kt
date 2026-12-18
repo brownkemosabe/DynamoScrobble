@@ -422,6 +422,7 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
         if (picks.isNotEmpty()) {
             cachedDiscoveryPicks = picks
             discoverCustomPicks = true
+            discoverFocusLabel = "Similar to $artist"
         } else {
             Toast.makeText(this@diveDeeperOnArtist, getString(R.string.ui_no_additional_matches_for, artist), Toast.LENGTH_SHORT).show()
         }
@@ -447,6 +448,7 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
         if (picks.isNotEmpty()) {
             cachedDiscoveryPicks = picks
             discoverCustomPicks = true
+            discoverFocusLabel = label
         } else {
             Toast.makeText(this@exploreTagInDiscover, getString(R.string.ui_no_matches_for_right_now, label), Toast.LENGTH_SHORT).show()
         }
@@ -524,6 +526,7 @@ internal fun SettingsActivity.onDiscoverTabOpened() {
         cachedDiscoveryPicks = saved.map { it.sanitized() }
         discoverPicksAt = savedAt
         discoverCustomPicks = false
+        discoverFocusLabel = ""
     }
     val now = System.currentTimeMillis()
     // Yesterday's births and anniversaries must never show.
@@ -542,7 +545,9 @@ internal fun SettingsActivity.discoverSignature(): Int =
 
 /** Status line text: "Updated just now - 86 picks - 2 saved". */
 internal fun SettingsActivity.discoverStatusText(savedCount: Int): String =
-    if (discoverPicksAt > 0L) {
+    if (discoverCustomPicks && discoverFocusLabel.isNotBlank()) {
+        "$discoverFocusLabel \u2022 ${cachedDiscoveryPicks.size} picks \u2022 Refresh returns to your picks"
+    } else if (discoverPicksAt > 0L) {
         PickText.updatedStatus(System.currentTimeMillis() - discoverPicksAt, cachedDiscoveryPicks.size) + " \u2022 $savedCount saved"
     } else {
         getString(R.string.ui_picks_saved, cachedDiscoveryPicks.size, savedCount)
@@ -648,7 +653,7 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                 }
                 return@launch
             }
-            if (!deepCutsOnly) discoverCustomPicks = false
+            if (!deepCutsOnly) { discoverCustomPicks = false; discoverFocusLabel = "" }
             cachedDiscoveryPicks = picks
             saveDiscoverPicks(picks, stamp = !deepCutsOnly)
             if (deepCutsOnly && discoverPicksAt <= 0L) discoverPicksAt = System.currentTimeMillis()
@@ -974,7 +979,8 @@ internal fun SettingsActivity.renderDiscoverCards() {
                         reason = PickText.scrubSources(s.sourceHint).ifBlank { "Saved to your crate" },
                         recordingMbid = s.recordingMbid,
                         spotifyUri = s.spotifyUri,
-                        entityType = "album",
+                        // A saved artist (title is the artist's own name) is shown and cover-searched as an artist.
+                        entityType = if (s.artist.trim().equals(s.title.trim(), ignoreCase = true)) "artist" else "album",
                     )
                 }
                 addCarousel("Your Listening Crate", "Saved records ready to spin", savedPicks)
@@ -1254,7 +1260,7 @@ private class DiscoverCrateAdapter(
         val genre = pick.genres.firstOrNull().orEmpty().ifBlank { if (pick.entityType == "history") "" else genreOf(pick) }
         val artistLine = when {
             isArtist -> genre
-            pick.entityType == "history" && TextFix.line(pick.artist).equals(TextFix.line(pick.title), ignoreCase = true) -> ""
+            TextFix.line(pick.artist).equals(TextFix.line(pick.title), ignoreCase = true) -> ""
             else -> TextFix.line(pick.artist)
         }
         val lines = mutableListOf<String>()

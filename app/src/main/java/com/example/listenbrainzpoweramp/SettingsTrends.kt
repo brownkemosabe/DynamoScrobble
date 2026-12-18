@@ -79,9 +79,9 @@ internal fun SettingsActivity.renderTrends() {
                 val enao: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
                 val comp = db.withHistorySince(since) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
                 ensureActive()
-                val rep7 = db.withHistorySince(now - 7L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                val rep7 = if (rangeDays == 7) comp else db.withHistorySince(now - 7L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
                 ensureActive()
-                val rep30 = db.withHistorySince(now - 30L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                val rep30 = if (rangeDays == 30) comp else db.withHistorySince(now - 30L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
                 ensureActive()
                 val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (rangeDays > 0) "the last $rangeDays days" else "your whole history", pillars.map { it.name }.toSet())
                 Triple(comp, histCount, evo).also { trendsCache.put(key, it) }
@@ -413,6 +413,10 @@ internal fun SettingsActivity.showTrendsLoadingPlaceholders() {
     tvKpiArtists.text = getString(R.string.trends_placeholder)
     tvKpiPeak.text = getString(R.string.trends_placeholder)
     tvTrendsSyncStatus.text = getString(R.string.trends_loading)
+    // Palette and evolution lines describe the old range; clear them rather than show stale wording.
+    tvTrendsEvolution.text = ""
+    trendsPillarsContainer.removeAllViews()
+    tvTrendsPillars.visibility = View.GONE
 }
 
 internal fun SettingsActivity.buildProportionRow(

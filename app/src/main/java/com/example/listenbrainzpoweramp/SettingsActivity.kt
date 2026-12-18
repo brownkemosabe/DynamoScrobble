@@ -165,6 +165,8 @@ class SettingsActivity : AppCompatActivity() {
     internal var discoverPicksAt: Long = 0L
     /** Picks from a deep dive or tag explore: kept on screen, never replaced by an automatic refresh. */
     internal var discoverCustomPicks: Boolean = false
+    /** Names the focused view (Find Similar / explore) so the status line says why the feed changed. */
+    internal var discoverFocusLabel: String = ""
     /** What the Discover list was last built from; an unchanged signature means a tab switch needs no rebuild. */
     internal var lastDiscoverSig: Int = 0
     internal var lastRenderedDiscoverFilter: String = ""

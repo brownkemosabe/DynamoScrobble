@@ -18,7 +18,7 @@
     <string name="main_waiting_for_music">Waiting for music</string>
     <string name="main_tracking_your_plays">Tracking your plays</string>
     <string name="main_play_a_song_in_any_enabled_player">Play a song in any enabled player.</string>
-    <string name="main_last_scrobble">Last scrobble</string>
+    <string name="main_last_scrobble">Last sent from this phone</string>
     <string name="main_none_yet">None yet</string>
     <string name="main_all_synced">All synced</string>
     <string name="main_recently_played">Recently played</string>

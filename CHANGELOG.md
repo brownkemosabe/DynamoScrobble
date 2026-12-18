@@ -2,6 +2,17 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.435] - 2026-12-18
+### What's New
+- Find Similar and Explore now say what you are looking at, and Refresh returns to your own picks.
+- Trends switches between 7 and 30 days faster.
+
+### Bug Fixes
+- Trends clears the old palette wording while a new range loads.
+- The Now card reads "Last sent from this phone", so it no longer seems to contradict plays that arrived by sync.
+- Saved artists in your Listening Crate show an artist picture and a single title.
+- Release check script (`scripts/device_release_check.sh`) runs the on-device tests and a tab smoke test before a release.
+
 ## [0.434] - 2026-12-18
 ### What's New
 - A stability update with no new features.
