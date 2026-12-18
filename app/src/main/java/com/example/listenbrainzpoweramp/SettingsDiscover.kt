@@ -472,7 +472,8 @@ internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>, stam
     }
     val now = System.currentTimeMillis()
     val body = arr.toString()
-    db.putAppState(SourceCache.DISCOVER_PICKS_KEY, body, now / 1000L)
+    // A storage error must never crash Discover; the picks stay in memory and the next refresh retries.
+    runCatching { db.putAppState(SourceCache.DISCOVER_PICKS_KEY, body, now / 1000L) }
     val ed = PreferenceManager.getDefaultSharedPreferences(this).edit()
         .putInt("discover_cache_schema", DISCOVER_CACHE_SCHEMA)
     if (stamp) {
@@ -486,7 +487,7 @@ internal fun SettingsActivity.loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
     // Picks saved under older generation rules are dropped, so a fix is not hidden behind a stale cache.
     if (prefs.getInt("discover_cache_schema", 0) != DISCOVER_CACHE_SCHEMA) return emptyList<DiscoveryPick>() to 0L
-    val raw = db.getAppState(SourceCache.DISCOVER_PICKS_KEY)
+    val raw = runCatching { db.getAppState(SourceCache.DISCOVER_PICKS_KEY) }.getOrNull()
         ?: prefs.getString("discover_cache", null)
         ?: return emptyList<DiscoveryPick>() to 0L
     val picks = runCatching {

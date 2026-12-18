@@ -367,17 +367,12 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Export your Listening List as a ListenBrainz playlist (JSPF), using MusicBrainz recording IDs.",
-        "Back up and restore your settings and connected account keys as one encrypted file.",
-        "A separate online-account card on Trends keeps your ListenBrainz totals apart from this phone's.",
-        "What's New and Bug Fixes now open for every update, and the one-time pop-up after an upgrade can be reopened in Settings.",
+        "A stability update with no new features: Discover and Trends are more dependable.",
     )
     val bugFixes = listOf(
-        "Discover no longer crashes when a pick reason contains a dash or a colon.",
-        "Trends no longer flashes fake zeros while it computes, and keeps the last result on screen.",
-        "Play counts use one comma format and always say plays.",
-        "The Now card no longer contradicts itself between the last scrobble and the queue badge.",
-        "Long setting names wrap instead of truncating, and the navigation pill stays opaque over content.",
+        "Discover no longer crashes on phones whose saved data was missing a table. It repairs itself on launch.",
+        "A storage problem can no longer crash Discover or stop the app from opening.",
+        "Trends no longer shows the previous range's numbers under a new range. It shows placeholders until the real ones arrive.",
     )
 }
 

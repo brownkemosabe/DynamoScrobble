@@ -55,7 +55,7 @@ import com.example.listenbrainzpoweramp.SettingsActivity.SettingsFragment
 internal fun SettingsActivity.renderTrends() {
     renderTrendsJob?.cancel()
     findViewById<TextView>(R.id.btn_throwbacks_shuffle).setTextColor(currentAccentColor())
-    if (lastTrendsRender == null) showTrendsLoadingPlaceholders() else tvTrendsSyncStatus.text = getString(R.string.trends_updating)
+    if (lastTrendsRender == null || lastTrendsRenderRange != selectedTrendsRangeDays) showTrendsLoadingPlaceholders() else tvTrendsSyncStatus.text = getString(R.string.trends_updating)
     renderTrendsJob = lifecycleScope.launch {
         val rangeDays = selectedTrendsRangeDays
         val (triple, throwbacks) = withContext(Dispatchers.IO) {
@@ -147,6 +147,7 @@ internal fun SettingsActivity.renderTrends() {
             trendsTopTracksContainer.removeAllViews()
             trendsThrowbacksContainer.removeAllViews()
             lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution, throwbacks)
+            lastTrendsRenderRange = rangeDays
             renderListenBrainzStatsCard(findViewById<LinearLayout>(R.id.lb_stats_container))
             return@launch
         }
@@ -392,6 +393,7 @@ internal fun SettingsActivity.renderTrends() {
             }
         }
         lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution, throwbacks)
+        lastTrendsRenderRange = rangeDays
         renderListenBrainzStatsCard(findViewById<LinearLayout>(R.id.lb_stats_container))
     }
 }

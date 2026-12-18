@@ -66,6 +66,8 @@ class SettingsActivity : AppCompatActivity() {
     internal var pendingBackupImportText: String? = null
     /** Last completed Trends draw: kept on screen while a refresh computes. */
     internal var lastTrendsRender: TrendsRenderSnapshot? = null
+    /** Range (days) the on-screen Trends numbers belong to; a different chip must not show them as its own. */
+    internal var lastTrendsRenderRange: Int = Int.MIN_VALUE
     /** Memoised throwbacks: only recomputed when the shuffle seed or the history count changes. */
     internal var cachedThrowbacks: List<DiscoveryPick> = emptyList()
     internal var cachedThrowbacksSeed: Long = Long.MIN_VALUE

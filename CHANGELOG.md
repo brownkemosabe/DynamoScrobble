@@ -2,6 +2,16 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.434] - 2026-12-18
+### What's New
+- A stability update with no new features.
+
+### Bug Fixes
+- Discover no longer crashes on phones whose saved data was missing a table. The app repairs it on launch.
+- A storage problem can no longer crash Discover or stop the app from opening.
+- Trends shows placeholders, not the previous range's numbers, while a new range computes.
+- Added on-device regression tests for the database and for text cleaning on Android's own regex engine.
+
 ## [0.433] - 2026-12-18
 ### What's New
 - **Export Listening List for ListenBrainz:** save your saved picks as a playlist file that uses MusicBrainz recording IDs. Picks without a match are left out, and the app tells you how many.

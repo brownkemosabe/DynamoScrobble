@@ -124,6 +124,25 @@ class DynamoDbHelper private constructor(context: Context) :
         db.enableWriteAheadLogging()
     }
 
+    /**
+     * Self-heal: a database already stamped v8 by an earlier build can lack app_state (Discover picks live there),
+     * and onUpgrade never runs for it. Both statements are idempotent and cheap.
+     */
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (db.isReadOnly) return
+        db.execSQL(APP_STATE_DDL)
+        // source_cache is only a cache: if its schema is unreadable, rebuild it rather than fail every open.
+        try {
+            ensureSourceCacheTable(db)
+        } catch (e: Exception) {
+            runCatching {
+                db.execSQL("DROP TABLE IF EXISTS source_cache")
+                ensureSourceCacheTable(db)
+            }
+        }
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -213,10 +232,7 @@ class DynamoDbHelper private constructor(context: Context) :
         seedDefaultPillars(db)
 
         // v8: small durable app state that must never be evicted with the cache.
-        db.execSQL(
-            "CREATE TABLE IF NOT EXISTS app_state (" +
-            "state_key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT NULL DEFAULT 0)"
-        )
+        db.execSQL(APP_STATE_DDL)
 
         // v8: per-source cache with TTL, conditional GET, single-flight.
         ensureSourceCacheTable(db)
@@ -1489,6 +1505,9 @@ class DynamoDbHelper private constructor(context: Context) :
     companion object {
         private const val DB_NAME = "dynamoscrobble.db"
         private const val DB_VERSION = 8
+        private const val APP_STATE_DDL =
+            "CREATE TABLE IF NOT EXISTS app_state (" +
+            "state_key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT NULL DEFAULT 0)"
 
         private val REQUIRED_SOURCE_CACHE_COLUMNS =
             setOf("cache_key", "source", "url", "etag", "last_modified", "fetched_at", "ttl_sec", "body")
