@@ -65,25 +65,28 @@ class ArtworkRepository private constructor(context: Context) {
     private val lookupGate = Semaphore(5)
     private val thumbDir = File(appContext.cacheDir, "art_thumbs").apply { mkdirs() }
     private val httpCacheDir = File(appContext.cacheDir, "art_http")
+    private val sourceCache by lazy { SourceCache.get(appContext) }
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .cache(Cache(httpCacheDir, 256L * 1024L * 1024L))
+        // Fixed at 256 MB: the user ceiling is enforced by eviction, never by resizing a live disk cache.
+        .cache(Cache(httpCacheDir, OKHTTP_CACHE_MAX_BYTES))
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
     fun getCacheCeilingMb(): Int {
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(appContext)
-        return prefs.getInt("cache_ceiling_mb", 64).coerceIn(16, 512)
+        return prefs.getInt("cache_ceiling_mb", DEFAULT_CACHE_CEILING_MB).coerceIn(MIN_CACHE_CEILING_MB, MAX_CACHE_CEILING_MB)
     }
 
     fun setCacheCeilingMb(mb: Int) {
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(appContext)
-        prefs.edit().putInt("cache_ceiling_mb", mb.coerceIn(16, 512)).apply()
+        prefs.edit().putInt("cache_ceiling_mb", mb.coerceIn(MIN_CACHE_CEILING_MB, MAX_CACHE_CEILING_MB)).apply()
         Thread { runCatching { enforceCacheCeiling() } }.start()
     }
 
+    /** Every store the ceiling covers: HTTP cache, thumbnails, artwork metadata, per-source cache. */
     fun getCacheSizeBytes(): Long = runCatching {
-        (httpClient.cache?.size() ?: 0L) + thumbBytes()
+        (httpClient.cache?.size() ?: 0L) + thumbBytes() + db.artworkCacheSizeBytes() + sourceCache.sizeBytes()
     }.getOrDefault(0L)
 
     private fun thumbBytes(): Long = thumbDir.listFiles()?.sumOf { it.length() } ?: 0L
@@ -125,19 +128,26 @@ class ArtworkRepository private constructor(context: Context) {
     fun clearAllCache() {
         memCache.evictAll()
         liveBitmaps.evictAll()
+        inFlight.clear()
         runCatching { httpClient.cache?.evictAll() }
         runCatching { thumbDir.listFiles()?.forEach { it.delete() } }
         runCatching { db.clearAllArtworkCache() }
+        // Same scope for the per-source cache: it is cache, so it goes; history, queue and Listening List never do.
+        runCatching { sourceCache.clearAll() }
     }
 
     fun enforceCacheCeiling() {
         val maxBytes = getCacheCeilingMb().toLong() * 1024L * 1024L
+        val sourceShare = maxBytes / 4L
         runCatching { pruneThumbs(maxBytes / 2L) }
+        if (db.artworkCacheSizeBytes() > sourceShare) runCatching { db.pruneOldestArtworkCache(keepCount = 800) }
+        if (sourceCache.sizeBytes() > sourceShare) runCatching { sourceCache.pruneTo(sourceShare) }
         val cache = httpClient.cache
         if (cache != null) {
             runCatching {
                 var curSize = cache.size()
-                val httpBudget = (maxBytes - thumbBytes()).coerceAtLeast(maxBytes / 4L)
+                val otherBytes = thumbBytes() + db.artworkCacheSizeBytes() + sourceCache.sizeBytes()
+                val httpBudget = (maxBytes - otherBytes).coerceAtLeast(maxBytes / 4L)
                 if (curSize > httpBudget) {
                     val target = (httpBudget * 8L) / 10L
                     val urls = cache.urls()
@@ -149,7 +159,6 @@ class ArtworkRepository private constructor(context: Context) {
                 }
             }
         }
-        db.pruneOldestArtworkCache(keepCount = 800)
     }
 
     init {
@@ -813,6 +822,17 @@ class ArtworkRepository private constructor(context: Context) {
     companion object {
         private const val POSITIVE_TTL_SEC = 30L * 24L * 3600L
         private const val NEGATIVE_TTL_SEC = 24L * 3600L
+
+        /** Default user ceiling. 200 MB is one of the selectable values, not the default. */
+        const val DEFAULT_CACHE_CEILING_MB = 64
+        const val MIN_CACHE_CEILING_MB = 32
+        const val MAX_CACHE_CEILING_MB = 256
+
+        /** OkHttp's disk cache size is fixed; raising the user ceiling only changes how much we keep. */
+        const val OKHTTP_CACHE_MAX_BYTES = 256L * 1024L * 1024L
+
+        /** Values offered in Settings (Agent A owns the picker). */
+        val CACHE_CEILING_CHOICES: List<Int> = listOf(32, 64, 128, 200, 256)
 
         @Volatile
         private var instance: ArtworkRepository? = null

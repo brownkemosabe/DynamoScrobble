@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="Settings &amp; Keys">
+        <Preference
+            app:key="backup_export_row"
+            app:title="Export settings &amp; keys"
+            app:summary="One encrypted file, protected by a passphrase you choose" />
+
+        <Preference
+            app:key="backup_import_row"
+            app:title="Import settings &amp; keys"
+            app:summary="Restore settings and connected accounts from an encrypted file" />
+    </PreferenceCategory>
+
+</PreferenceScreen>

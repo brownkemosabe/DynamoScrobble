@@ -116,6 +116,9 @@ data class MusicHistoryEvent(
 class DynamoDbHelper private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
 
+    @Volatile
+    private var sourceCacheChecked = false
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.enableWriteAheadLogging()
@@ -208,6 +211,15 @@ class DynamoDbHelper private constructor(context: Context) :
             """.trimIndent()
         )
         seedDefaultPillars(db)
+
+        // v8: small durable app state that must never be evicted with the cache.
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS app_state (" +
+            "state_key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT NULL DEFAULT 0)"
+        )
+
+        // v8: per-source cache with TTL, conditional GET, single-flight.
+        ensureSourceCacheTable(db)
         createAlbumGoalsTable(db)
         createV6Tables(db)
     }
@@ -255,6 +267,14 @@ class DynamoDbHelper private constructor(context: Context) :
         if (oldVersion < 7) {
             // Fresh v6 tables created just above already have the column; an existing v6 table needs it added.
             runCatching { db.execSQL(MIGRATE_6_TO_7_SQL) }
+        }
+        if (oldVersion < 8) {
+            runCatching { db.execSQL(
+                "CREATE TABLE IF NOT EXISTS app_state (" +
+                "state_key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT NULL DEFAULT 0)"
+            ) }
+            // Add per-source cache table (idempotent: an existing table is verified and completed, never trusted blind).
+            ensureSourceCacheTable(db)
         }
     }
 
@@ -437,6 +457,15 @@ class DynamoDbHelper private constructor(context: Context) :
         readableDatabase.rawQuery(sql, args).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
         }
+    }
+
+    /** Queued rows per destination ("LB", "LASTFM", or anything else found in the wild), for the restore guard. */
+    fun pendingDestinations(): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        readableDatabase.rawQuery("SELECT destination, COUNT(*) FROM pending_scrobbles GROUP BY destination", null).use { c ->
+            while (c.moveToNext()) out[c.getString(0).orEmpty()] = c.getInt(1)
+        }
+        return out
     }
 
     // --- History ---
@@ -1277,9 +1306,192 @@ class DynamoDbHelper private constructor(context: Context) :
         List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
     }.getOrDefault(emptyList())
 
+    // --- Source Cache (v8) ---
+
+    /**
+     * One idempotent create/upgrade for source_cache, shared by onCreate, onUpgrade and onOpen.
+     *
+     * No runCatching: a schema error must surface, not be swallowed. An existing table is completed with any missing
+     * column, then read back; the result is verified against the required column set.
+     */
+    fun ensureSourceCacheTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS source_cache (
+                cache_key TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                url TEXT,
+                etag TEXT,
+                last_modified TEXT,
+                fetched_at INTEGER NOT NULL,
+                ttl_sec INTEGER NOT NULL DEFAULT 21600, -- 6 hours default
+                body TEXT
+            )
+            """.trimIndent()
+        )
+        val existing = readTableColumns(db, "source_cache")
+        check("cache_key" in existing) { "source_cache is missing its primary key column" }
+        val addable = listOf(
+            "source" to "TEXT NOT NULL DEFAULT ''",
+            "url" to "TEXT",
+            "etag" to "TEXT",
+            "last_modified" to "TEXT",
+            "fetched_at" to "INTEGER NOT NULL DEFAULT 0",
+            "ttl_sec" to "INTEGER NOT NULL DEFAULT 21600",
+            "body" to "TEXT",
+        )
+        for ((column, ddl) in addable) {
+            if (column !in existing) db.execSQL("ALTER TABLE source_cache ADD COLUMN $column $ddl")
+        }
+        val verified = readTableColumns(db, "source_cache")
+        val missing = REQUIRED_SOURCE_CACHE_COLUMNS - verified
+        check(missing.isEmpty()) { "source_cache schema incomplete after migration" }
+    }
+
+    private fun readTableColumns(db: SQLiteDatabase, table: String): Set<String> {
+        val out = HashSet<String>()
+        db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            while (c.moveToNext()) out.add(c.getString(1))
+        }
+        return out
+    }
+
+    fun getAppState(key: String): String? {
+        readableDatabase.rawQuery("SELECT value FROM app_state WHERE state_key = ? LIMIT 1", arrayOf(key)).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
+
+    fun putAppState(key: String, value: String, updatedAt: Long = System.currentTimeMillis() / 1000L) {
+        val cv = ContentValues().apply {
+            put("state_key", key)
+            put("value", value)
+            put("updated_at", updatedAt)
+        }
+        writableDatabase.insertWithOnConflict("app_state", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getSourceCache(key: String): SourceCacheEntry? {
+        readableDatabase.rawQuery(
+            "SELECT cache_key, source, url, etag, last_modified, fetched_at, ttl_sec, body FROM source_cache WHERE cache_key = ? LIMIT 1",
+            arrayOf(key),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return SourceCacheEntry(
+                key = c.getString(0),
+                source = c.getString(1).orEmpty(),
+                url = c.getString(2).orEmpty(),
+                etag = c.getString(3).orEmpty(),
+                lastModified = c.getString(4).orEmpty(),
+                fetchedAt = c.getLong(5),
+                ttlSec = c.getLong(6),
+                body = if (c.isNull(7)) null else c.getString(7),
+            )
+        }
+    }
+
+    fun putSourceCache(entry: SourceCacheEntry) {
+        val cv = ContentValues().apply {
+            put("cache_key", entry.key)
+            put("source", entry.source)
+            put("url", entry.url)
+            put("etag", entry.etag)
+            put("last_modified", entry.lastModified)
+            put("fetched_at", entry.fetchedAt)
+            put("ttl_sec", entry.ttlSec)
+            if (entry.body == null) putNull("body") else put("body", entry.body)
+        }
+        writableDatabase.insertWithOnConflict("source_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun touchSourceCache(key: String, fetchedAt: Long, etag: String, lastModified: String) {
+        val cv = ContentValues().apply {
+            put("fetched_at", fetchedAt)
+            if (etag.isNotBlank()) put("etag", etag)
+            if (lastModified.isNotBlank()) put("last_modified", lastModified)
+        }
+        writableDatabase.update("source_cache", cv, "cache_key = ?", arrayOf(key))
+    }
+
+    fun clearSourceCache() {
+        writableDatabase.delete("source_cache", null, null)
+    }
+
+    /** Byte size of the stored text, measured as bytes (CAST to BLOB), not characters. */
+    fun sourceCacheSizeBytes(): Long {
+        readableDatabase.rawQuery(
+            """
+            SELECT COALESCE(SUM(
+                LENGTH(CAST(cache_key AS BLOB)) +
+                LENGTH(CAST(source AS BLOB)) +
+                LENGTH(CAST(COALESCE(url, '') AS BLOB)) +
+                LENGTH(CAST(COALESCE(etag, '') AS BLOB)) +
+                LENGTH(CAST(COALESCE(last_modified, '') AS BLOB)) +
+                LENGTH(CAST(COALESCE(body, '') AS BLOB))
+            ), 0) FROM source_cache
+            """.trimIndent(),
+            null,
+        ).use { c -> return if (c.moveToFirst()) c.getLong(0) else 0L }
+    }
+
+    /** Evicts oldest-fetched rows until the table fits [maxBytes] (or is empty). One size scan, then subtract. */
+    fun pruneSourceCache(maxBytes: Long) {
+        if (maxBytes <= 0L) return
+        val target = (maxBytes * 8L) / 10L
+        data class Row(val key: String, val bytes: Long)
+
+        val rows = mutableListOf<Row>()
+        var total = 0L
+        readableDatabase.rawQuery(
+            """
+            SELECT cache_key,
+                LENGTH(CAST(cache_key AS BLOB)) +
+                LENGTH(CAST(source AS BLOB)) +
+                LENGTH(CAST(COALESCE(url, '') AS BLOB)) +
+                LENGTH(CAST(COALESCE(etag, '') AS BLOB)) +
+                LENGTH(CAST(COALESCE(last_modified, '') AS BLOB)) +
+                LENGTH(CAST(COALESCE(body, '') AS BLOB))
+            FROM source_cache ORDER BY fetched_at ASC
+            """.trimIndent(),
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val row = Row(c.getString(0), c.getLong(1))
+                rows.add(row)
+                total += row.bytes
+            }
+        }
+        if (total <= maxBytes) return
+        var index = 0
+        while (index < rows.size && total > target) {
+            val batch = rows.subList(index, minOf(index + 100, rows.size))
+            val placeholders = batch.joinToString(",") { "?" }
+            writableDatabase.delete("source_cache", "cache_key IN ($placeholders)", batch.map { it.key }.toTypedArray())
+            total -= batch.sumOf { it.bytes }
+            index += batch.size
+        }
+    }
+
+    /** Approximate stored size of the artwork metadata rows, so the cache ceiling covers every store. */
+    fun artworkCacheSizeBytes(): Long {
+        readableDatabase.rawQuery(
+            """
+            SELECT COALESCE(SUM(
+                LENGTH(CAST(cache_key AS BLOB)) + LENGTH(CAST(entity_type AS BLOB)) +
+                LENGTH(CAST(image_url AS BLOB)) + LENGTH(CAST(release_date AS BLOB)) +
+                LENGTH(CAST(genre AS BLOB)) + LENGTH(CAST(styles_csv AS BLOB))
+            ), 0) FROM artwork_cache
+            """.trimIndent(),
+            null,
+        ).use { c -> return if (c.moveToFirst()) c.getLong(0) else 0L }
+    }
+
     companion object {
         private const val DB_NAME = "dynamoscrobble.db"
-        private const val DB_VERSION = 7
+        private const val DB_VERSION = 8
+
+        private val REQUIRED_SOURCE_CACHE_COLUMNS =
+            setOf("cache_key", "source", "url", "etag", "last_modified", "fetched_at", "ttl_sec", "body")
 
         /** 6 to 7: Today in Music History entries carry a genre. Additive; existing rows get a blank genre. */
         const val MIGRATE_6_TO_7_SQL = "ALTER TABLE music_history_events ADD COLUMN genre TEXT NOT NULL DEFAULT ''"

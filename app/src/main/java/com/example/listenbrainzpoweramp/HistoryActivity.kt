@@ -267,9 +267,9 @@ class HistoryActivity : AppCompatActivity() {
             getString(R.string.history_empty)
         } else if (jumpedFromTop && loadedRows.isNotEmpty()) {
             val topDate = SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(loadedRows.first().listenedAt * 1000L))
-            getString(R.string.history_count_from, totalMatching, topDate)
+            getString(R.string.history_count_from, formatPlayCount(totalMatching), topDate)
         } else {
-            getString(R.string.history_count_loaded, loadedRows.size, totalMatching)
+            getString(R.string.history_count_loaded, formatPlayCount(loadedRows.size), formatPlayCount(totalMatching))
         }
         tvCount.text = countLabel
 
@@ -280,7 +280,7 @@ class HistoryActivity : AppCompatActivity() {
         } else if (hasMore) {
             entries.add(HistoryEntry.Footer(getString(R.string.history_loading_more)))
         } else {
-            entries.add(HistoryEntry.Footer(getString(R.string.history_end_reached, loadedRows.size)))
+            entries.add(HistoryEntry.Footer(getString(R.string.history_end_reached, formatPlayCount(loadedRows.size), formatPlayCount(totalMatching))))
         }
         adapter.submitList(entries) {
             if (scrollToTop) rv.scrollToPosition(0)
@@ -447,6 +447,8 @@ private class HistoryPageAdapter(
             }
             title.text = TextFix.line(r.title)
             val src = TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri)
+            // The dot is colour-coded; this gives it a non-colour cue for screen readers.
+            dot.contentDescription = itemView.context.getString(R.string.a11y_played_from, src)
             sub.text = TextFix.joinMeta(r.artist, r.album, src)
             val nowSec = System.currentTimeMillis() / 1000L
             val age = (nowSec - r.listenedAt).coerceAtLeast(0L)

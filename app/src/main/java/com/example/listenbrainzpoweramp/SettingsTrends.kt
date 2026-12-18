@@ -42,6 +42,7 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -54,9 +55,11 @@ import com.example.listenbrainzpoweramp.SettingsActivity.SettingsFragment
 internal fun SettingsActivity.renderTrends() {
     renderTrendsJob?.cancel()
     findViewById<TextView>(R.id.btn_throwbacks_shuffle).setTextColor(currentAccentColor())
+    if (lastTrendsRender == null) showTrendsLoadingPlaceholders() else tvTrendsSyncStatus.text = getString(R.string.trends_updating)
     renderTrendsJob = lifecycleScope.launch {
         val rangeDays = selectedTrendsRangeDays
         val (triple, throwbacks) = withContext(Dispatchers.IO) {
+            ensureActive()
             val now = System.currentTimeMillis() / 1000L
             val tagsMap = db.getAllArtistTagsMap()
             val pillars = db.getUserPillars()
@@ -75,21 +78,41 @@ internal fun SettingsActivity.renderTrends() {
                 // Streamed with no row cap: every listen in the range counts, however large the history.
                 val enao: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
                 val comp = db.withHistorySince(since) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                ensureActive()
                 val rep7 = db.withHistorySince(now - 7L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                ensureActive()
                 val rep30 = db.withHistorySince(now - 30L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                ensureActive()
                 val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (rangeDays > 0) "the last $rangeDays days" else "your whole history", pillars.map { it.name }.toSet())
                 Triple(comp, histCount, evo).also { trendsCache.put(key, it) }
             }
-            computed to discoveryEngine.generateLocalPicks(throwbackSeed)
+            ensureActive()
+            // Throwbacks are a whole-history pick: reuse them unless the shuffle seed or the history changed.
+            val picks = if (throwbackSeed == cachedThrowbacksSeed && computed.second == cachedThrowbacksCount) {
+                cachedThrowbacks
+            } else {
+                discoveryEngine.generateLocalPicks(throwbackSeed).also {
+                    cachedThrowbacks = it
+                    cachedThrowbacksSeed = throwbackSeed
+                    cachedThrowbacksCount = computed.second
+                }
+            }
+            computed to picks
         }
+        ensureActive()
         val (report, cacheCount, evolution) = triple
         tvTrendsEvolution.text = evolution.summaryLine
 
         if (report.totalListens == 0) {
-            tvTrendsSyncStatus.text = getString(R.string.ui_independent_explore_mode_0_per)
-            tvKpiListens.text = "0"
-            tvKpiHours.text = "0.0h"
-            tvKpiArtists.text = "0"
+            // A non-empty local history with an empty range is not the same as "nothing cached": say which it is.
+            tvTrendsSyncStatus.text = if (cacheCount > 0) {
+                getString(R.string.ui_no_plays_in_range, formatPlayCount(cacheCount))
+            } else {
+                getString(R.string.ui_independent_explore_mode_0_per)
+            }
+            tvKpiListens.text = formatPlayCount(0)
+            tvKpiHours.text = String.format(Locale.US, getString(R.string.ui_1fh), 0.0)
+            tvKpiArtists.text = formatPlayCount(0)
             tvKpiPeak.text = "-"
             trendsClockBars.removeAllViews()
             trendsPillarsContainer.removeAllViews()
@@ -123,14 +146,20 @@ internal fun SettingsActivity.renderTrends() {
             trendsTopArtistsContainer.removeAllViews()
             trendsTopTracksContainer.removeAllViews()
             trendsThrowbacksContainer.removeAllViews()
+            lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution, throwbacks)
+            renderListenBrainzStatsCard(findViewById<LinearLayout>(R.id.lb_stats_container))
             return@launch
         }
         if (isFinishing || isDestroyed) return@launch
 
-        tvTrendsSyncStatus.text = getString(R.string.ui_local_cache_listens_in_this_ra, cacheCount, report.totalListens)
-        tvKpiListens.text = report.totalListens.toString()
+        tvTrendsSyncStatus.text = getString(
+            R.string.ui_local_cache_plays_in_this_range,
+            formatPlayCount(cacheCount),
+            formatPlayCount(report.totalListens),
+        )
+        tvKpiListens.text = formatPlayCount(report.totalListens)
         tvKpiHours.text = String.format(Locale.US, getString(R.string.ui_1fh), report.totalHours)
-        tvKpiArtists.text = report.uniqueArtists.toString()
+        tvKpiArtists.text = formatPlayCount(report.uniqueArtists)
         tvKpiPeak.text = report.peakHour?.let { String.format(Locale.US, "%02d:00", it) } ?: "-"
 
         // 1. 24-Hour Listening Clock
@@ -234,7 +263,7 @@ internal fun SettingsActivity.renderTrends() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val valTxt = TextView(this@renderTrends).apply {
-                text = "${pl.percent}% (${pl.count})"
+                text = "${pl.percent}% (${formatPlayCount(pl.count)})"
                 setTextColor(getColor(R.color.app_text_secondary))
                 textSize = 12f
             }
@@ -253,7 +282,7 @@ internal fun SettingsActivity.renderTrends() {
             val attributedSum = report.players.sumOf { it.count }
             if (attributedSum < report.totalListens) {
                 trendsPlayersLegend.addView(TextView(this@renderTrends).apply {
-                    text = getString(R.string.ui_players_attributed_note, attributedSum, report.totalListens)
+                    text = getString(R.string.ui_players_attributed_note, formatPlayCount(attributedSum), formatPlayCount(report.totalListens))
                     setTextColor(getColor(R.color.app_text_secondary))
                     textSize = 11f
                     setPadding(0, dp(6), 0, 0)
@@ -291,7 +320,7 @@ internal fun SettingsActivity.renderTrends() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
             val subTv = TextView(this@renderTrends).apply {
-                text = getString(R.string.ui_plays, t.artist, t.count)
+                text = getString(R.string.ui_plays, t.artist, formatPlayCount(t.count))
                 setTextColor(getColor(R.color.app_text_secondary))
                 textSize = 11f
                 maxLines = 1
@@ -362,7 +391,26 @@ internal fun SettingsActivity.renderTrends() {
                 trendsThrowbacksContainer.addView(row)
             }
         }
+        lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution, throwbacks)
+        renderListenBrainzStatsCard(findViewById<LinearLayout>(R.id.lb_stats_container))
     }
+}
+
+/** The last completed Trends draw, kept on screen while a refresh computes. */
+internal data class TrendsRenderSnapshot(
+    val report: TrendsReport,
+    val historyCount: Int,
+    val evolution: EvolutionSnapshot,
+    val throwbacks: List<DiscoveryPick>,
+)
+
+/** Loading placeholders: never the XML defaults dressed up as real zeros. */
+internal fun SettingsActivity.showTrendsLoadingPlaceholders() {
+    tvKpiListens.text = getString(R.string.trends_placeholder)
+    tvKpiHours.text = getString(R.string.trends_placeholder)
+    tvKpiArtists.text = getString(R.string.trends_placeholder)
+    tvKpiPeak.text = getString(R.string.trends_placeholder)
+    tvTrendsSyncStatus.text = getString(R.string.trends_loading)
 }
 
 internal fun SettingsActivity.buildProportionRow(
@@ -395,7 +443,7 @@ internal fun SettingsActivity.buildProportionRow(
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
     val right = TextView(this).apply {
-        text = if (showPercent) "$percent% ($count)" else getString(R.string.ui_plays_2, count)
+        text = if (showPercent) "$percent% (${formatPlayCount(count)})" else getString(R.string.ui_plays_2, formatPlayCount(count))
         setTextColor(getColor(R.color.app_text_secondary))
         textSize = 12f
     }
@@ -562,8 +610,9 @@ internal fun SettingsActivity.runFullBackfillSync(fromSettings: Boolean = false)
             rec.inserted to db.historyCount()
         }
         if (isFinishing || isDestroyed) return@launch
-        val summary = getString(R.string.ui_full_backfill_added_total_cach, res, total)
-        prefs.edit().putString("last_lb_backfill_summary", summary).apply()
+        val stored = getString(R.string.ui_full_backfill_added, formatPlayCount(res))
+        prefs.edit().putString("last_lb_backfill_summary", stored).apply()
+        val summary = summaryWithLiveCount(stored, total)
         tvTrendsSyncStatus.text = summary
         Toast.makeText(this@runFullBackfillSync, summary, Toast.LENGTH_LONG).show()
         (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()

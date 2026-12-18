@@ -7,6 +7,11 @@
             app:summary="ListenBrainz, Last.fm, Discogs, and sync queue" />
 
         <Preference
+            app:key="sub_backup"
+            app:title="Backup &amp; Restore"
+            app:summary="Export settings and connected accounts as one encrypted file. History and Listening List stay on this phone." />
+
+        <Preference
             app:key="sub_players"
             app:title="Players &amp; Playback"
             app:summary="Local players, radio, streaming services, and default apps" />
@@ -34,6 +39,11 @@
 
     <PreferenceCategory app:title="Help, Updates &amp; About">
         <Preference
+            app:key="whats_changed_row"
+            app:title="What's changed in this version"
+            app:summary="What's New and Bug Fixes for the version on this phone" />
+
+        <Preference
             app:key="check_updates_row"
             app:title="Check for updates"
             app:summary="Downloads updates directly from GitHub Releases" />
@@ -52,7 +62,7 @@
         <Preference
             app:key="how_to_use_row"
             app:title="How to use"
-            app:summary="Quick 3-step setup and scrobbling rules" />
+            app:summary="Quick setup, scrobbling rules, exports and where your data lives" />
 
         <Preference
             app:key="activity_log_row"

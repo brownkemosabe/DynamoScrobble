@@ -180,10 +180,10 @@
                 android:scrollbarTrackVertical="@drawable/scrollbar_track_vertical"
                 android:scrollbars="vertical" />
 
-            <!-- Touch rail along the right scrollbar for instant multi-year date scrubbing -->
+            <!-- Touch rail along the right scrollbar for instant multi-year date scrubbing (48dp target) -->
             <View
                 android:id="@+id/view_history_scrub_rail"
-                android:layout_width="28dp"
+                android:layout_width="48dp"
                 android:layout_height="match_parent"
                 android:layout_gravity="end"
                 android:background="@android:color/transparent"

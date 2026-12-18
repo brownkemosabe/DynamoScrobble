@@ -91,21 +91,24 @@
     <string name="howto_2_enable_auto_wake_choose_players">2. Enable Auto-wake &amp; Choose Players</string>
     <string name="howto_poweramp_youtube_music_and_tunein">Local Music Player (Poweramp, PlayerPro, Musicolet, etc.), YouTube Music, TuneIn Radio, and Tidal are ON by default. Spotify and Apple Music are OFF by default under Streaming Services. Turn on the ones you play on this phone. Leave Spotify OFF if it is already linked to ListenBrainz or Last.fm for listens.</string>
     <string name="howto_3_trends_streaming_exports_discover">3. Trends &amp; Discover</string>
-    <string name="howto_trends_pulls_your_listenbrainz_scr">• Trends: Pulls your ListenBrainz plays (and optional Spotify or Apple Music exports) into a private database on your phone, so your top artists, genres and listening times load instantly.\n• Discover: Fresh picks based on what you play: Something Different, New Releases, Because You Listen, Weekly Picks and Listeners Like You. Tap Play to open a pick, or + Save to keep it in your Listening List.</string>
+    <string name="howto_trends_pulls_your_listenbrainz_scr">• Trends: Pulls your ListenBrainz plays (and optional Spotify or Apple Music exports) into a private database on your phone, so your top artists, genres and listening times load instantly.\n• Discover: Fresh picks based on what you play, in lanes such as Today in History, Recommended Artists, Albums Worth Hearing, Deep Cuts, Pathbreaking, Fresh, Builds On, Weekly Gems, Rediscover, Radio Catch and Listeners Like You. Tap Play to open a pick, or + Save to keep it in your Listening List.\n• Listening List: Export it as CSV or JSON, or as a ListenBrainz playlist file that uses MusicBrainz recording IDs (saved picks without a match are left out).</string>
     <string name="howto_got_it">Got it</string>
     <string name="ui_syncing_queued_listens">Syncing queued listens...</string>
     <string name="ui_importing_spotify_streaming_hi">Importing Spotify streaming history...</string>
     <string name="ui_connect_listenbrainz_or_last_f">Connect ListenBrainz or Last.fm first</string>
     <string name="ui_starting_history_sync">Starting history sync...</string>
-    <string name="ui_synced_new_local_cache_listens">Synced (+%1$d new). Local cache: %2$d listens.</string>
-    <string name="ui_independent_explore_mode_0_per">Independent Explore mode (0 personal listens cached). Tap any style or genre below, or tap Sync.</string>
-    <string name="ui_local_cache_listens_in_this_ra">Local cache: %1$,d listens • %2$,d in this range</string>
+    <string name="ui_synced_new_plays">Synced (+%1$s new) • %2$s plays</string>
+    <string name="ui_independent_explore_mode_0_per">Independent Explore mode (0 personal plays cached). Tap any style or genre below, or tap Sync.</string>
+    <string name="ui_local_cache_plays_in_this_range">Local cache: %1$s plays • %2$s in this range</string>
+    <string name="trends_placeholder">…</string>
+    <string name="trends_loading">Reading your plays...</string>
+    <string name="trends_updating">Updating - the last result stays shown...</string>
     <string name="ui_shuffle">Shuffle</string>
-    <string name="ui_players_attributed_note">%1$,d of %2$,d plays include player info</string>
+    <string name="ui_players_attributed_note">%1$s of %2$s plays include player info</string>
     <string name="ui_1fh" formatted="false">%.1fh</string>
-    <string name="ui_plays">%1$s • %2$d plays</string>
+    <string name="ui_plays">%1$s • %2$s plays</string>
     <string name="ui_no_90_day_throwbacks_or_tunein">No 90-day throwbacks or TuneIn catches yet.</string>
-    <string name="ui_plays_2">%1$d plays</string>
+    <string name="ui_plays_2">%1$s plays</string>
     <string name="ui_connect_listenbrainz_or_discog">Connect an account in Settings to get deep cuts</string>
     <string name="ui_digging_rare_crates_iconic_lab">Digging rare crates &amp; iconic labels...</string>
     <string name="ui_no_crate_picks_returned_try_ag">No crate picks returned - try again</string>
@@ -148,7 +151,7 @@
     <string name="ui_importing_apple_music_play_act">Importing Apple Music play activity...</string>
     <string name="ui_connect_listenbrainz_first">Connect ListenBrainz first</string>
     <string name="ui_starting_full_listenbrainz_bac">Starting full ListenBrainz backfill...</string>
-    <string name="ui_full_backfill_added_total_cach">Full backfill: +%1$d added. Total cache: %2$d listens.</string>
+    <string name="ui_full_backfill_added">Full backfill: +%1$s added.</string>
     <string name="ui_no_recent_scrobbles_yet_play_a">No recent scrobbles yet. Play a track or tap Sync.</string>
     <string name="ui_real_time_scrobble_history">Real-Time Scrobble History</string>
     <string name="ui_picks_saved">%1$d picks • %2$d saved</string>
@@ -203,9 +206,9 @@
     <string name="history_empty">No scrobbles found.</string>
     <string name="history_search_hint">Search artist, track, or album</string>
     <string name="history_scrub_desc">Jump through listening history by date</string>
-    <string name="history_count_loaded">%1$d of %2$d plays loaded</string>
-    <string name="history_count_from">%1$d plays • showing from %2$s</string>
-    <string name="history_end_reached">End of history • all %1$d plays loaded</string>
+    <string name="history_count_loaded">%1$s of %2$s plays loaded</string>
+    <string name="history_count_from">%1$s plays • showing from %2$s</string>
+    <string name="history_end_reached">End of history • %1$s of %2$s plays loaded</string>
     <string name="history_src_poweramp">Poweramp</string>
     <string name="history_src_spotify">Spotify</string>
     <string name="history_src_ytm">YouTube Music</string>
@@ -213,8 +216,8 @@
     <string name="history_src_lastfm">Last.fm</string>
     <string name="history_src_apple">Apple Music</string>
     <string name="now_activity">Activity</string>
-    <string name="now_today_scrobble_one">Today: 1 scrobble</string>
-    <string name="now_today_scrobbles">Today: %1$,d scrobbles</string>
+    <string name="now_today_scrobble_one">Today: 1 play</string>
+    <string name="now_today_scrobbles">Today: %1$s plays</string>
     <string name="now_targets_line">Scrobbling to: %1$s</string>
     <string name="now_targets_none">No destination enabled - tap to configure</string>
     <string name="credits_title">Credits &amp; Licences</string>
@@ -225,6 +228,85 @@
     <string name="credits_h_licence">Licence and attribution</string>
     <string name="about_title">About DynamoScrobble</string>
     <string name="privacy_policy_title">Privacy Policy</string>
-    <string name="privacy_policy_body">DynamoScrobble is free, open-source software (GPL-3.0) with zero ads, zero analytics, and zero tracking.\n\n1. On-device storage\nYour scrobble history, Listening List, taste trends, and cached artwork stay on your phone in private app storage (a SQLite database, dynamoscrobble.db, plus a small image cache) with Android cloud backup disabled (allowBackup=false).\n\n2. Accounts &amp; tokens\nYour ListenBrainz token, Last.fm session/API keys, and Discogs token are encrypted with Android Keystore AES-256-GCM and sent only to the service you choose to connect.\n\n3. On-demand metadata &amp; artwork\nWhen loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to ListenBrainz (public metadata and similar-artist lookups), MusicBrainz, Cover Art Archive, Discogs, Deezer, iTunes Search, Wikipedia, and Music Map (an artist name, to find similar artists; switch it off under Settings > Accounts &amp; Destinations > Recommendations). When a listen carries a Spotify link, the app asks Spotify\'s public oEmbed page for that cover; no Spotify account or login is used. Those lookup services see only the name or link being looked up (and, as with any web request, your IP address). Your account and listening history are never sent to them. Today\'s Picks (Artist and Album of the Day) are chosen on your phone from your own history; only the chosen artist or album name is looked up for its description and cover. If you add a Discogs token, the app also reads your own Discogs collection and wantlist to shape recommendations; that stays on your phone.\n\n4. Notifications &amp; local audio\nNotification Access is used strictly to read media playback from the players you enable (Spotify can also show a local live preview while its switch is OFF; nothing is sent from that preview). Music folder access (optional) reads audio tags locally and never uploads files.\n\nUpdate checks (at most once a day when the app opens, and whenever you tap Check for updates) contact the GitHub Releases API for this project; no personal data is sent.\n\n5. Your control\nYou can clear cached artwork, export your Listening List (CSV/JSON), or revoke Notification Access at any time in Settings.</string>
+    <string name="privacy_policy_body">DynamoScrobble is free, open-source software (GPL-3.0) with zero ads, zero analytics, and zero tracking.\n\n1. On-device storage\nYour scrobble history, Listening List, taste trends, and cached artwork stay on your phone in private app storage (a SQLite database, dynamoscrobble.db, plus a small image cache) with Android cloud backup disabled (allowBackup=false).\n\n2. Accounts &amp; tokens\nYour ListenBrainz token, Last.fm session/API keys, and Discogs token are encrypted with Android Keystore AES-256-GCM and sent only to the service you choose to connect. You can export your settings and these keys as one file encrypted with a passphrase you choose; it is written only to the folder you pick, and DynamoScrobble never uploads it.\n\n3. On-demand metadata &amp; artwork\nWhen loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to ListenBrainz (public metadata and similar-artist lookups), MusicBrainz, Cover Art Archive, Discogs, Deezer, iTunes Search, Wikipedia, and Music Map (an artist name, to find similar artists; switch it off under Settings > Accounts &amp; Destinations > Recommendations). When a listen carries a Spotify link, the app asks Spotify\'s public oEmbed page for that cover; no Spotify account or login is used. Those lookup services see only the name or link being looked up (and, as with any web request, your IP address). Your account and listening history are never sent to them. Today\'s Picks (Artist and Album of the Day) are chosen on your phone from your own history; only the chosen artist or album name is looked up for its description and cover. If you add a Discogs token, the app also reads your own Discogs collection and wantlist to shape recommendations; that stays on your phone.\n\n4. Notifications &amp; local audio\nNotification Access is used strictly to read media playback from the players you enable (Spotify can also show a local live preview while its switch is OFF; nothing is sent from that preview). Music folder access (optional) reads audio tags locally and never uploads files.\n\nUpdate checks (at most once a day when the app opens, and whenever you tap Check for updates) contact the GitHub Releases API for this project; no personal data is sent.\n\n5. Your control\nYou can clear cached artwork, export your Listening List (CSV, JSON or a ListenBrainz playlist file), or revoke Notification Access at any time in Settings.</string>
     <string name="howto_open_music_services">Connect Services</string>
+
+    <!-- v0.433: counts, exports, backup, notes, walkthrough -->
+    <string name="prefs_sync_lb_summary">Pull recent plays from ListenBrainz into Trends</string>
+    <string name="prefs_sync_lb_backfill_summary">Pull your entire older archive from ListenBrainz</string>
+    <string name="prefs_sync_lastfm_summary">Pull recent plays from your connected Last.fm account</string>
+    <string name="prefs_import_spotify_summary">Load your Spotify export (ZIP or JSON) into Trends &amp; Discover</string>
+    <string name="prefs_import_apple_summary">Load your Apple Music Play Activity CSV or ZIP export</string>
+
+    <string name="jspf_creator_fallback">DynamoScrobble</string>
+    <string name="jspf_playlist_title">DynamoScrobble Listening List - %1$s</string>
+    <string name="jspf_row_summary">A ListenBrainz playlist file using MusicBrainz recording IDs. Saved picks without a match are left out.</string>
+    <string name="jspf_list_empty">Your Listening List is empty.</string>
+    <string name="jspf_none_title">Nothing to export yet</string>
+    <string name="jspf_none_body">%1$d saved picks have no MusicBrainz recording match. Export CSV or JSON instead, or save picks that come from a release.</string>
+    <string name="jspf_confirm_title">Export Listening List</string>
+    <string name="jspf_confirm_partial">%1$d of %2$d saved picks can be exported. %3$d have no MusicBrainz recording match and are left out. Nothing is uploaded; matching uses MusicBrainz recording IDs.</string>
+    <string name="jspf_confirm_all">%1$d saved picks are ready as a ListenBrainz playlist. Matching uses MusicBrainz recording IDs, and nothing is uploaded.</string>
+    <string name="jspf_confirm_action">Choose folder &amp; export</string>
+    <string name="jspf_exported_toast">Exported %1$d picks • %2$d left out</string>
+    <string name="jspf_exported_summary">Last export: %1$d picks • %2$d left out</string>
+    <string name="export_failed_generic">Export failed. Check the chosen folder and try again.</string>
+
+    <string name="backup_screen_title">Backup &amp; Restore</string>
+    <string name="backup_export_title">Create a backup</string>
+    <string name="backup_export_body">Includes your settings and %1$d saved account keys. Choose a passphrase of at least 12 characters - it cannot be recovered if you lose it.</string>
+    <string name="backup_passphrase_hint">Passphrase (12+ characters)</string>
+    <string name="backup_passphrase_repeat_hint">Repeat passphrase</string>
+    <string name="backup_passphrase_too_short">Use at least 12 characters.</string>
+    <string name="backup_passphrase_mismatch">The two passphrases do not match.</string>
+    <string name="backup_create_action">Create encrypted backup</string>
+    <string name="backup_import_title">Restore a backup</string>
+    <string name="backup_import_body">Enter the passphrase for the file you chose. Account keys are re-encrypted for this phone.</string>
+    <string name="backup_unlock_action">Unlock backup</string>
+    <string name="backup_exported">Backup saved.</string>
+    <string name="backup_restored">Settings restored.</string>
+    <string name="backup_failed_title">Backup not created</string>
+    <string name="backup_failed_generic">Nothing was changed. Check the chosen folder and try again.</string>
+    <string name="backup_not_restored_title">Backup not restored</string>
+    <string name="backup_not_restored_body">Nothing was changed. The file or passphrase did not check out, or the file was made by a newer version.</string>
+    <string name="backup_confirm_title">Restore these settings?</string>
+    <string name="backup_confirm_counts">%1$d settings • %2$d account keys</string>
+    <string name="backup_blocked_queue">Queued plays exist for an account whose saved key differs. Sync or clear that queue first, then restore.</string>
+    <string name="backup_confirm_body">Restores: your settings and the account keys saved in the file. Untouched: listening history, your Listening List, queued plays and cached artwork. If queued plays exist for an account whose key differs, the restore is refused.</string>
+    <string name="backup_restore_action">Restore</string>
+
+    <string name="notes_whats_new">What’s New</string>
+    <string name="notes_bug_fixes">Bug Fixes</string>
+    <string name="notes_none">No notes were published for this version.</string>
+    <string name="whats_new_title">What’s New in v%1$s</string>
+    <string name="update_available_line">Current: v%1$s → Latest: %2$s%3$s</string>
+
+    <string name="a11y_played_from">Played from %1$s</string>
+
+    <string name="walkthrough_replay_prefix">Replay • </string>
+    <string name="walkthrough_step_of">%1$sStep %2$d of %3$d</string>
+    <string name="walkthrough_skip">Skip</string>
+    <string name="walkthrough_next">Next</string>
+    <string name="walkthrough_finish">Finish</string>
+    <string name="walkthrough_read_privacy">Read Privacy Policy</string>
+    <string name="walkthrough_privacy_agree">I have read and agree to the Privacy Policy (all data stays on this device and the services I connect).</string>
+    <string name="walkthrough_welcome_title">Welcome to DynamoScrobble</string>
+    <string name="walkthrough_welcome_body">Built for listeners who care about what’s behind the music. Track every play across your local players and streams, explore how your taste shifts, and dig through liner notes and record-store crates - with zero ads or tracking.</string>
+    <string name="walkthrough_trends_title">Explore Trends</string>
+    <string name="walkthrough_trends_body">See your 24-hour listening clock, Listening Palette, genres vs. styles, and player breakdown across 7d, 30d, 1y, or all time.</string>
+    <string name="walkthrough_discover_title">Crate-Dig in Discover &amp; Listening List</string>
+    <string name="walkthrough_discover_body">Browse Today in Music History, Recommended Artists, Albums Worth Hearing (with Discogs collector counts), and Deep Cuts. Tap + Save to build your Listening List and export it to ListenBrainz, CSV or JSON.</string>
+    <string name="walkthrough_settings_title">Configure Players, Cache &amp; Walkthrough</string>
+    <string name="walkthrough_settings_body">Tap Settings to pick players (Poweramp/local players, Tidal, YouTube Music), import Spotify or Apple Music archives, manage your cache ceiling, back up your settings, or replay this tour anytime.</string>
+    <string name="startup_setup_title">Finishing secure setup</string>
+    <string name="startup_setup_body">DynamoScrobble is securing your saved settings. This takes a moment.</string>
+    <string name="startup_recovery_title">Finish securing your settings</string>
+    <string name="startup_recovery_body">DynamoScrobble could not finish its secure startup steps. Retry, or discard the pending restore if you no longer need it.</string>
+    <string name="startup_retry">Retry</string>
+    <string name="startup_discard">Discard pending restore</string>
+    <string name="startup_discard_title">Discard pending restore?</string>
+    <string name="startup_discard_body">This deletes the saved rollback copy of the interrupted restore. Your current settings stay as they are. This cannot be undone.</string>
+    <string name="startup_discard_action">Discard</string>
+    <string name="startup_cancel">Cancel</string>
+    <string name="ui_no_plays_in_range">No plays in this range. %1$s plays are saved on this phone.</string>
 </resources>

@@ -11,8 +11,46 @@ import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+
+/** One comma formatter for every play count in the UI. */
+internal fun formatPlayCount(n: Long): String = String.format(Locale.US, "%,d", n)
+
+internal fun formatPlayCount(n: Int): String = formatPlayCount(n.toLong())
+
+private val LEGACY_LISTEN_S = Regex("listen\\(s\\)", RegexOption.IGNORE_CASE)
+private val LEGACY_CACHE_SENTENCE =
+    Regex("\\s*(?:Local|Total)\\s+cache:\\s*[\\d,]+\\s+(?:plays?|listens?)\\.?\\s*$", RegexOption.IGNORE_CASE)
+private val LEGACY_COUNT_TAIL =
+    Regex("\\s*[•\\-]\\s*[\\d,]+\\s+(?:plays?|listens?)(?:\\s+cached)?\\s*$", RegexOption.IGNORE_CASE)
+
+/**
+ * Older builds stored the count inside the sync message ("• 24,060 plays cached", "listen(s)").
+ * Keep only the result text; the live count is appended when the message is shown.
+ */
+internal fun stripLegacyCountSuffix(raw: String): String {
+    var text = raw.trim().replace(LEGACY_LISTEN_S, "listens")
+    // Older stored summaries said "new listens"; the live line says plays.
+    text = text.replace(Regex("\\bnew listens\\b", RegexOption.IGNORE_CASE), "new plays")
+    text = text.replace(LEGACY_CACHE_SENTENCE, "")
+    text = text.replace(LEGACY_COUNT_TAIL, "")
+    return text.trim().trimEnd('•', '-', ':', ',').trim()
+}
+
+internal fun summaryWithLiveCount(text: String, count: Int): String = summaryWithLiveCount(text, count.toLong())
+
+/** Result text plus the live local play count, formatted once. */
+internal fun summaryWithLiveCount(text: String, count: Long): String {
+    // Drop dangling punctuation before joining the live count ("... added. • 151,341 plays").
+    val clean = stripLegacyCountSuffix(text).trimEnd('•', '-', ':', ',', '.').trim()
+    return if (clean.isBlank()) {
+        "${formatPlayCount(count)} plays"
+    } else {
+        "$clean • ${formatPlayCount(count)} plays"
+    }
+}
 
 data class HistorySyncResult(
     val fetched: Int,
@@ -265,7 +303,7 @@ class HistorySyncManager(
             val wait = if (rateLimitWaitSec > 0L) " Try again in ${rateLimitWaitSec}s." else " Try again in a minute."
             return HistorySyncResult(fetchedTotal, insertedTotal, "ListenBrainz is busy right now.$wait")
         }
-        return HistorySyncResult(fetchedTotal, insertedTotal, "Synced $insertedTotal new listen(s)")
+        return HistorySyncResult(fetchedTotal, insertedTotal, "Synced $insertedTotal new ${if (insertedTotal == 1) "play" else "plays"}")
     }
 
     /** ListenBrainz's own total for the user, or -1 when it cannot be read. */

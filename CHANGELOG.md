@@ -2,6 +2,24 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history.
 
+## [0.433] - 2026-12-18
+### What's New
+- **Export Listening List for ListenBrainz:** save your saved picks as a playlist file that uses MusicBrainz recording IDs. Picks without a match are left out, and the app tells you how many.
+- **Backup & Restore:** save your settings and connected account keys as one encrypted file, protected by a passphrase you choose. There is no cloud account, and your history and Listening List stay on this phone.
+- **Online account card on Trends:** your online account's totals and top artists sit beside this phone's numbers, never blended into them.
+- **200 MB cache option:** choose it under Settings > Permissions, Battery & Cache.
+- **What's New and Bug Fixes:** every update now shows both sections, and the one after an upgrade can be reopened from Settings.
+
+### Bug Fixes
+- Discover no longer crashes when a pick reason contains a dash or a colon.
+- Trends no longer flashes fake zeros while it computes, and keeps the last result on screen.
+- Play counts use one comma format and always say plays.
+- The Now card no longer contradicts itself between the last scrobble and the queue badge.
+- Long setting names wrap instead of truncating, and the navigation pill stays opaque over content.
+- The History date scrubber has a full-size touch area, and the How-to text matches the current screens.
+- A temporary keystore problem no longer deletes your saved account keys.
+- The ListenBrainz token is no longer kept in plain text.
+
 ## [0.432] - 2026-12-18
 - **Trends and picks follow your real listening:** the app now checks your ListenBrainz history against what it holds. Listens that reached ListenBrainz with past dates (history importers, offline scrobblers) were never pulled in before; they are now. Refresh and Sync re-read the last 30 days, and a full catch-up of older history runs in the background until it matches. Trends and the "already heard" filter now cover your whole history with no row cap.
 - **Background sync:** every 6 hours, even when the app is closed.

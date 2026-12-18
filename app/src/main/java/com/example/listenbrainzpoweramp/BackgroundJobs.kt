@@ -118,7 +118,8 @@ class BackgroundJobs : JobService() {
             val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
             val user = prefs.getString("verified_username", "").orEmpty().trim()
             if (user.isBlank()) return false
-            val token = SecurePrefs.getSecret(ctx, "lb_token").ifBlank { prefs.getString("token", "").orEmpty().trim() }
+            if (!StartupGate.requireReady()) return false
+            val token = SecurePrefs.getSecret(ctx, "lb_token").trim()
             val db = DynamoDbHelper.get(ctx)
             val sync = HistorySyncManager(ctx, db)
             val deadline = System.currentTimeMillis() + JOB_BUDGET_MS

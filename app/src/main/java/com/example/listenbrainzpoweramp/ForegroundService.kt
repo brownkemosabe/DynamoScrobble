@@ -173,7 +173,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                 if (validation.valid) {
                     val flushed = lbClient.flushQueue(token)
                     if (flushed > 0) {
-                        ServiceStatusStore.log("Flushed $flushed queued listen(s)")
+                        ServiceStatusStore.log("Flushed $flushed queued plays")
                     }
                     ServiceStatusStore.update { it.copy(queuedCount = lbClient.queuedCount()) }
                 }
@@ -236,16 +236,13 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        if (key == "token") {
-            lbAuthErrorNotified = false
-            networkScope.launch {
-                validateAndFlushNow()
-            }
-        }
+        // The ListenBrainz token lives only in SecurePrefs now, so it no longer raises default-prefs
+        // changes. Token updates go through ACTION_FLUSH_AND_VALIDATE from the connect flow.
     }
 
     private suspend fun validateAndFlushNow() {
         val token = getToken()
+        if (token.isBlank()) return
         val validation = lbClient.validateToken(token)
         ServiceStatusStore.update { it.copy(tokenStatus = validation.message) }
         ServiceStatusStore.log("Token check: ${validation.message}")
@@ -253,7 +250,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             lbAuthErrorNotified = false
             val flushed = lbClient.flushQueue(token)
             if (flushed > 0) {
-                ServiceStatusStore.log("Flushed $flushed queued listen(s) to ListenBrainz")
+                ServiceStatusStore.log("Flushed $flushed queued plays to ListenBrainz")
             }
         }
         val lfmCreds = getLastFmCreds()
@@ -918,8 +915,8 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     }
 
     private fun getToken(): String {
-        val enc = SecurePrefs.getSecret(this, "lb_token")
-        return enc.ifBlank { prefs.getString("token", "").orEmpty().trim() }
+        if (!StartupGate.requireReady()) return ""
+        return SecurePrefs.getSecret(this, "lb_token").trim()
     }
 
     private fun getLastFmCreds(): LastFmCredentials = LastFmCredentials(

@@ -20,6 +20,8 @@ class SpotlightOverlayView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
+    private val density = resources.displayMetrics.density
+
     private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     }
@@ -30,7 +32,7 @@ class SpotlightOverlayView @JvmOverloads constructor(
 
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 4f
+        strokeWidth = 2f * density
         color = 0xFFF0834B.toInt()
     }
 
@@ -51,7 +53,7 @@ class SpotlightOverlayView @JvmOverloads constructor(
         val tLoc = IntArray(2)
         getLocationInWindow(myLoc)
         target.getLocationInWindow(tLoc)
-        val pad = 12f
+        val pad = 8f * density
         val left = (tLoc[0] - myLoc[0]).toFloat() - pad
         val top = (tLoc[1] - myLoc[1]).toFloat() - pad
         targetRect = RectF(left, top, left + target.width + pad * 2f, top + target.height + pad * 2f)
@@ -67,8 +69,9 @@ class SpotlightOverlayView @JvmOverloads constructor(
         val saved = canvas.saveLayer(0f, 0f, w, h, null)
         canvas.drawRect(0f, 0f, w, h, dimPaint)
         targetRect?.let { rect ->
-            canvas.drawRoundRect(rect, 28f, 28f, clearPaint)
-            canvas.drawRoundRect(rect, 28f, 28f, ringPaint)
+            val radius = 14f * density
+            canvas.drawRoundRect(rect, radius, radius, clearPaint)
+            canvas.drawRoundRect(rect, radius, radius, ringPaint)
         }
         canvas.restoreToCount(saved)
     }

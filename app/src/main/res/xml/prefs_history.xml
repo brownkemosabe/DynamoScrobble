@@ -28,6 +28,11 @@
 
     <PreferenceCategory app:title="Listening List Export">
         <Preference
+            app:key="export_list_jspf"
+            app:title="Export Listening List for ListenBrainz"
+            app:summary="A playlist file using MusicBrainz recording IDs. Saved picks without a match are left out." />
+
+        <Preference
             app:key="export_list_csv"
             app:title="Export Listening List (CSV)"
             app:summary="Playlist-converter ready (Soundiiz, TuneMyMusic, Playlist Buddy)" />

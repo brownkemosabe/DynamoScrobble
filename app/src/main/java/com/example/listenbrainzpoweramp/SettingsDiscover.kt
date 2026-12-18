@@ -471,8 +471,9 @@ internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>, stam
         )
     }
     val now = System.currentTimeMillis()
+    val body = arr.toString()
+    db.putAppState(SourceCache.DISCOVER_PICKS_KEY, body, now / 1000L)
     val ed = PreferenceManager.getDefaultSharedPreferences(this).edit()
-        .putString("discover_cache", arr.toString())
         .putInt("discover_cache_schema", DISCOVER_CACHE_SCHEMA)
     if (stamp) {
         ed.putLong("discover_cache_at", now)
@@ -485,7 +486,9 @@ internal fun SettingsActivity.loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
     // Picks saved under older generation rules are dropped, so a fix is not hidden behind a stale cache.
     if (prefs.getInt("discover_cache_schema", 0) != DISCOVER_CACHE_SCHEMA) return emptyList<DiscoveryPick>() to 0L
-    val raw = prefs.getString("discover_cache", null) ?: return emptyList<DiscoveryPick>() to 0L
+    val raw = db.getAppState(SourceCache.DISCOVER_PICKS_KEY)
+        ?: prefs.getString("discover_cache", null)
+        ?: return emptyList<DiscoveryPick>() to 0L
     val picks = runCatching {
         val arr = org.json.JSONArray(raw)
         (0 until arr.length()).mapNotNull { i ->

@@ -273,9 +273,9 @@ internal fun SettingsActivity.syncNowLive(showToast: Boolean) {
             !lbEchoesInactiveLocal && snap.nowPlayingArtist.isNotBlank() && snap.nowPlayingTrack.isNotBlank() ->
                 "Live (${snap.nowPlayingSource}): ${snap.nowPlayingArtist} - ${snap.nowPlayingTrack}"
             snap.insertedCount > 0 ->
-                "Synced +${snap.insertedCount} from ListenBrainz • ${String.format(Locale.US, "%,d", total)} plays cached"
+                "Synced +${snap.insertedCount} from ListenBrainz • ${formatPlayCount(total)} plays"
             else ->
-                "Real-time ListenBrainz sync active • ${String.format(Locale.US, "%,d", total)} plays cached"
+                "Real-time ListenBrainz sync active • ${formatPlayCount(total)} plays"
         }
         renderNowLiveHistory()
         if (showToast) {
@@ -332,7 +332,7 @@ internal fun SettingsActivity.renderNowLiveHistory() {
         tvNowTodayCount.text = if (todayCount == 1) {
             getString(R.string.now_today_scrobble_one)
         } else {
-            getString(R.string.now_today_scrobbles, todayCount)
+            getString(R.string.now_today_scrobbles, formatPlayCount(todayCount))
         }
         val recent = collapseCrossSourceDuplicates(rawRecent, maxItems = 8)
         nowLiveHistoryContainer.removeAllViews()
@@ -391,6 +391,7 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
             shape = android.graphics.drawable.GradientDrawable.OVAL
             setColor(badgeColor)
         }
+        contentDescription = getString(R.string.a11y_played_from, TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri))
     }
     val col = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -483,9 +484,17 @@ internal fun SettingsActivity.simplifyMetadataSummary(raw: String, sourceName: S
     }
 }
 
-internal fun SettingsActivity.formatLastScrobble(raw: String): String {
+internal fun SettingsActivity.formatLastScrobble(raw: String): String = formatLastScrobbleLine(raw)
+
+/** Pure formatter, shared with the unit tests. */
+internal fun formatLastScrobbleLine(raw: String): String {
     if (raw.isBlank() || raw == "None yet") return "None yet"
-    val (_, body) = parseBracketPrefixed(raw)
+    val body = raw.trim().let { t ->
+        if (t.startsWith("[")) {
+            val end = t.indexOf(']')
+            if (end > 1) t.substring(end + 1).trim() else t
+        } else t
+    }
     val atIdx = body.lastIndexOf(" @ ")
     if (atIdx > 0) {
         val track = body.substring(0, atIdx).trim()
@@ -493,7 +502,8 @@ internal fun SettingsActivity.formatLastScrobble(raw: String): String {
         val timeShort = tail.take(5)
         return when {
             tail.contains("(OK)") -> "$track • $timeShort"
-            tail.contains("Queued") -> "$track • queued offline"
+            // Queue state belongs to the badge; the last line only names the play.
+            tail.contains("Queued", ignoreCase = true) -> track
             else -> "$track • $tail"
         }
     }

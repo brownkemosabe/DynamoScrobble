@@ -54,6 +54,27 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var appleMusicPicker: ActivityResultLauncher<Array<String>>
     internal lateinit var exportCsvLauncher: ActivityResultLauncher<String>
     internal lateinit var exportJsonLauncher: ActivityResultLauncher<String>
+    internal lateinit var exportJspfLauncher: ActivityResultLauncher<String>
+    internal lateinit var backupExportLauncher: ActivityResultLauncher<String>
+    internal lateinit var backupImportLauncher: ActivityResultLauncher<Array<String>>
+
+    /** JSPF built and confirmed in the sheet, waiting for the SAF destination. */
+    internal var pendingJspfExport: JspfExport? = null
+    /** Encrypted backup text built with the passphrase, waiting for the SAF destination. */
+    internal var pendingBackupText: String? = null
+    /** Settings backup read from disk, waiting for its passphrase. */
+    internal var pendingBackupImportText: String? = null
+    /** Last completed Trends draw: kept on screen while a refresh computes. */
+    internal var lastTrendsRender: TrendsRenderSnapshot? = null
+    /** Memoised throwbacks: only recomputed when the shuffle seed or the history count changes. */
+    internal var cachedThrowbacks: List<DiscoveryPick> = emptyList()
+    internal var cachedThrowbacksSeed: Long = Long.MIN_VALUE
+    internal var cachedThrowbacksCount: Int = -1
+    /** Recently read local play count, so repeated summary refreshes do not re-query the database. */
+    internal var lastKnownPlayCount: Long = -1L
+    internal var lastKnownPlayCountAt: Long = 0L
+    /** A What's New dialog is on screen: never stack a second one. */
+    internal var updateNotesShowing: Boolean = false
 
     internal lateinit var db: DynamoDbHelper
     internal lateinit var tagEngine: TagEnrichmentEngine
@@ -66,6 +87,7 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var tabTrends: NestedScrollView
     internal lateinit var tabDiscover: NestedScrollView
     internal lateinit var tabSettings: NestedScrollView
+    internal lateinit var topAppBar: View
     internal lateinit var bottomNav: BottomNavigationView
     internal lateinit var bottomNavPillCard: MaterialCardView
     internal lateinit var bottomNavDivider: View
@@ -192,6 +214,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         bindViews()
+        maybeShowStartupState()
 
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -251,9 +274,25 @@ class SettingsActivity : AppCompatActivity() {
                 if (uri != null) writeListeningListExport(uri, isJson = true)
             }
 
+        exportJspfLauncher =
+            registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                if (uri != null) writeJspfExport(uri)
+            }
+
+        backupExportLauncher =
+            registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+                if (uri != null) writeBackupExport(uri)
+            }
+
+        backupImportLauncher =
+            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) readBackupForImport(uri)
+            }
+
         requestNeededPermissions()
         startScrobblerServiceIfNeeded()
         launchGuidedWalkthroughIfFirstRun()
+        maybeShowPostUpdateNotes()
         BackgroundJobs.ensureScheduled(this)
         if (intent?.getBooleanExtra(BackgroundJobs.EXTRA_SHOW_UPDATE, false) == true) {
             intent.removeExtra(BackgroundJobs.EXTRA_SHOW_UPDATE)
@@ -292,6 +331,7 @@ class SettingsActivity : AppCompatActivity() {
         tabTrends = findViewById(R.id.tab_trends)
         tabDiscover = findViewById(R.id.tab_discover)
         tabSettings = findViewById(R.id.tab_settings)
+        topAppBar = findViewById(R.id.top_app_bar)
         bottomNav = findViewById(R.id.bottom_nav)
         bottomNavPillCard = findViewById(R.id.bottom_nav_pill_card)
         bottomNavDivider = findViewById(R.id.bottom_nav_divider)
@@ -378,6 +418,8 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.ui_syncing_queued_listens), Toast.LENGTH_SHORT).show()
             }
         }
+        // The pill stays visually compact; the touch target is expanded to 48dp.
+        tvQueueBadge.post { expandTouchTarget(tvQueueBadge, dp(48)) }
 
         btnSetupToken.setOnClickListener { showConnectTokenSheet() }
         btnSetupListener.setOnClickListener { openNotificationAccessWithDisclosure() }
@@ -427,6 +469,7 @@ class SettingsActivity : AppCompatActivity() {
             val slideDir = if (isSettingsOpen) 0 else (nextIdx - prevIdx).coerceIn(-1, 1)
             lastContentTabId = item.itemId
             isSettingsOpen = false
+            topAppBar.visibility = View.VISIBLE
             btnOpenSettings.visibility = View.VISIBLE
             bottomNav.visibility = View.VISIBLE
             bottomNavPillCard.visibility = View.VISIBLE
@@ -631,6 +674,8 @@ class SettingsActivity : AppCompatActivity() {
     internal fun openSettingsPane() {
         isSettingsOpen = true
         btnOpenSettings.visibility = View.INVISIBLE
+        // One header at a time: the settings pane carries its own back arrow and title.
+        topAppBar.visibility = View.GONE
         bottomNav.visibility = View.GONE
         bottomNavPillCard.visibility = View.GONE
         bottomNavDivider.visibility = View.GONE
@@ -644,6 +689,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.tv_settings_title)?.text = getString(R.string.ui_settings)
         isSettingsOpen = false
+        topAppBar.visibility = View.VISIBLE
         btnOpenSettings.visibility = View.VISIBLE
         bottomNav.visibility = View.VISIBLE
         bottomNavPillCard.visibility = View.VISIBLE
@@ -689,6 +735,24 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * One What's New pop-up after an upgrade. A fresh install writes the marker when onboarding is
+     * dismissed, so it sees nothing; a missing or corrupt marker on an existing install counts as an
+     * upgrade. The marker is written only when the dialog is dismissed, so an interrupted launch retries.
+     */
+    internal fun maybeShowPostUpdateNotes() {
+        if (updateNotesShowing) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val onboardingComplete = prefs.getBoolean("walkthrough_done_v1", false) &&
+            prefs.getBoolean("privacy_accepted_v1", false)
+        if (!onboardingComplete) return
+        val marker = prefs.getString(UpdateNotesPolicy.KEY_LAST_SEEN_VERSION, null)
+        if (UpdateNotesPolicy.decide(marker, AppMeta.VERSION_NAME) != UpdateNotesAction.SHOW) return
+        findViewById<View>(R.id.root_container)?.post {
+            if (!isFinishing && !isDestroyed) showUpdateNotesDialog(writeMarkerOnDismiss = true)
+        }
+    }
+
     fun launchSpotifyZipPicker() {
         spotifyZipPicker.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*"))
     }
@@ -730,6 +794,219 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    // ---- Listening List as a ListenBrainz playlist (JSPF) ------------------------------------
+
+    private fun datedSuffix(): String =
+        java.text.SimpleDateFormat("d MMM yyyy", Locale.UK).format(java.util.Date())
+
+    fun launchExportListeningListJspf() {
+        lifecycleScope.launch {
+            val prefs = PreferenceManager.getDefaultSharedPreferences(this@SettingsActivity)
+            val creator = prefs.getString("verified_username", "").orEmpty().trim()
+                .ifBlank { getString(R.string.jspf_creator_fallback) }
+            val items = withContext(Dispatchers.IO) { db.getListeningList() }
+            if (items.isEmpty()) {
+                Toast.makeText(this@SettingsActivity, getString(R.string.jspf_list_empty), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val export = withContext(Dispatchers.IO) {
+                val built = ListeningListExporter.toJspf(items, creator, java.time.Instant.now())
+                // The playlist carries the export date, matching the file name.
+                runCatching {
+                    val root = org.json.JSONObject(built.json)
+                    root.getJSONObject("playlist")
+                        .put("title", getString(R.string.jspf_playlist_title, datedSuffix()))
+                    JspfExport(root.toString(2), built.included, built.omitted)
+                }.getOrDefault(built)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (export.included == 0) {
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle(getString(R.string.jspf_none_title))
+                    .setMessage(getString(R.string.jspf_none_body, export.omitted))
+                    .setPositiveButton(getString(R.string.ui_ok), null)
+                    .show()
+                return@launch
+            }
+            showJspfExportConfirmation(export) {
+                pendingJspfExport = export
+                exportJspfLauncher.launch("DynamoScrobble Listening List - ${datedSuffix()}.jspf")
+            }
+        }
+    }
+
+    private fun writeJspfExport(uri: Uri) {
+        val export = pendingJspfExport
+        pendingJspfExport = null
+        if (export == null) return
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = contentResolver.openOutputStream(uri)
+                        ?: error("Could not open destination file")
+                    stream.use { out ->
+                        out.write(export.json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            res.onSuccess {
+                PreferenceManager.getDefaultSharedPreferences(this@SettingsActivity)
+                    .edit().putString("last_jspf_export_summary", getString(R.string.jspf_exported_summary, export.included, export.omitted)).apply()
+                Toast.makeText(
+                    this@SettingsActivity,
+                    getString(R.string.jspf_exported_toast, export.included, export.omitted),
+                    Toast.LENGTH_LONG,
+                ).show()
+                (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
+            }.onFailure {
+                Toast.makeText(this@SettingsActivity, getString(R.string.export_failed_generic), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    // ---- Encrypted settings and account-key backup ------------------------------------------
+
+    private fun backupFileName(): String = "DynamoScrobble backup - ${datedSuffix()}.dsbk"
+
+    fun launchBackupExport() {
+        lifecycleScope.launch {
+            val keyCount = withContext(Dispatchers.IO) {
+                listOf("lb_token", "discogs_token", "lfm_api_key", "lfm_api_secret", "lfm_session_key")
+                    .count { SecurePrefs.getSecret(this@SettingsActivity, it).isNotBlank() }
+            }
+            showBackupExportSheet(keyCount) { passphrase -> startBackupExport(passphrase) }
+        }
+    }
+
+    private fun startBackupExport(passphrase: String) {
+        lifecycleScope.launch {
+            val chars = passphrase.toCharArray()
+            val res = withContext(Dispatchers.IO) {
+                runCatching { SettingsBackupManager.export(this@SettingsActivity, chars) }
+            }
+            chars.fill('\u0000')
+            if (isFinishing || isDestroyed) return@launch
+            res.onSuccess { text ->
+                pendingBackupText = text
+                backupExportLauncher.launch(backupFileName())
+            }.onFailure {
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle(getString(R.string.backup_failed_title))
+                    .setMessage(getString(R.string.backup_failed_generic))
+                    .setPositiveButton(getString(R.string.ui_ok), null)
+                    .show()
+            }
+        }
+    }
+
+    private fun writeBackupExport(uri: Uri) {
+        val text = pendingBackupText
+        pendingBackupText = null
+        if (text == null) return
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = contentResolver.openOutputStream(uri)
+                        ?: error("Could not open destination file")
+                    stream.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            res.onSuccess {
+                Toast.makeText(this@SettingsActivity, getString(R.string.backup_exported), Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(this@SettingsActivity, getString(R.string.backup_failed_generic), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun launchBackupImport() {
+        backupImportLauncher.launch(arrayOf("application/octet-stream", "application/json", "*/*"))
+    }
+
+    private fun readBackupForImport(uri: Uri) {
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+                }.getOrDefault("")
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (text.isBlank()) {
+                Toast.makeText(this@SettingsActivity, getString(R.string.backup_failed_generic), Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            pendingBackupImportText = text
+            showBackupImportPassphraseSheet { passphrase -> startBackupInspect(passphrase) }
+        }
+    }
+
+    private fun startBackupInspect(passphrase: String) {
+        val text = pendingBackupImportText ?: return
+        lifecycleScope.launch {
+            val chars = passphrase.toCharArray()
+            val preview = withContext(Dispatchers.IO) {
+                runCatching { SettingsBackupManager.inspect(this@SettingsActivity, text, chars) }.getOrNull()
+            }
+            chars.fill('\u0000')
+            if (isFinishing || isDestroyed) return@launch
+            if (preview == null || !preview.ok) {
+                pendingBackupImportText = null
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle(getString(R.string.backup_not_restored_title))
+                    .setMessage(getString(R.string.backup_not_restored_body))
+                    .setPositiveButton(getString(R.string.ui_ok), null)
+                    .show()
+                return@launch
+            }
+            if (preview.blockers.isNotEmpty()) {
+                pendingBackupImportText = null
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle(getString(R.string.backup_not_restored_title))
+                    .setMessage(getString(R.string.backup_blocked_queue))
+                    .setPositiveButton(getString(R.string.ui_ok), null)
+                    .show()
+                return@launch
+            }
+            showBackupImportConfirmation(preview)
+        }
+    }
+
+    private fun showBackupImportConfirmation(preview: BackupPreview) {
+        val counts = getString(R.string.backup_confirm_counts, preview.settingCount, preview.credentialNames.size)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.backup_confirm_title))
+            .setMessage(getString(R.string.backup_confirm_body) + "\n\n" + counts)
+            .setPositiveButton(getString(R.string.backup_restore_action)) { _, _ -> applyBackupImport(preview) }
+            .setNegativeButton(getString(R.string.ui_cancel), null)
+            .show()
+    }
+
+    private fun applyBackupImport(preview: BackupPreview) {
+        pendingBackupImportText = null
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { SettingsBackupManager.apply(this@SettingsActivity, preview) }
+            if (isFinishing || isDestroyed) return@launch
+            result.onSuccess {
+                Toast.makeText(this@SettingsActivity, getString(R.string.backup_restored), Toast.LENGTH_LONG).show()
+                // Settings and keys changed under the running UI: rebuild it and reschedule the background work.
+                BackgroundJobs.ensureScheduled(this@SettingsActivity)
+                recreate()
+            }.onFailure {
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle(getString(R.string.backup_not_restored_title))
+                    .setMessage(getString(R.string.backup_not_restored_body))
+                    .setPositiveButton(getString(R.string.ui_ok), null)
+                    .show()
+            }
+        }
+    }
+
     fun triggerListenBrainzHistorySync() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
@@ -748,10 +1025,11 @@ class SettingsActivity : AppCompatActivity() {
                 SyncSummary.text(res.inserted + win.inserted + rec.inserted, rec) to db.historyCount()
             }
             if (isFinishing || isDestroyed) return@launch
-            val summary = "$msg • $total plays cached"
-            prefs.edit().putString("last_lb_sync_summary", summary).apply()
-            tvTrendsSyncStatus.text = summary
-            Toast.makeText(this@SettingsActivity, summary, Toast.LENGTH_LONG).show()
+            // Only the result text is stored; the live count is appended when it is shown.
+            val display = summaryWithLiveCount(msg, total)
+            prefs.edit().putString("last_lb_sync_summary", msg).apply()
+            tvTrendsSyncStatus.text = display
+            Toast.makeText(this@SettingsActivity, display, Toast.LENGTH_LONG).show()
             (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
             renderNowLiveHistory()
             renderTrends()
@@ -773,10 +1051,10 @@ class SettingsActivity : AppCompatActivity() {
                 res.message to db.historyCount()
             }
             if (isFinishing || isDestroyed) return@launch
-            val summary = "$msg • $total plays cached"
-            prefs.edit().putString("last_lfm_sync_summary", summary).apply()
-            tvTrendsSyncStatus.text = summary
-            Toast.makeText(this@SettingsActivity, summary, Toast.LENGTH_LONG).show()
+            val display = summaryWithLiveCount(msg, total)
+            prefs.edit().putString("last_lfm_sync_summary", msg).apply()
+            tvTrendsSyncStatus.text = display
+            Toast.makeText(this@SettingsActivity, display, Toast.LENGTH_LONG).show()
             (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
             renderNowLiveHistory()
             renderTrends()
@@ -838,7 +1116,7 @@ class SettingsActivity : AppCompatActivity() {
                 )
                 totalIns to db.historyCount()
             }
-            tvTrendsSyncStatus.text = getString(R.string.ui_synced_new_local_cache_listens, res, totalCount)
+            tvTrendsSyncStatus.text = getString(R.string.ui_synced_new_plays, formatPlayCount(res), formatPlayCount(totalCount))
             renderTrends()
         }
     }
@@ -908,9 +1186,10 @@ class SettingsActivity : AppCompatActivity() {
             } else {
                 bottomNavPillCard.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
                 val (topColor, botColor) = when (frost) {
-                    "subtle" -> 0xA622252E.toInt() to 0x99121318.toInt()
-                    "frosted" -> 0xE02A2D38.toInt() to 0xD4161820.toInt()
-                    else -> 0xC8252832.toInt() to 0xB814161D.toInt()
+                    // At least 92% opaque so scrolled content never reads through the pill.
+                    "subtle" -> 0xEB22252E.toInt() to 0xEB121318.toInt()
+                    "frosted" -> 0xF72A2D38.toInt() to 0xF2161820.toInt()
+                    else -> 0xF0252832.toInt() to 0xEE14161D.toInt()
                 }
                 val glassDrawable = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
@@ -927,11 +1206,78 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private var startupDialog: AlertDialog? = null
+    private var startupPollToken: Int = 0
+
+    /** Generic startup/recovery UI. No credential, identity, journal detail or exception text is shown. */
+    private fun maybeShowStartupState() {
+        if (StartupGate.isReady) {
+            startupDialog?.dismiss()
+            startupDialog = null
+            return
+        }
+        startupDialog?.dismiss()
+        val pollToken = ++startupPollToken
+        val recovery = StartupGate.recoveryRequired
+        val builder = AlertDialog.Builder(this)
+            .setCancelable(false)
+            .setTitle(if (recovery) R.string.startup_recovery_title else R.string.startup_setup_title)
+            .setMessage(if (recovery) R.string.startup_recovery_body else R.string.startup_setup_body)
+        if (recovery) {
+            builder.setPositiveButton(R.string.startup_retry) { _, _ -> runStartupAttempt() }
+            builder.setNegativeButton(R.string.startup_discard) { _, _ -> confirmDiscardRestore() }
+        }
+        startupDialog = builder.show()
+        val shownRecovery = recovery
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || pollToken != startupPollToken) return
+                when {
+                    StartupGate.isReady -> { startupDialog?.dismiss(); recreate() }
+                    StartupGate.recoveryRequired && !shownRecovery -> { startupDialog?.dismiss(); maybeShowStartupState() }
+                    else -> handler.postDelayed(this, 300)
+                }
+            }
+        }, 300)
+    }
+
+    private fun runStartupAttempt() {
+        Thread({ StartupGate.ensureReady(this) }, "startup-retry").start()
+        maybeShowStartupState()
+    }
+
+    private fun confirmDiscardRestore() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.startup_discard_title)
+            .setMessage(R.string.startup_discard_body)
+            .setPositiveButton(R.string.startup_discard_action) { _, _ ->
+                Thread({
+                    SettingsBackupManager.discardPendingRestore(this)
+                    StartupGate.ensureReady(this)
+                }, "startup-discard").start()
+                maybeShowStartupState()
+            }
+            .setNegativeButton(R.string.startup_cancel, null)
+            .show()
+    }
+
     internal fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    /** Grows a small pill's touch area to [minSizePx] without changing how it looks. */
+    internal fun expandTouchTarget(target: View, minSizePx: Int) {
+        val parent = target.parent as? View ?: return
+        val rect = android.graphics.Rect()
+        target.getHitRect(rect)
+        val dx = ((minSizePx - rect.width()) / 2).coerceAtLeast(0)
+        val dy = ((minSizePx - rect.height()) / 2).coerceAtLeast(0)
+        rect.inset(-dx, -dy)
+        parent.touchDelegate = android.view.TouchDelegate(rect, target)
+    }
+
     internal fun getEffectiveLbToken(): String {
-        val enc = SecurePrefs.getSecret(this, "lb_token")
-        return enc.ifBlank { PreferenceManager.getDefaultSharedPreferences(this).getString("token", "").orEmpty().trim() }
+        if (!StartupGate.requireReady()) return ""
+        return SecurePrefs.getSecret(this, "lb_token").trim()
     }
 
     fun triggerVerifyAndFlush() {
@@ -971,6 +1317,15 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("sub_filters")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.openSettingsSubScreen(R.xml.prefs_filters, "Advanced Track Filters")
+                true
+            }
+            findPreference<Preference>("sub_backup")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.openSettingsSubScreen(R.xml.prefs_backup, getString(R.string.backup_screen_title))
+                true
+            }
+            findPreference<Preference>("whats_changed_row")?.setOnPreferenceClickListener {
+                // Reopens the notes only: never writes the seen marker.
+                (activity as? SettingsActivity)?.showUpdateNotesDialog(writeMarkerOnDismiss = false)
                 true
             }
 
@@ -1059,12 +1414,24 @@ class SettingsActivity : AppCompatActivity() {
                 (activity as? SettingsActivity)?.launchAppleMusicPicker()
                 true
             }
+            findPreference<Preference>("export_list_jspf")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchExportListeningListJspf()
+                true
+            }
             findPreference<Preference>("export_list_csv")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchExportListeningListCsv()
                 true
             }
             findPreference<Preference>("export_list_json")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchExportListeningListJson()
+                true
+            }
+            findPreference<Preference>("backup_export_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchBackupExport()
+                true
+            }
+            findPreference<Preference>("backup_import_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchBackupImport()
                 true
             }
             findPreference<Preference>("auto_wake")?.setOnPreferenceClickListener {
@@ -1081,10 +1448,10 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("cache_ceiling_mb")?.setOnPreferenceClickListener {
                 val repo = ArtworkRepository.get(requireContext())
-                val options = arrayOf("32 MB", "64 MB", "128 MB", "256 MB")
-                val values = intArrayOf(32, 64, 128, 256)
+                val options = arrayOf("32 MB", "64 MB", "128 MB", "200 MB", "256 MB")
+                val values = intArrayOf(32, 64, 128, 200, 256)
                 AlertDialog.Builder(requireContext())
-                    .setTitle("Cache storage ceiling")
+                    .setTitle("Storage for artwork & metadata")
                     .setItems(options) { _, which ->
                         repo.setCacheCeilingMb(values[which])
                         refreshDynamicSummaries()
@@ -1153,7 +1520,17 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 true
             }
+            preferenceScreen?.let { wrapRowTitles(it) }
             refreshDynamicSummaries()
+        }
+
+        /** Two-line titles instead of "…" on long setting names. */
+        private fun wrapRowTitles(group: androidx.preference.PreferenceGroup) {
+            for (i in 0 until group.preferenceCount) {
+                val p = group.getPreference(i)
+                p.isSingleLineTitle = false
+                if (p is androidx.preference.PreferenceGroup) wrapRowTitles(p)
+            }
         }
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -1186,8 +1563,8 @@ class SettingsActivity : AppCompatActivity() {
         fun refreshDynamicSummaries() {
             val ctx = context ?: return
             val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
-            val token = (activity as? SettingsActivity)?.getEffectiveLbToken()
-                ?: prefs.getString("token", "").orEmpty().trim()
+            val host = activity as? SettingsActivity
+            val token = host?.getEffectiveLbToken().orEmpty()
             val tokenStatus = ServiceStatusStore.state.value.tokenStatus
             val cachedUser = prefs.getString("verified_username", "").orEmpty().trim()
 
@@ -1195,7 +1572,7 @@ class SettingsActivity : AppCompatActivity() {
                 token.isEmpty() -> getString(R.string.ob_lb_row_summary)
                 tokenStatus.startsWith("Connected as ", ignoreCase = true) -> "$tokenStatus (tap to update)"
                 cachedUser.isNotEmpty() -> "Connected as $cachedUser (tap to update)"
-                else -> "Token saved (${token.take(6)}...) - tap to edit"
+                else -> "Token saved - tap to edit"
             }
 
             val lfmUser = prefs.getString("lfm_username", "").orEmpty().trim()
@@ -1231,7 +1608,7 @@ class SettingsActivity : AppCompatActivity() {
 
             val artRepo = ArtworkRepository.get(ctx)
             val ceilingMb = artRepo.getCacheCeilingMb()
-            findPreference<Preference>("cache_ceiling_mb")?.summary = "Oldest items are cleared above $ceilingMb MB"
+            findPreference<Preference>("cache_ceiling_mb")?.summary = "Artwork & metadata only - cleared above $ceilingMb MB. Plays are never deleted."
             lifecycleScope.launch {
                 val sizeMb = withContext(Dispatchers.IO) {
                     artRepo.getCacheSizeBytes() / (1024.0 * 1024.0)
@@ -1244,7 +1621,6 @@ class SettingsActivity : AppCompatActivity() {
             findPreference<Preference>("check_updates_row")?.summary =
                 "Current: v${GitHubOtaUpdater.currentVersionName(ctx)} • Check GitHub Releases"
 
-            val host = activity as? SettingsActivity
             val accentKey = prefs.getString("accent_theme", "amber").orEmpty()
             findPreference<Preference>("appearance_accent_row")?.summary =
                 "AMOLED black • ${host?.accentDisplayName(accentKey) ?: "Dynamo Amber"}"
@@ -1264,16 +1640,39 @@ class SettingsActivity : AppCompatActivity() {
                 host?.defaultStreamerLabel() ?: "Always ask"
             findPreference<Preference>("default_local_player_row")?.summary =
                 host?.defaultLocalPlayerLabel() ?: "Always ask"
-            findPreference<Preference>("sync_lb_history")?.summary =
-                prefs.getString("last_lb_sync_summary", null) ?: "Pull recent plays from ListenBrainz into Trends"
-            findPreference<Preference>("sync_lb_backfill")?.summary =
-                prefs.getString("last_lb_backfill_summary", null) ?: "Pull your entire older archive from ListenBrainz"
-            findPreference<Preference>("sync_lastfm_history")?.summary =
-                prefs.getString("last_lfm_sync_summary", null) ?: "Pull recent plays from your connected Last.fm account"
-            findPreference<Preference>("import_spotify_zip")?.summary =
-                prefs.getString("last_spotify_import_summary", null) ?: "Load your Spotify export (ZIP or JSON) into Trends & Discover"
-            findPreference<Preference>("import_apple_zip")?.summary =
-                prefs.getString("last_apple_import_summary", null) ?: "Load your Apple Music Play Activity CSV or ZIP export"
+            fun stored(key: String): String? = prefs.getString(key, null)?.takeIf { it.isNotBlank() }
+
+            fun applyCountSummaries(count: Long) {
+                findPreference<Preference>("sync_lb_history")?.summary =
+                    stored("last_lb_sync_summary")?.let { summaryWithLiveCount(it, count) }
+                        ?: getString(R.string.prefs_sync_lb_summary)
+                findPreference<Preference>("sync_lb_backfill")?.summary =
+                    stored("last_lb_backfill_summary")?.let { summaryWithLiveCount(it, count) }
+                        ?: getString(R.string.prefs_sync_lb_backfill_summary)
+                findPreference<Preference>("sync_lastfm_history")?.summary =
+                    stored("last_lfm_sync_summary")?.let { summaryWithLiveCount(it, count) }
+                        ?: getString(R.string.prefs_sync_lastfm_summary)
+                findPreference<Preference>("export_list_jspf")?.summary =
+                    stored("last_jspf_export_summary") ?: getString(R.string.jspf_row_summary)
+                findPreference<Preference>("import_spotify_zip")?.summary =
+                    stored("last_spotify_import_summary") ?: getString(R.string.prefs_import_spotify_summary)
+                findPreference<Preference>("import_apple_zip")?.summary =
+                    stored("last_apple_import_summary") ?: getString(R.string.prefs_import_apple_summary)
+            }
+
+            val cachedCount = host?.lastKnownPlayCount ?: -1L
+            val countFresh = cachedCount >= 0L &&
+                System.currentTimeMillis() - (host?.lastKnownPlayCountAt ?: 0L) < 5_000L
+            if (countFresh) {
+                applyCountSummaries(cachedCount)
+            } else {
+                lifecycleScope.launch {
+                    val count = withContext(Dispatchers.IO) { DynamoDbHelper.get(ctx).historyCount().toLong() }
+                    host?.lastKnownPlayCount = count
+                    host?.lastKnownPlayCountAt = System.currentTimeMillis()
+                    if (isAdded) applyCountSummaries(count)
+                }
+            }
         }
     }
 }

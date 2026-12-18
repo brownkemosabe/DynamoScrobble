@@ -14,6 +14,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -40,6 +41,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -271,11 +273,13 @@ internal fun SettingsActivity.showUpdateAvailableDialog(rel: GitHubReleaseInfo) 
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20), dp(14), dp(20), dp(8))
     }
-    val msgTv = TextView(this).apply {
-        text = buildString {
-            append("Current: v${GitHubOtaUpdater.currentVersionName(this@showUpdateAvailableDialog)}  →  Latest: ${rel.tagName}$sizeMb\n\n")
-            if (rel.notes.isNotBlank()) append(rel.notes.take(800))
-        }
+    val headTv = TextView(this).apply {
+        text = getString(
+            R.string.update_available_line,
+            GitHubOtaUpdater.currentVersionName(this@showUpdateAvailableDialog),
+            rel.tagName,
+            sizeMb,
+        )
         setTextColor(getColor(R.color.app_text_secondary))
         textSize = 13f
     }
@@ -293,7 +297,8 @@ internal fun SettingsActivity.showUpdateAvailableDialog(rel: GitHubReleaseInfo) 
         textSize = 12f
         setPadding(0, dp(4), 0, 0)
     }
-    wrap.addView(msgTv)
+    wrap.addView(headTv)
+    wrap.addView(buildUpdateNotesView(parseUpdateNotes(rel.notes)))
     wrap.addView(progressBar)
     wrap.addView(progressLabel)
 
@@ -353,6 +358,279 @@ internal fun SettingsActivity.showUpdateAvailableDialog(rel: GitHubReleaseInfo) 
         }
     }
     dlg.show()
+}
+
+// ---- What's New / Bug Fixes ---------------------------------------------------------------
+
+internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<String>)
+
+/** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
+internal object BundledUpdateNotes {
+    val whatsNew = listOf(
+        "Export your Listening List as a ListenBrainz playlist (JSPF), using MusicBrainz recording IDs.",
+        "Back up and restore your settings and connected account keys as one encrypted file.",
+        "A separate online-account card on Trends keeps your ListenBrainz totals apart from this phone's.",
+        "What's New and Bug Fixes now open for every update, and the one-time pop-up after an upgrade can be reopened in Settings.",
+    )
+    val bugFixes = listOf(
+        "Discover no longer crashes when a pick reason contains a dash or a colon.",
+        "Trends no longer flashes fake zeros while it computes, and keeps the last result on screen.",
+        "Play counts use one comma format and always say plays.",
+        "The Now card no longer contradicts itself between the last scrobble and the queue badge.",
+        "Long setting names wrap instead of truncating, and the navigation pill stays opaque over content.",
+    )
+}
+
+/**
+ * Reads a GitHub release body into two sections. Accepts markdown headings, bold labels and
+ * plain lines; anything before the first section becomes What's New (the old one-paragraph notes).
+ */
+internal fun parseUpdateNotes(body: String): UpdateNotes {
+    val whatsNew = mutableListOf<String>()
+    val bugFixes = mutableListOf<String>()
+    var section = 0
+    for (raw in body.lineSequence()) {
+        val line = raw.trim()
+        if (line.isEmpty()) continue
+        val isBullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")
+        if (!isBullet) {
+            val head = line.trim('#', '*', ' ', ':').lowercase(Locale.US)
+            when {
+                head.startsWith("what") && head.contains("new") -> { section = 1; continue }
+                head.startsWith("bug") || head == "fixes" || head.startsWith("fix") -> { section = 2; continue }
+                // Any other markdown heading is a release title, not a note.
+                line.startsWith("#") -> continue
+            }
+        }
+        val text = line.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim()
+        if (text.isEmpty()) continue
+        when (section) {
+            1 -> whatsNew.add(text)
+            2 -> bugFixes.add(text)
+            else -> whatsNew.add(text)
+        }
+    }
+    return UpdateNotes(whatsNew, bugFixes)
+}
+
+/** Scrollable, readable notes instead of one truncated paragraph. */
+internal fun SettingsActivity.buildUpdateNotesView(notes: UpdateNotes): View {
+    val col = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(10), 0, dp(4))
+    }
+    fun section(title: String, lines: List<String>) {
+        if (lines.isEmpty()) return
+        col.addView(TextView(this).apply {
+            text = title
+            setTextColor(currentAccentColor())
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        lines.forEach { line ->
+            col.addView(TextView(this).apply {
+                text = "• $line"
+                setTextColor(getColor(R.color.app_text_primary))
+                textSize = 13f
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setPadding(0, dp(2), 0, dp(2))
+            })
+        }
+    }
+    section(getString(R.string.notes_whats_new), notes.whatsNew)
+    section(getString(R.string.notes_bug_fixes), notes.bugFixes)
+    if (notes.whatsNew.isEmpty() && notes.bugFixes.isEmpty()) {
+        col.addView(TextView(this).apply {
+            text = getString(R.string.notes_none)
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 13f
+        })
+    }
+    val rows = notes.whatsNew.size + notes.bugFixes.size
+    return NestedScrollView(this).apply {
+        isFillViewport = false
+        addView(col)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            if (rows > 8) dp(300) else LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+    }
+}
+
+/** One-time What's New after an upgrade, or the reopen row. Only a launch dialog writes the marker. */
+internal fun SettingsActivity.showUpdateNotesDialog(writeMarkerOnDismiss: Boolean) {
+    if (updateNotesShowing) return
+    updateNotesShowing = true
+    val dlg = AlertDialog.Builder(this)
+        .setTitle(getString(R.string.whats_new_title, AppMeta.VERSION_NAME))
+        .setView(buildUpdateNotesView(UpdateNotes(BundledUpdateNotes.whatsNew, BundledUpdateNotes.bugFixes)))
+        .setPositiveButton(getString(R.string.ui_ok), null)
+        .create()
+    dlg.setOnDismissListener {
+        updateNotesShowing = false
+        if (writeMarkerOnDismiss) {
+            PreferenceManager.getDefaultSharedPreferences(this)
+                .edit().putString(UpdateNotesPolicy.KEY_LAST_SEEN_VERSION, AppMeta.VERSION_NAME).apply()
+        }
+    }
+    dlg.show()
+}
+
+internal enum class UpdateNotesAction { SHOW, NONE }
+
+/**
+ * Explicit states: a known marker equal to this version means nothing to show; a known older
+ * marker, a missing marker or a corrupt one all mean an upgrade.
+ */
+internal object UpdateNotesPolicy {
+    const val KEY_LAST_SEEN_VERSION = "last_seen_version"
+    private val VERSION = Regex("^\\d+\\.\\d+(\\.\\d+)?$")
+
+    fun isKnown(marker: String?): Boolean = marker != null && VERSION.matches(marker.trim())
+
+    fun decide(marker: String?, current: String): UpdateNotesAction = when {
+        isKnown(marker) && marker!!.trim() == current -> UpdateNotesAction.NONE
+        else -> UpdateNotesAction.SHOW
+    }
+
+    /** A fresh install seeds the marker when onboarding is dismissed; a replay never does. */
+    fun shouldSeedOnOnboardingDismiss(fromReplay: Boolean, marker: String?): Boolean =
+        !fromReplay && !isKnown(marker)
+}
+
+// ---- JSPF export confirmation --------------------------------------------------------------
+
+internal fun SettingsActivity.showJspfExportConfirmation(export: JspfExport, onConfirm: () -> Unit) {
+    val body = if (export.omitted > 0) {
+        getString(R.string.jspf_confirm_partial, export.included, export.included + export.omitted, export.omitted)
+    } else {
+        getString(R.string.jspf_confirm_all, export.included)
+    }
+    AlertDialog.Builder(this)
+        .setTitle(getString(R.string.jspf_confirm_title))
+        .setMessage(body)
+        .setPositiveButton(getString(R.string.jspf_confirm_action)) { _, _ -> onConfirm() }
+        .setNegativeButton(getString(R.string.ui_cancel), null)
+        .show()
+}
+
+// ---- Backup and restore passphrase sheets -------------------------------------------------
+
+private fun SettingsActivity.passphraseField(hint: String): Pair<TextInputLayout, TextInputEditText> {
+    val layout = TextInputLayout(this).apply {
+        this.hint = hint
+        boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+        setPadding(0, dp(10), 0, 0)
+    }
+    val field = TextInputEditText(this).apply {
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        setSingleLine(true)
+    }
+    layout.addView(field)
+    return layout to field
+}
+
+internal fun SettingsActivity.showBackupExportSheet(keyCount: Int, onConfirm: (String) -> Unit) {
+    val dialog = BottomSheetDialog(this)
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(16), dp(20), dp(20))
+        setBackgroundColor(getColor(R.color.app_card))
+    }
+    root.addView(TextView(this).apply {
+        text = getString(R.string.backup_export_title)
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 18f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+    })
+    root.addView(TextView(this).apply {
+        text = getString(R.string.backup_export_body, keyCount)
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 13f
+        setPadding(0, dp(4), 0, dp(8))
+    })
+    val (til1, et1) = passphraseField(getString(R.string.backup_passphrase_hint))
+    val (til2, et2) = passphraseField(getString(R.string.backup_passphrase_repeat_hint))
+    val error = TextView(this).apply {
+        setTextColor(getColor(R.color.app_warn_fg))
+        textSize = 12f
+        visibility = View.GONE
+    }
+    root.addView(til1)
+    root.addView(til2)
+    root.addView(error)
+    root.addView(MaterialButton(this).apply {
+        text = getString(R.string.backup_create_action)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+        setOnClickListener {
+            val p1 = et1.text?.toString().orEmpty()
+            val p2 = et2.text?.toString().orEmpty()
+            when {
+                p1.length < SettingsBackupManager.MIN_PASSPHRASE_LENGTH -> { error.text = getString(R.string.backup_passphrase_too_short); error.visibility = View.VISIBLE }
+                p1 != p2 -> { error.text = getString(R.string.backup_passphrase_mismatch); error.visibility = View.VISIBLE }
+                else -> {
+                    et1.setText(""); et2.setText("")
+                    dialog.dismiss()
+                    onConfirm(p1)
+                }
+            }
+        }
+    })
+    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = getString(R.string.ui_cancel)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+        setOnClickListener { dialog.dismiss() }
+    })
+    dialog.setContentView(root)
+    dialog.show()
+}
+
+internal fun SettingsActivity.showBackupImportPassphraseSheet(onConfirm: (String) -> Unit) {
+    val dialog = BottomSheetDialog(this)
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(16), dp(20), dp(20))
+        setBackgroundColor(getColor(R.color.app_card))
+    }
+    root.addView(TextView(this).apply {
+        text = getString(R.string.backup_import_title)
+        setTextColor(getColor(R.color.app_text_primary))
+        textSize = 18f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+    })
+    root.addView(TextView(this).apply {
+        text = getString(R.string.backup_import_body)
+        setTextColor(getColor(R.color.app_text_secondary))
+        textSize = 13f
+        setPadding(0, dp(4), 0, dp(8))
+    })
+    val (til, et) = passphraseField(getString(R.string.backup_passphrase_hint))
+    root.addView(til)
+    root.addView(MaterialButton(this).apply {
+        text = getString(R.string.backup_unlock_action)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+        setOnClickListener {
+            val p = et.text?.toString().orEmpty()
+            if (p.isBlank()) return@setOnClickListener
+            et.setText("")
+            dialog.dismiss()
+            onConfirm(p)
+        }
+    })
+    root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = getString(R.string.ui_cancel)
+        minHeight = dp(48); minimumHeight = dp(48)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+        setOnClickListener { dialog.dismiss() }
+    })
+    dialog.setContentView(root)
+    dialog.show()
 }
 
 internal fun SettingsActivity.showActivityLogSheet() {

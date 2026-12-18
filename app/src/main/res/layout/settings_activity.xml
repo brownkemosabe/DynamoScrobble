@@ -9,6 +9,7 @@
 
     <!-- Slim Top Bar -->
     <LinearLayout
+        android:id="@+id/top_app_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -252,7 +253,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="1dp"
                                     android:ellipsize="end"
-                                    android:maxLines="1"
+                                    android:maxLines="2"
                                     android:text="@string/main_none_yet"
                                     android:textColor="@color/app_text_primary"
                                     android:textSize="13sp" />
@@ -264,7 +265,11 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="8dp"
                                 android:background="@drawable/bg_status_pill"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:foreground="?attr/selectableItemBackgroundBorderless"
                                 android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
                                 android:paddingStart="10dp"
                                 android:paddingTop="4dp"
                                 android:paddingEnd="10dp"
@@ -728,7 +733,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="0"
+                                android:text="@string/trends_placeholder"
                                 android:textColor="@color/app_accent"
                                 android:textSize="22sp" />
                             <TextView
@@ -760,7 +765,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="@string/main_0_0h"
+                                android:text="@string/trends_placeholder"
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="22sp" />
                             <TextView
@@ -799,7 +804,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="0"
+                                android:text="@string/trends_placeholder"
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="22sp" />
                             <TextView
@@ -831,7 +836,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
-                                android:text="-"
+                                android:text="@string/trends_placeholder"
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="22sp" />
                             <TextView
@@ -843,6 +848,14 @@
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
+
+                <!-- Online account analytics: its own card from SettingsTrendsLb, never blended with local totals -->
+                <LinearLayout
+                    android:id="@+id/lb_stats_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical" />
 
                 <!-- 24-Hour Listening Clock -->
                 <com.google.android.material.card.MaterialCardView

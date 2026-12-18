@@ -119,7 +119,7 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         }
     }
     val privacyCheck = android.widget.CheckBox(this).apply {
-        text = "I have read and agree to the Privacy Policy (all data stays on this device and the services I connect)."
+        text = getString(R.string.walkthrough_privacy_agree)
         setTextColor(getColor(R.color.app_text_primary))
         textSize = 12.5f
         visibility = View.GONE
@@ -130,14 +130,14 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         gravity = Gravity.END
     }
     val skipBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = "Skip"
+        text = getString(R.string.walkthrough_skip)
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = dp(8)
         }
     }
     val nextBtn = MaterialButton(this).apply {
-        text = "Next"
+        text = getString(R.string.walkthrough_next)
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
     }
@@ -160,16 +160,21 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
 
     fun dismissTour() {
         prefs.edit().putBoolean("walkthrough_done_v1", true).apply()
+        // A fresh install seeds the update-notes marker here, so the version just installed never
+        // pops up. A replay never writes it.
+        if (UpdateNotesPolicy.shouldSeedOnOnboardingDismiss(fromSandbox, prefs.getString(UpdateNotesPolicy.KEY_LAST_SEEN_VERSION, null))) {
+            prefs.edit().putString(UpdateNotesPolicy.KEY_LAST_SEEN_VERSION, AppMeta.VERSION_NAME).apply()
+        }
         decor.removeView(host)
     }
 
     val steps = listOf(
         WalkthroughStep(
-            title = "Welcome to DynamoScrobble",
-            body = "Built for listeners who care about what's behind the music. Track every play across your local players and streams, explore how your taste shifts, and dig through liner notes and record-store crates - with zero ads or tracking.",
+            title = getString(R.string.walkthrough_welcome_title),
+            body = getString(R.string.walkthrough_welcome_body),
             targetProvider = { null },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
-            primaryActionLabel = "Read Privacy Policy",
+            primaryActionLabel = getString(R.string.walkthrough_read_privacy),
             primaryAction = { showPrivacyPolicySheet() },
         ),
         WalkthroughStep(
@@ -193,20 +198,20 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             secondaryAdvances = true,
         ),
         WalkthroughStep(
-            title = "Explore Trends",
-            body = "See your 24-hour listening clock, Listening Palette, genres vs. styles, and player breakdown across 7d, 30d, 1y, or all time.",
+            title = getString(R.string.walkthrough_trends_title),
+            body = getString(R.string.walkthrough_trends_body),
             targetProvider = { bottomNav.findViewById(R.id.nav_trends) },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_trends },
         ),
         WalkthroughStep(
-            title = "Crate-Dig in Discover & Listening List",
-            body = "Browse Today in Music History, Recommended Artists, Albums Worth Hearing (with Discogs collector counts), and Deep Cuts. Tap + Save to build your Listening List and export to CSV or JSON.",
+            title = getString(R.string.walkthrough_discover_title),
+            body = getString(R.string.walkthrough_discover_body),
             targetProvider = { bottomNav.findViewById(R.id.nav_discover) },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_discover },
         ),
         WalkthroughStep(
-            title = "Configure Players, Cache & Walkthrough",
-            body = "Tap Settings to pick players (Poweramp/local players, Tidal, YouTube Music), import Spotify or Apple Music archives, manage your cache size ceiling, or replay this tour anytime.",
+            title = getString(R.string.walkthrough_settings_title),
+            body = getString(R.string.walkthrough_settings_body),
             targetProvider = { btnOpenSettings },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
         ),
@@ -216,8 +221,8 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
     fun renderStep() {
         val s = steps[idx]
         s.beforeShow?.invoke()
-        val modeTag = if (fromSandbox) "REPLAY • " else ""
-        stepBadge.text = "${modeTag}STEP ${idx + 1} OF ${steps.size}"
+        val modeTag = if (fromSandbox) getString(R.string.walkthrough_replay_prefix) else ""
+        stepBadge.text = getString(R.string.walkthrough_step_of, modeTag, idx + 1, steps.size)
         titleTv.text = s.title
         bodyTv.text = s.body
         if (s.primaryActionLabel != null && s.primaryAction != null) {
@@ -236,7 +241,7 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         } else {
             secondaryBtn.visibility = View.GONE
         }
-        nextBtn.text = if (idx == steps.lastIndex) "Finish" else "Next"
+        nextBtn.text = if (idx == steps.lastIndex) getString(R.string.walkthrough_finish) else getString(R.string.walkthrough_next)
 
         if (idx == 0 && !fromSandbox) {
             privacyCheck.visibility = View.VISIBLE
@@ -260,8 +265,23 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             val target = s.targetProvider()
             spotlight.highlightView(target)
             val lp = card.layoutParams as FrameLayout.LayoutParams
-            lp.gravity = if (target != null && target === btnOpenSettings) Gravity.CENTER else Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            lp.topMargin = if (lp.gravity and Gravity.TOP == Gravity.TOP) dp(72) else 0
+            lp.topMargin = 0
+            lp.bottomMargin = 0
+            if (target == null || !target.isAttachedToWindow || target.height <= 0) {
+                lp.gravity = Gravity.CENTER
+            } else {
+                // Put the card on the opposite half from the highlighted target, in dp steps.
+                val hostLoc = IntArray(2).also { host.getLocationInWindow(it) }
+                val tLoc = IntArray(2).also { target.getLocationInWindow(it) }
+                val targetCenter = tLoc[1] + target.height / 2 - hostLoc[1]
+                if (targetCenter > host.height / 2) {
+                    lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    lp.topMargin = dp(72)
+                } else {
+                    lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    lp.bottomMargin = dp(96)
+                }
+            }
             card.layoutParams = lp
         }
     }

@@ -53,7 +53,7 @@ object PickText {
     fun dedupeReason(reason: String): String {
         var r = reason.trim()
         // "Head: tail" or "Head - tail" where tail words are all already in head.
-        Regex("^(.*?\\S)\\s*[:\u2013\u2014-]\\s+([^:]+)$").find(r)?.let { m ->
+        Regex("^(.*?\\S)\\s*[\\u2013\\u2014:-]\\s+([^:]+)$").find(r)?.let { m ->
             val head = m.groupValues[1]; val tail = m.groupValues[2]
             val headWords = norm(head).split(' ').toSet()
             if (norm(tail).isNotBlank() && norm(tail).split(' ').all { it in headWords }) r = head

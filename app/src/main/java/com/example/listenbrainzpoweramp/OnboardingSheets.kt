@@ -370,9 +370,17 @@ private class OnboardingSheet(
 
     /** Stores the verified token and refreshes the rest of the app. Returns false if secure storage failed. */
     private fun persist(token: String, user: String): Boolean {
+        if (!StartupGate.requireReady()) return false
         if (isLb) {
+            val previous = SecurePrefs.getSecret(act, "lb_token")
             if (!SecurePrefs.putSecret(act, "lb_token", token)) return false
-            val e = prefs.edit().putString("token", token)
+            if (previous.isNotBlank() && previous != token) {
+                // Different account: cached responses keyed to the old one must not survive.
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    runCatching { SourceCache.get(act).clearAll() }
+                }
+            }
+            val e = prefs.edit()
             if (user.isNotBlank()) e.putString("verified_username", user) else e.remove("verified_username")
             e.apply()
             // First sync of a new account starts now, not at the next 6-hourly run.
@@ -391,11 +399,11 @@ private class OnboardingSheet(
 
     private fun saveWithoutChecking() {
         val token = OnboardingLogic.cleanToken(et.text?.toString().orEmpty())
-        if (token.isEmpty() || !SecurePrefs.putSecret(act, "lb_token", token)) {
+        if (token.isEmpty() || !StartupGate.requireReady() || !SecurePrefs.putSecret(act, "lb_token", token)) {
             setStatus(Tone.WARN, str(R.string.ob_save_failed))
             return
         }
-        prefs.edit().putString("token", token).remove("verified_username").apply()
+        prefs.edit().remove("verified_username").apply()
         act.startScrobblerServiceIfNeeded()
         act.refreshSetupChecklist()
         (act.supportFragmentManager.findFragmentById(R.id.settings) as? SettingsActivity.SettingsFragment)?.refreshDynamicSummaries()
