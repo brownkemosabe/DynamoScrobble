@@ -714,7 +714,7 @@ class DynamoDbHelper private constructor(context: Context) :
         readableDatabase.rawQuery(
             """
             SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
-                   MAX(listened_at), recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved, COUNT(*) AS plays
+                   MAX(listened_at), recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved, COUNT(DISTINCT listened_at / 180) AS plays
             FROM scrobble_history
             GROUP BY norm_artist, norm_title
             HAVING plays >= ? AND MAX(listened_at) < ?
@@ -724,6 +724,24 @@ class DynamoDbHelper private constructor(context: Context) :
             arrayOf(minPlays.toString(), notSinceTs.toString(), limit.toString()),
         ).use { c -> while (c.moveToNext()) out.add(ThrowbackRow(readHistoryRow(c), c.getInt(16))) }
         return out
+    }
+
+    /**
+     * Tracks heard only on TuneIn radio (never from any other source), latest play first. One row per track.
+     */
+    fun queryRadioOnlyCatches(limit: Int = 300): List<HistoryListenRow> {
+        readableDatabase.rawQuery(
+            """
+            SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
+                   MAX(listened_at), recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved
+            FROM scrobble_history
+            GROUP BY norm_artist, norm_title
+            HAVING SUM(CASE WHEN lower(source) LIKE '%tunein%' THEN 0 ELSE 1 END) = 0
+            ORDER BY MAX(listened_at) DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(limit.toString()),
+        ).use { c -> return readHistoryRows(c) }
     }
 
     /** Every listen since [sinceTs], newest first, streamed from the cursor (no row cap, no full list in memory). */

@@ -110,15 +110,9 @@ class DiscoveryEngine(
                 )
             }
 
-        val allHistory = db.queryHistorySince(0L, limit = 30_000)
-        val nonRadioPlayed = allHistory
-            .filter { !it.source.contains("TuneIn", ignoreCase = true) }
-            .map { "${it.normArtist}|${it.normTitle}" }
-            .toHashSet()
-        allHistory
-            .filter { it.source.contains("TuneIn", ignoreCase = true) }
-            .filter { "${it.normArtist}|${it.normTitle}" !in nonRadioPlayed }
-            .distinctBy { "${it.normArtist}|${it.normTitle}" }
+        // Whole library, decided in SQL: a track heard on radio and also played from any other source is not a "radio catch",
+        // however old that other play is (a 30,000-row cap used to hide older plays and mislabel them).
+        db.queryRadioOnlyCatches()
             .let { ThrowbackPicker.pick(it, shuffleSeed) }
             .forEach { r ->
                 addIfNew(

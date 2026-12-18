@@ -18,7 +18,12 @@ Thanks for helping. This applies to people and to AI coding tools alike.
 6. **Recommendations explain themselves with a real fact**, or say nothing. Do not generate blurbs at run time, and never infer identity (gender, race, sexuality) from names or photos.
 7. **No personal data in the repo**: no tokens, device ids, local paths or listening data.
 8. **No AI or tool trailers in commits.**
-9. **Record what you learn.** When something goes wrong or you drop an idea, add a short entry to [HISTORY.md](HISTORY.md) with the reason.
+9. **Temporary views need an exit.** A view such as Find Similar must not overwrite the data behind the normal view, must show a Back button, and must be cleared by Back, Refresh and every filter chip. Test each one.
+10. **One tap, one action.** A button does what its label says and nothing else.
+11. **Music gating stays offline and cheap.** Decide what counts as music from metadata and length only. Nothing may poll or wake the app while nothing plays.
+12. **Arm every "stop" timer at start.** Do not rely on the event that usually ends a state. Test it by starting the service with nothing playing.
+13. **Measure list smoothness** with `adb shell dumpsys gfxinfo <package>` while scrolling; do not guess.
+14. **Record what you learn.** When something goes wrong or you drop an idea, add a short entry to [HISTORY.md](HISTORY.md) with the reason.
 
 ## Pull requests
 Keep changes small and say how you tested them (which phone, which Android version, what you opened). Update `CHANGELOG.md` and `HISTORY.md` when the change is user-visible or instructive.

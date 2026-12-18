@@ -27,6 +27,8 @@ Then install the release build the same way and look at it:
 adb install -r -d app/build/outputs/apk/release/app-release.apk
 ```
 - Open every tab and Settings. Run a Discover refresh to the end.
+- Discover focus view: tap a card, Find more like this, then try Back to your picks, the system Back gesture, every filter chip and Refresh. Each must return to your own picks with no "Nothing here yet".
+- Play a music video and a non-music video in YouTube (and Morphe if installed). Only the music video may appear in Now and History.
 - Compare history totals before and after the install: they must match.
 - Optional stress: `adb shell monkey -p <package> -s <seed> --throttle 120 --pct-syskeys 0 --pct-nav 0 --pct-appswitch 0 2000`, then confirm settings and data are unchanged and there is no `FATAL EXCEPTION` in `adb logcat`.
 

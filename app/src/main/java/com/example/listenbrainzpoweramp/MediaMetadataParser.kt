@@ -19,6 +19,13 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
             "app.morphe.android.apps.youtube.music",
             "app.revanced.android.apps.youtube.music",
         )
+        /** The regular YouTube app and its patched builds. Plays here are scrobbled only when [YoutubeMusicGate] says the video is music. */
+        val YOUTUBE_VIDEO_PACKAGES = setOf(
+            "com.google.android.youtube",
+            "app.morphe.android.youtube",
+            "app.revanced.android.youtube",
+            "com.vanced.android.youtube",
+        )
         val TUNEIN_PACKAGES = setOf(
             "radiotime.player",
             "tunein.player",
@@ -69,7 +76,7 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
 
         fun fromPackage(pkg: String?): ScrobbleSource? = when (pkg) {
             in LOCAL_AUDIO_PLAYERS.keys -> POWERAMP
-            in YOUTUBE_MUSIC_PACKAGES -> YOUTUBE_MUSIC
+            in YOUTUBE_MUSIC_PACKAGES, in YOUTUBE_VIDEO_PACKAGES -> YOUTUBE_MUSIC
             in TUNEIN_PACKAGES -> TUNEIN_RADIO
             in SPOTIFY_PACKAGES -> SPOTIFY
             in APPLE_MUSIC_PACKAGES -> APPLE_MUSIC
@@ -89,6 +96,7 @@ data class ParsedExternalMedia(
 )
 
 object MediaMetadataParser {
+    private val VEVO_SUFFIX = Regex("\\s*VEVO$", RegexOption.IGNORE_CASE)
     private val TOPIC_SUFFIX = Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE)
     private val DASH_SPLIT = Regex("\\s+[-–—]\\s+")
     private val NOISE_TITLE_PATTERNS = listOf(
@@ -105,6 +113,7 @@ object MediaMetadataParser {
         source: ScrobbleSource,
         metadata: MediaMetadata?,
         notifExtras: Bundle? = null,
+        packageName: String? = null,
     ): ParsedExternalMedia? {
         val metaArtist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
@@ -127,6 +136,7 @@ object MediaMetadataParser {
             rawAlbum = metaAlbum.ifBlank { notifSub },
             durationMs = durationMs.coerceAtLeast(0L),
             stationHint = notifSub.ifBlank { notifTitle },
+            videoApp = packageName in ScrobbleSource.YOUTUBE_VIDEO_PACKAGES,
         )
     }
 
@@ -137,9 +147,10 @@ object MediaMetadataParser {
         rawAlbum: String = "",
         durationMs: Long = 0L,
         stationHint: String = "",
+        videoApp: Boolean = false,
     ): ParsedExternalMedia? {
         return when (source) {
-            ScrobbleSource.YOUTUBE_MUSIC -> parseYoutubeMusic(rawArtist, rawTitle, rawAlbum, durationMs)
+            ScrobbleSource.YOUTUBE_MUSIC -> parseYoutubeMusic(rawArtist, rawTitle, rawAlbum, durationMs, videoApp)
             ScrobbleSource.TUNEIN_RADIO -> parseTuneIn(rawArtist, rawTitle, rawAlbum, durationMs, stationHint)
             ScrobbleSource.SPOTIFY -> parseSpotify(rawArtist, rawTitle, rawAlbum, durationMs)
             ScrobbleSource.APPLE_MUSIC -> parseAppleMusic(rawArtist, rawTitle, rawAlbum, durationMs)
@@ -236,10 +247,23 @@ object MediaMetadataParser {
         rawTitle: String,
         rawAlbum: String,
         durationMs: Long,
+        videoApp: Boolean = false,
     ): ParsedExternalMedia? {
-        var artist = rawArtist.trim().replace(TOPIC_SUFFIX, "").trim()
+        val topicChannel = TOPIC_SUFFIX.containsMatchIn(rawArtist.trim())
+        var artist = rawArtist.trim().replace(TOPIC_SUFFIX, "").trim().replace(VEVO_SUFFIX, "").trim()
         var title = rawTitle.trim()
         val album = rawAlbum.trim()
+
+        // A video channel is not the artist: "Artist - Song (Official Video)" carries the artist in the title.
+        if (videoApp && DASH_SPLIT.containsMatchIn(title)) {
+            val parts = title.split(DASH_SPLIT, limit = 2)
+            if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                artist = parts[0].trim()
+                title = parts[1].trim()
+            }
+        }
+        if (!YoutubeMusicGate.isMusic(rawTitle, rawArtist, album, durationMs, videoApp, topicChannel)) return null
+        title = YoutubeMusicGate.cleanTitle(title)
 
         if (artist.isBlank() && DASH_SPLIT.containsMatchIn(title)) {
             val parts = title.split(DASH_SPLIT, limit = 2)
@@ -314,4 +338,54 @@ object MediaMetadataParser {
             isLiveStream = durationMs <= 0L,
         )
     }
+}
+
+/**
+ * Decides whether something playing in YouTube (or a patched build such as Morphe) is music, so talk, news, gaming and
+ * tutorials never reach the scrobble engine. Pure text and length rules: no network, no battery cost.
+ *
+ * In the YouTube Music app almost everything is music, so only clear non-music markers and very long items are refused.
+ * In the video app a play must also show a positive sign: an auto-generated "- Topic" channel, an album tag from the
+ * app, or a title that reads "Artist - Song" or says official audio, video, lyrics, visualizer or live.
+ */
+object YoutubeMusicGate {
+    private val NON_MUSIC = Regex(
+        "\\b(podcast|episode|ep\\.? ?\\d+|interview|reaction|reacts?|review|unboxing|tutorial|how to|vlog|trailer|teaser|" +
+            "news|highlights|full match|gameplay|walkthrough|lecture|documentary|asmr|live ?stream(?:ing)?|sermon|speech|" +
+            "explained|breakdown|analysis|commentary|audiobook|full movie|full episode|shorts|#shorts|top \\d+|" +
+            "mix for (?:study|sleep)|study music|sleep music|white noise|rain sounds)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MUSIC_SIGNAL = Regex(
+        "\\b(official (?:music )?(?:audio|video|lyric video|visuali[sz]er)|lyrics?|lyric video|visuali[sz]er|music video|" +
+            "audio|live (?:at|from|in)|remaster(?:ed)?|feat\\.?|ft\\.?)\\b|\\(live\\)|\\[live\\]",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FULL_ALBUM = Regex("\\b(full album|complete album|full lp|entire album)\\b", RegexOption.IGNORE_CASE)
+    private val DASH = Regex("\\s+[-\u2013\u2014]\\s+")
+    private val TITLE_NOISE = Regex(
+        "\\s*[\\(\\[]\\s*(?:official\\s*)?(?:music\\s*)?(?:video|audio|lyric video|lyrics|visuali[sz]er|hd|4k|hq)\\s*[\\)\\]]\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    const val MIN_MS = 45_000L
+    const val MAX_SONG_MS = 20L * 60_000L
+    const val MAX_ANY_MS = 30L * 60_000L
+
+    fun isMusic(title: String, channel: String, album: String, durationMs: Long, videoApp: Boolean, topicChannel: Boolean): Boolean {
+        val t = title.trim()
+        if (t.isBlank()) return false
+        if (NON_MUSIC.containsMatchIn(t) || NON_MUSIC.containsMatchIn(channel)) return false
+        val fullAlbum = FULL_ALBUM.containsMatchIn(t)
+        // Live streams report no length. Music live streams (radio, 24/7 lofi) are not tracks.
+        if (videoApp && durationMs <= 0L) return false
+        if (durationMs in 1 until MIN_MS) return false
+        if (!fullAlbum && durationMs > MAX_ANY_MS) return false
+        if (!videoApp) return true
+        if (durationMs > MAX_SONG_MS && !fullAlbum) return false
+        return topicChannel || album.isNotBlank() || DASH.containsMatchIn(t) || MUSIC_SIGNAL.containsMatchIn(t)
+    }
+
+    /** "(Official Video)" and similar tags are not part of the track name. */
+    fun cleanTitle(title: String): String = title.replace(TITLE_NOISE, "").trim().ifBlank { title.trim() }
 }

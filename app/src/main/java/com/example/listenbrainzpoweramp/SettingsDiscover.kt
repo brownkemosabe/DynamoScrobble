@@ -275,7 +275,8 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
                 cachedDiscoveryPicks = cachedDiscoveryPicks.filterNot {
                     TrackNormalizer.buildKey(it.artist, it.title) == key
                 }
-                if (!discoverCustomPicks) saveDiscoverPicks(cachedDiscoveryPicks, stamp = false)
+                discoverFocusPicks = discoverFocusPicks.filterNot { TrackNormalizer.buildKey(it.artist, it.title) == key }
+                saveDiscoverPicks(cachedDiscoveryPicks, stamp = false)
                 dialog.dismiss()
                 renderDiscoverCards()
             }
@@ -406,6 +407,25 @@ internal fun SettingsActivity.buttonRow(left: View, right: View): LinearLayout =
         addView(right)
     }
 
+/** Leaves the focus view and shows the normal Discover feed again. Never touches the saved picks. */
+internal fun SettingsActivity.exitDiscoverFocus(render: Boolean = true) {
+    discoverFocusJob?.cancel()
+    discoverFocusPicks = emptyList()
+    discoverFocusLabel = ""
+    lastRenderedDiscoverFilter = "" // a fresh view starts at the top
+    selectDiscoverAllFilterSilently()
+    if (render) renderDiscoverCards()
+}
+
+/** Shows [picks] as a focus view with a Back button. The main picks stay as they were. */
+private fun SettingsActivity.enterDiscoverFocus(label: String, picks: List<DiscoveryPick>) {
+    discoverFocusPicks = picks
+    discoverFocusLabel = label
+    lastRenderedDiscoverFilter = ""
+    selectDiscoverAllFilterSilently()
+    renderDiscoverCards()
+}
+
 internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     val lbToken = getEffectiveLbToken()
     selectDiscoverAllFilterSilently()
@@ -413,20 +433,19 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     // No account needed: similar artists come from public sources; ListenBrainz Radio adds tracks when connected.
     tvDiscoverStatus.text = getString(R.string.ui_diving_deeper_from, artist)
     val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
-    lifecycleScope.launch {
+    discoverFocusJob?.cancel()
+    discoverFocusJob = lifecycleScope.launch {
         val picks = withContext(Dispatchers.IO) {
             val known = runCatching { db.getArtistPlayCounts().filterValues { it >= 3 }.keys }.getOrDefault(emptySet())
             discoveryEngine.generateArtistDeepDivePicks(artist, lbToken, lfmKey, known)
         }
         if (isFinishing || isDestroyed) return@launch
         if (picks.isNotEmpty()) {
-            cachedDiscoveryPicks = picks
-            discoverCustomPicks = true
-            discoverFocusLabel = "Similar to $artist"
+            enterDiscoverFocus("Similar to $artist", picks)
         } else {
             Toast.makeText(this@diveDeeperOnArtist, getString(R.string.ui_no_additional_matches_for, artist), Toast.LENGTH_SHORT).show()
+            tvDiscoverStatus.text = discoverStatusText(0)
         }
-        renderDiscoverCards()
     }
 }
 
@@ -440,19 +459,18 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
         return
     }
     tvDiscoverStatus.text = getString(R.string.ui_exploring_albums_deep_cuts, label)
-    lifecycleScope.launch {
+    discoverFocusJob?.cancel()
+    discoverFocusJob = lifecycleScope.launch {
         val picks = withContext(Dispatchers.IO) {
             discoveryEngine.generateIndependentGenrePicks(tag, lbToken, dgToken)
         }
         if (isFinishing || isDestroyed) return@launch
         if (picks.isNotEmpty()) {
-            cachedDiscoveryPicks = picks
-            discoverCustomPicks = true
-            discoverFocusLabel = label
+            enterDiscoverFocus(label, picks)
         } else {
             Toast.makeText(this@exploreTagInDiscover, getString(R.string.ui_no_matches_for_right_now, label), Toast.LENGTH_SHORT).show()
+            tvDiscoverStatus.text = discoverStatusText(0)
         }
-        renderDiscoverCards()
     }
 }
 
@@ -525,8 +543,6 @@ internal fun SettingsActivity.onDiscoverTabOpened() {
         }
         cachedDiscoveryPicks = saved.map { it.sanitized() }
         discoverPicksAt = savedAt
-        discoverCustomPicks = false
-        discoverFocusLabel = ""
     }
     val now = System.currentTimeMillis()
     // Yesterday's births and anniversaries must never show.
@@ -546,7 +562,7 @@ internal fun SettingsActivity.discoverSignature(): Int =
 /** Status line text: "Updated just now - 86 picks - 2 saved". */
 internal fun SettingsActivity.discoverStatusText(savedCount: Int): String =
     if (discoverCustomPicks && discoverFocusLabel.isNotBlank()) {
-        "$discoverFocusLabel \u2022 ${cachedDiscoveryPicks.size} picks \u2022 Refresh returns to your picks"
+        "$discoverFocusLabel \u2022 ${discoverFocusPicks.size} picks \u2022 Back returns to your picks"
     } else if (discoverPicksAt > 0L) {
         PickText.updatedStatus(System.currentTimeMillis() - discoverPicksAt, cachedDiscoveryPicks.size) + " \u2022 $savedCount saved"
     } else {
@@ -668,7 +684,6 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                     }
                 }
             }
-            if (!deepCutsOnly) { discoverCustomPicks = false; discoverFocusLabel = "" }
             cachedDiscoveryPicks = picks
             saveDiscoverPicks(picks, stamp = !deepCutsOnly)
             if (deepCutsOnly && discoverPicksAt <= 0L) discoverPicksAt = System.currentTimeMillis()
@@ -682,6 +697,8 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
 
 internal fun SettingsActivity.renderDiscoverCards() {
     renderDiscoverJob?.cancel()
+    // The focus view only exists on "All". Any other filter means the user went back to the normal feed.
+    if (discoverCustomPicks && selectedDiscoverFilter != "All") { discoverFocusPicks = emptyList(); discoverFocusLabel = "" }
     // Remember where the user is (vertical position and each carousel's position) so a rebuild does not jump to the top.
     val sameFilter = lastRenderedDiscoverFilter == selectedDiscoverFilter
     val keepY = if (sameFilter) tabDiscover.scrollY else 0
@@ -695,13 +712,15 @@ internal fun SettingsActivity.renderDiscoverCards() {
         }
     }
     lastRenderedDiscoverFilter = selectedDiscoverFilter
+    // A different view (filter chip, focus view, back) fades in; the same view re-rendering in place does not blink.
+    if (!sameFilter) discoverCardsContainer.alpha = 0f
     discoverRenderedDayKey = DailyPicksStore.todayKey()
     val job = lifecycleScope.launch {
         val (savedList, seedSummary, dailySel, genreOf) = withContext(Dispatchers.IO) {
             val saved = db.getListeningList()
             val txt = ""
             // Today's picks come from storage (instant). A new day, or a hidden pick, chooses again from local data only.
-            val daily = if (selectedDiscoverFilter == "All") {
+            val daily = if (selectedDiscoverFilter == "All" && discoverFocusPicks.isEmpty()) {
                 runCatching { DailyPicksStore.ensureToday(this@renderDiscoverCards, db, cachedDiscoveryPicks) }.getOrNull()
             } else null
             // Genre line for artist and recommendation cards that carry none: the artist's own tags, then the bundled list.
@@ -816,6 +835,8 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 // Not fixed size: the carousel must re-measure if a card's height changes (font scale, late text).
                 rv.setHasFixedSize(false)
                 rv.setItemViewCacheSize(6)
+                rv.itemAnimator = null // no change animations: Save/Saved flips must not flicker or shift neighbours
+                rv.overScrollMode = View.OVER_SCROLL_NEVER
                 rv.isNestedScrollingEnabled = false
                 rv.setRecycledViewPool(sharedPool)
                 val crateAdapter = DiscoverCrateAdapter(
@@ -862,7 +883,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 rv.adapter = crateAdapter
             }
 
-            fun addCarousel(title: String, subtitle: String, items: List<DiscoveryPick>, isRecommendedArtists: Boolean = false) {
+            suspend fun addCarousel(title: String, subtitle: String, items: List<DiscoveryPick>) {
                 if (items.isEmpty()) return
                 val sec = layoutInflater.inflate(R.layout.item_crate_section, discoverCardsContainer, false)
                 sec.findViewById<View>(R.id.view_crate_accent).setBackgroundColor(accent)
@@ -887,108 +908,51 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 val reasons = items.map { PickText.scrubSources(TextFix.line(it.reason)) }.filter { it.isNotBlank() }
                 val showReason = !(reasons.distinct().size == 1 && reasons.size > 1) &&
                     reasons.none { it.equals(subtitle, ignoreCase = true) }
-                if (!isRecommendedArtists) {
-                    bindCrateRecycler(
-                        rv = rv,
-                        items = items,
-                        onCardPlay = { playDiscoverPick(it) },
-                        onCardSave = { _, _ -> },
-                        showReason = showReason,
-                    )
-                    carouselStates[title]?.let { rv.layoutManager?.onRestoreInstanceState(it) }
-                    discoverCardsContainer.addView(sec)
-                    return
-                }
-
-                // Single-nest container directly beneath Recommended Artists (capped strictly at 1 layer)
-                val nestedWrap = LinearLayout(this@renderDiscoverCards).apply {
-                    orientation = LinearLayout.VERTICAL
-                    visibility = View.GONE
-                    setPadding(dp(8), dp(6), dp(8), dp(10))
-                }
-                fun expandSingleNest(seedPick: DiscoveryPick) {
-                    nestedWrap.removeAllViews()
-                    nestedWrap.visibility = View.VISIBLE
-                    val header = LinearLayout(this@renderDiscoverCards).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = android.view.Gravity.CENTER_VERTICAL
-                        setPadding(dp(4), dp(2), dp(4), dp(6))
-                    }
-                    val titleTv = TextView(this@renderDiscoverCards).apply {
-                        text = "Related to ${seedPick.artist}"
-                        setTextColor(accent)
-                        textSize = 13f
-                        setTypeface(typeface, android.graphics.Typeface.BOLD)
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    }
-                    val closeBtn = MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                        text = "Close"
-                        minHeight = dp(48); minimumHeight = dp(48)
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                        setOnClickListener {
-                            nestedWrap.removeAllViews()
-                            nestedWrap.visibility = View.GONE
-                        }
-                    }
-                    header.addView(titleTv)
-                    header.addView(closeBtn)
-                    nestedWrap.addView(header)
-
-                    val loadingTv = TextView(this@renderDiscoverCards).apply {
-                        text = "Finding related artists..."
-                        setTextColor(getColor(R.color.app_text_secondary))
-                        textSize = 12f
-                        setPadding(dp(4), dp(4), dp(4), dp(8))
-                    }
-                    nestedWrap.addView(loadingTv)
-
-                    lifecycleScope.launch nestedLaunch@{
-                        val related = withContext(Dispatchers.IO) {
-                            discoveryEngine.fetchRelatedArtistsQuick(seedPick.artist)
-                        }
-                        if (isFinishing || isDestroyed || nestedWrap.visibility != View.VISIBLE) return@nestedLaunch
-                        nestedWrap.removeView(loadingTv)
-                        if (related.isEmpty()) {
-                            nestedWrap.addView(TextView(this@renderDiscoverCards).apply {
-                                text = "No additional related artists found for ${seedPick.artist}."
-                                setTextColor(getColor(R.color.app_text_secondary))
-                                textSize = 12f
-                                setPadding(dp(4), dp(4), dp(4), dp(8))
-                            })
-                            return@nestedLaunch
-                        }
-                        val nestedRv = androidx.recyclerview.widget.RecyclerView(this@renderDiscoverCards).apply {
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.MATCH_PARENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                            )
-                        }
-                        // Hard constraint: secondary dropdown never spawns a 2nd nested layer
-                        bindCrateRecycler(
-                            rv = nestedRv,
-                            items = related,
-                            onCardPlay = { child -> playDiscoverPick(child) },
-                            onCardSave = { _, _ -> },
-                        )
-                        nestedWrap.addView(nestedRv)
-                    }
-                }
-
                 bindCrateRecycler(
                     rv = rv,
                     items = items,
-                    onCardPlay = { pick ->
-                        expandSingleNest(pick)
-                        playDiscoverPick(pick)
-                    },
-                    onCardSave = { pick, nowSaved ->
-                        if (nowSaved) expandSingleNest(pick)
-                    },
+                    onCardPlay = { playDiscoverPick(it) },
+                    onCardSave = { _, _ -> },
                     showReason = showReason,
                 )
                 carouselStates[title]?.let { rv.layoutManager?.onRestoreInstanceState(it) }
                 discoverCardsContainer.addView(sec)
-                discoverCardsContainer.addView(nestedWrap)
+                // A fresh view builds one carousel per frame instead of all at once, so the tab never freezes while rows inflate.
+                // A re-render in place (same filter, scroll position kept) stays instant so the scroll restore does not jump.
+                if (keepY == 0) kotlinx.coroutines.delay(16)
+            }
+
+            // Focus view (Find Similar / explore): a Back button, then only the results. No Today's Picks, no other lanes:
+            // a short list renders at once and the rest of Discover is one tap away, never hidden behind a long carousel stack.
+            if (discoverFocusPicks.isNotEmpty()) {
+                val focus = discoverFocusPicks
+                val header = LinearLayout(this@renderDiscoverCards).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(4), dp(4), dp(4), dp(10))
+                }
+                header.addView(TextView(this@renderDiscoverCards).apply {
+                    text = discoverFocusLabel
+                    setTextColor(accent)
+                    textSize = 16f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                })
+                header.addView(MaterialButton(this@renderDiscoverCards, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = "\u2190 Back to your picks"
+                    minHeight = dp(48); minimumHeight = dp(48)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    setOnClickListener { exitDiscoverFocus() }
+                })
+                discoverCardsContainer.addView(header)
+                val artists = focus.filter { it.entityType == "artist" }
+                val albums = focus.filter { it.entityType == "album" }
+                val tracks = focus.filter { it.entityType != "artist" && it.entityType != "album" }
+                addCarousel("Artists in this neighbourhood", "Where to go next", artists)
+                addCarousel("Albums to start on", "Full records, not single tracks", albums)
+                addCarousel("Tracks to try", "Pressed play from the same neighbourhood", tracks)
+                discoverCardsContainer.addView(android.widget.Space(this@renderDiscoverCards).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(96))
+                })
+                return@launch
             }
 
             addTodaysPicks(dailySel, artRepo, dgToken, savedByKey.keys, accent)
@@ -1012,7 +976,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
 
             val byLane = cachedDiscoveryPicks.groupBy { it.lane }
             addCarousel("Today in Music History", "Concerts, release anniversaries, awards and anecdotes", byLane["Today History"].orEmpty())
-            addCarousel("Recommended Artists", seedSubtitle(byLane["Recommended Artists"].orEmpty(), "New artists close to %s", "New artists close to your favourites"), byLane["Recommended Artists"].orEmpty(), isRecommendedArtists = true)
+            addCarousel("Recommended Artists", seedSubtitle(byLane["Recommended Artists"].orEmpty(), "New artists close to %s", "New artists close to your favourites"), byLane["Recommended Artists"].orEmpty())
             addCarousel("Albums Worth Hearing", "Recommended albums you haven't scrobbled yet", byLane["Albums Worth Hearing"].orEmpty())
             addCarousel("Because You Listen", seedSubtitle(byLane["Builds On"].orEmpty(), "Because you played %s lately", "Artists and tracks like what you played lately"), byLane["Builds On"].orEmpty())
             addCarousel("New Releases", "New releases from artists you play or follow", byLane["Fresh"].orEmpty())
@@ -1114,7 +1078,9 @@ internal fun SettingsActivity.renderDiscoverCards() {
     }
     renderDiscoverJob = job
     job.invokeOnCompletion { cause ->
-        if (cause == null && keepY > 0) tabDiscover.post { tabDiscover.scrollTo(0, keepY) }
+        // Always restore visibility, even when a newer render cancelled this one.
+        discoverCardsContainer.post { discoverCardsContainer.animate().alpha(1f).setDuration(180).start() }
+        if (cause == null) tabDiscover.post { tabDiscover.scrollTo(0, keepY) }
     }
 }
 

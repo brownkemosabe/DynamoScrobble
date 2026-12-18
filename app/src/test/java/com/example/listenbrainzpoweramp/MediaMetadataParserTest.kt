@@ -8,9 +8,10 @@ import org.junit.Test
 class MediaMetadataParserTest {
 
     @Test
-    fun regularYoutubeIsStrictlyIgnored() {
-        assertNull(ScrobbleSource.fromPackage("com.google.android.youtube"))
-        assertNull(ScrobbleSource.fromPackage("app.morphe.android.youtube"))
+    fun regularYoutubeIsObservedButGatedAsMusicOnly() {
+        // v0.438: the video apps are watched, and YoutubeMusicGate decides per video (see YoutubeMusicGateTest).
+        assertEquals(ScrobbleSource.YOUTUBE_MUSIC, ScrobbleSource.fromPackage("com.google.android.youtube"))
+        assertEquals(ScrobbleSource.YOUTUBE_MUSIC, ScrobbleSource.fromPackage("app.morphe.android.youtube"))
         assertNull(ScrobbleSource.fromPackage("com.mxtech.videoplayer.ad"))
         assertEquals(ScrobbleSource.YOUTUBE_MUSIC, ScrobbleSource.fromPackage("app.morphe.android.apps.youtube.music"))
         assertEquals(ScrobbleSource.TUNEIN_RADIO, ScrobbleSource.fromPackage("radiotime.player"))

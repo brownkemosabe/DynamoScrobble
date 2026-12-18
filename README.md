@@ -52,7 +52,7 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 | Player | Default | Notes |
 |---|---|---|
 | Local Music Player (Poweramp, PlayerPro, etc.) | On | Reads Poweramp tags/MBIDs directly and supports PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Samsung Music, and VLC via MediaSession. |
-| YouTube Music | On | Scrobbles music tracks while ignoring regular YouTube. |
+| YouTube Music | On | Scrobbles music tracks. Also watches the regular YouTube app (and Morphe/ReVanced builds) and counts a video only when it looks like music: a Topic channel, an "Artist - Song" title, or official audio, video or lyrics. Talks, news, gaming, live streams, shorts and long mixes are ignored. The check runs on the phone from the title and length only. |
 | TuneIn Radio | On | Filters station callsigns/ads and scrobbles identified songs after 30s on live radio. |
 | Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |
 | Spotify | Off | Leave OFF if you linked Spotify to record listens on ListenBrainz or Last.fm, otherwise plays are counted twice. Still provides local live preview. |

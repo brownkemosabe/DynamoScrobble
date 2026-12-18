@@ -367,16 +367,16 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Import a listening-history file (JSON, JSONL or CSV) from another app into Trends. You see a preview first, and the file stays on this phone.",
-        "Trends gains a Listening activity strip, and each top track shows a bar scaled to your most-played track.",
-        "Genre Drift: a new Discover row of genres that sit next to or between the ones you play (for example post-rock between progressive rock and neoclassical), with albums to start on.",
-        "Rows now say why they exist: \"New artists close to ...\" and \"Because you played ...\" name your own artists.",
-        "Every Discover card names a genre, and cards no longer have empty gaps between lines.",
+        "Find Similar and genre explore open a focused view with a Back to your picks button. Your own picks are never replaced, and Refresh, Back and every filter chip return to them.",
+        "YouTube and YouTube Morphe videos are scrobbled only when they are music (official audio or video, Topic channels, Artist - Song titles). Talks, news, gaming and tutorials are ignored.",
     )
     val bugFixes = listOf(
-        "Recommended rows no longer repeat the same reason on every card: at most 5 picks per source artist.",
-        "Card text that only restated a label or style is replaced with real facts (year and record label) or left out.",
-        "Discover looks up missing genres when it refreshes, so fewer cards go without one.",
+        "Filter chips no longer show \"Nothing here yet\" after Find Similar.",
+        "Find Similar and Album of the Day no longer slow the whole tab or hide the rest of Discover: the focused view draws only its results, and the nested carousel under Recommended Artists is gone.",
+        "Pressing Play or Save on a recommended artist no longer opens an extra carousel.",
+        "The scrobbler now goes back to sleep about 15 seconds after the last music stops, however it was started.",
+        "Discover rows draw one per frame and views fade in, so carousels and Find Similar stay smooth.",
+        "Throwbacks no longer count a play twice when it exists on this phone and in a synced copy, and Radio Catch now checks your whole history, not the newest 30,000 plays.",
     )
 }
 

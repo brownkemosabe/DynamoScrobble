@@ -163,6 +163,9 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             )
         }
         ServiceStatusStore.log("Service started (autoSleep=$autoWakeEnabled)")
+        // Idle shutdown used to be armed only by a pause event. A service started any other way (opening the app, a queue
+        // flush, a missed pause) then ran forever with nothing playing. Arm it at start: a play event cancels it within seconds.
+        scheduleIdleShutdownIfAutoWakeEnabled()
 
         networkScope.launch {
             val token = getToken()
@@ -185,7 +188,10 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_FLUSH_AND_VALIDATE -> networkScope.launch { validateAndFlushNow() }
+            ACTION_FLUSH_AND_VALIDATE -> networkScope.launch {
+                validateAndFlushNow()
+                scheduleIdleShutdownIfAutoWakeEnabled() // done: go back to sleep unless something is playing
+            }
             ACTION_SCROBBLE_ALARM -> {
                 val alarmGen = intent.getLongExtra(EXTRA_ALARM_GEN, -1L)
                 if (alarmGen > 0L) {
@@ -738,7 +744,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         }
     }
 
-    private fun scheduleIdleShutdownIfAutoWakeEnabled() {
+    private fun scheduleIdleShutdownIfAutoWakeEnabled(graceRetries: Int = 0) {
         if (!PowerampNotificationListener.isEnabled(this)) return
         idleShutdownJob?.cancel()
         idleShutdownJob = serviceScope.launch {
@@ -746,7 +752,12 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             val anyPlaying = engineMutex.withLock {
                 stateMachines.values.any { it.snapshot().playbackState == PlaybackState.PLAYING }
             }
-            if (!anyPlaying) {
+            // Started while a song was already playing: its track event may still be on its way. Wait up to two more
+            // rounds (30 s) before sleeping. A non-music video that never produces a track event ends the same way.
+            val audioBusy = (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
+            if (!anyPlaying && audioBusy && graceRetries < 2) {
+                scheduleIdleShutdownIfAutoWakeEnabled(graceRetries + 1)
+            } else if (!anyPlaying) {
                 ServiceStatusStore.log("Players idle 15s -> going silent/off")
                 ServiceCompat.stopForeground(this@ForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()

@@ -164,10 +164,15 @@ class SettingsActivity : AppCompatActivity() {
     internal var discoverRefreshing: Boolean = false
     /** When the picks on screen were generated (ms). 0 = unknown. */
     internal var discoverPicksAt: Long = 0L
-    /** Picks from a deep dive or tag explore: kept on screen, never replaced by an automatic refresh. */
-    internal var discoverCustomPicks: Boolean = false
-    /** Names the focused view (Find Similar / explore) so the status line says why the feed changed. */
+    /**
+     * Focus view (Find Similar / tag explore): its own list, so the main picks in [cachedDiscoveryPicks] are never overwritten.
+     * Empty = the normal Discover feed. Leaving the focus view (Back button, system Back, a filter chip, Refresh) only clears this.
+     */
+    internal var discoverFocusPicks: List<DiscoveryPick> = emptyList()
+    internal val discoverCustomPicks: Boolean get() = discoverFocusPicks.isNotEmpty()
+    /** Names the focused view (Find Similar / explore) so the header says what you are looking at. */
     internal var discoverFocusLabel: String = ""
+    internal var discoverFocusJob: kotlinx.coroutines.Job? = null
     /** What the Discover list was last built from; an unchanged signature means a tab switch needs no rebuild. */
     internal var lastDiscoverSig: Int = 0
     internal var lastRenderedDiscoverFilter: String = ""
@@ -229,6 +234,8 @@ class SettingsActivity : AppCompatActivity() {
                     } else {
                         closeSettingsPane()
                     }
+                } else if (bottomNav.selectedItemId == R.id.nav_discover && discoverCustomPicks) {
+                    exitDiscoverFocus()
                 } else if (bottomNav.selectedItemId != R.id.nav_now) {
                     bottomNav.selectedItemId = R.id.nav_now
                 } else {
@@ -457,9 +464,15 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         // Discover controls (mode chip + single Refresh action)
-        findViewById<MaterialButton>(R.id.btn_discover_refresh).setOnClickListener { refreshDiscoverPicks(forceNetwork = true) }
+        findViewById<MaterialButton>(R.id.btn_discover_refresh).setOnClickListener {
+            if (discoverCustomPicks) exitDiscoverFocus(render = !discoverRefreshing)
+            refreshDiscoverPicks(forceNetwork = true)
+        }
         findViewById<ChipGroup>(R.id.chip_group_discover).setOnCheckedStateChangeListener { _, checkedIds ->
             if (suppressDiscoverChipListener) return@setOnCheckedStateChangeListener
+            // Any chip leaves the focus view: a filter never has to show "Nothing here yet" because of a Find Similar.
+            discoverFocusJob?.cancel()
+            discoverFocusPicks = emptyList(); discoverFocusLabel = ""; lastRenderedDiscoverFilter = ""
             selectedDiscoverFilter = when (checkedIds.firstOrNull()) {
                 R.id.chip_disc_list -> "Listening List"
                 R.id.chip_disc_history -> "Today History"

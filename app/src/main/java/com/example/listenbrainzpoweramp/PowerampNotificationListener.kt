@@ -23,7 +23,7 @@ import androidx.preference.PreferenceManager
  * 1) Wakes ForegroundService as soon as Poweramp, YouTube Music, or TuneIn Radio starts playing,
  *    allowing ForegroundService to shut down completely whenever nothing is playing.
  * 2) Streams MediaSession metadata & state changes for YouTube Music and TuneIn Radio.
- * Ignores every other app (including regular YouTube, MX Player, TV, etc.).
+ * Regular YouTube (and Morphe/ReVanced builds) count only when the video is music (see YoutubeMusicGate). Ignores every other app (MX Player, TV, etc.).
  */
 class PowerampNotificationListener : NotificationListenerService() {
 
@@ -100,7 +100,7 @@ class PowerampNotificationListener : NotificationListenerService() {
                 dispatchExternalMediaState(source, sbn.packageName, ctrl.metadata, ctrl.playbackState)
             } else {
                 // Fallback if MediaSession isn't exposed yet
-                val parsed = MediaMetadataParser.fromAndroidMedia(source, null, sbn.notification.extras)
+                val parsed = MediaMetadataParser.fromAndroidMedia(source, null, sbn.notification.extras, sbn.packageName)
                 val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 if (parsed != null && am.isMusicActive) {
                     sendExternalEvent(parsed, isPlaying = true, posSec = 0)
@@ -227,7 +227,13 @@ class PowerampNotificationListener : NotificationListenerService() {
         }
 
         val extras = latestNotifExtras[pkg]
-        val parsed = MediaMetadataParser.fromAndroidMedia(source, metadata, extras) ?: return
+        val parsed = MediaMetadataParser.fromAndroidMedia(source, metadata, extras, pkg) ?: run {
+            // Not music (a talk, a game video, an ad): stop whatever was counting for this source, and send nothing new.
+            pendingDebounce.remove(source)?.let { mainHandler.removeCallbacks(it) }
+            lastDispatchedKey.remove(source)
+            if (ForegroundService.isRunningNow) sendExternalPaused(source)
+            return
+        }
         ArtworkRepository.get(this).captureMediaMetadataArt(parsed.artist, parsed.album, metadata)
         val posSec = ((pbState?.position ?: 0L).coerceAtLeast(0L) / 1000L).toInt()
         val localPreviewOnly = !isSourceEnabled(source)

@@ -64,12 +64,30 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A helper that writes nothing for ten minutes has stalled.** Stop it and write the code yourself; a small, well-understood piece is faster than waiting.
 - **Check the data before you tune a feature.** The genre map had no "neoclassical", so the example that motivated Genre Drift could not have worked. Add the missing data, and test the example.
 
+### 1.10 The Find Similar dead end, and fixes that fit one phone (v0.435 to v0.438)
+- **What happened.** Find Similar replaced the main picks with its own list and a flag. Filter chips then filtered that list by lane and showed "Nothing here yet", and the only way back was Refresh. The v0.435 fix only added a label. Separately, a nested carousel under Recommended Artists opened on Play and Save, launched another app at once, and re-rendered the whole feed.
+- **Root cause.** One list served two jobs (the feed and a temporary view), and the temporary view had no exit of its own.
+- **Fix.** A temporary view now has its own state and a Back button. The feed is never overwritten. Back, Refresh, the system Back gesture and every chip clear the temporary view. Only results are drawn, so it is quick.
+- **Rules that came out of it.**
+  - A temporary view never overwrites the data behind the normal view.
+  - Every temporary view needs a visible exit on screen, and every system exit (Back, tabs, chips, Refresh) must reach it.
+  - A tap must do one thing. Play plays; it does not also expand a list.
+  - Test every filter after entering a temporary view, not only the happy path.
+- **Playback gating.** The notification listener already stayed silent when nothing played (the service shuts down 15 s after the last player pauses). It did not read regular YouTube or Morphe at all, so music videos there were missed. It now classifies by text and length only (no network): music signals in, talk, news, gaming, live and very long items out. A non-music item after a song also stops the song.
+- **A battery rule with a hole.** "Stop when nothing plays" was implemented as "stop 15 s after a pause event". A service started any other way (queue flush, a wake with no track event) never saw a pause and ran indefinitely; we saw it running with nothing playing. Rule: a timer that ends a state must be armed when the state begins, not only by the event that usually ends it. A song already playing at start gets up to 30 s extra for its track event.
+- **Smoothness.** On a real phone (A142P, scrolling Discover) frames were median 11 ms, 90th percentile 19 ms, 4.5% janky, with rare spikes from drawing every row in one frame. Rows now draw one per frame on a fresh view, views fade in, and carousel change animations are off. Measure with `dumpsys gfxinfo` before and after any list change.
+- **Verified on the device:** Find Similar from Album of the Day, then each exit (filter chip, Back button, system Back, Refresh) returns to the untouched picks.
+- **Throwbacks and Radio Catch.** A 30,000-row cap and a plain row count made both lists less accurate than Trends. Both now read the whole history in SQL and count plays in 3-minute slots.
+- **Not verified here.** This build could not be compiled on the machine that wrote it (no JDK 17). The device gate in docs/RELEASING.md is still required before release.
+
 ---
 
 ## 2. Features we built, and why
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.438 | Focused Find Similar view with a Back button | Temporary views must never replace the feed or trap the user. |
+| 0.438 | YouTube and Morphe music-video gate | Scrobble music videos, ignore everything else, with no battery cost. |
 | 0.437 | Import a listening-history file (JSON, JSONL, CSV) | Let people bring history from other apps. Preview first; nothing uploaded; skips anything already synced. |
 | 0.437 | Listening activity strip and top-track bars on Trends | Make trends readable at a glance; bars scaled to the most-played track so differences show. |
 | 0.437 | Genre Drift row | Show genres that sit next to or between the ones you play (for example post-rock between progressive rock and neoclassical). Uses the bundled genre map and your own history, no account. |
