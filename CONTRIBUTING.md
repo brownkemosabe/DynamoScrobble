@@ -5,6 +5,7 @@ Thanks for helping. This applies to people and to AI coding tools alike.
 ## Read these first
 - [HISTORY.md](HISTORY.md): the mistakes we made, features we dropped, and the rules we learned. Most bugs here were repeats of something in that file.
 - [docs/RELEASING.md](docs/RELEASING.md): the build, device and publish checklist. A release is not done until the device gate has passed on a real phone over existing data.
+- [docs/ROADMAP.md](docs/ROADMAP.md): what is planned next and why.
 - [CHANGELOG.md](CHANGELOG.md): what shipped in each version.
 - [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md): what the app may send, store and promise.
 

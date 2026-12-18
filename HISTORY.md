@@ -57,6 +57,13 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **Define "already known" from your own listening**, not from every tag the app ever fetched, or the exploration feature slowly starves itself.
 - **Lesson.** Ask a reviewer who did not write the code to try to break it, before release. These were all found by reading, not by running.
 
+### 1.9 Reviewing recommendations, and testing on a personal phone (v0.437)
+- **Independent reviewers help, and they must be labelled.** Three reviewers written in the style of well-known music critics each found different gaps (junk risk at larger row sizes, whose music a canon leaves out, filler instead of facts). They are style emulations, never quotes. Ask each for a bounded list with file, effort and risk.
+- **Compare with a competitor using real listener data.** Putting another service's shelf next to the listener's own history showed what to copy (one coherent facet, lineage) and what we already do better (explaining why).
+- **A phone is a personal device.** A notification can cover the screen, and another app can take the foreground. Guard every tap, never tap in other apps or notifications, and do not run two `uiautomator dump` commands at once (they collide and print crash traces that are not the app's).
+- **A helper that writes nothing for ten minutes has stalled.** Stop it and write the code yourself; a small, well-understood piece is faster than waiting.
+- **Check the data before you tune a feature.** The genre map had no "neoclassical", so the example that motivated Genre Drift could not have worked. Add the missing data, and test the example.
+
 ---
 
 ## 2. Features we built, and why
@@ -80,7 +87,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **Floating mini-player, FAB, grid/list toggle (rejected).** The app has no playback engine and no "create" action. Copying another app's controls would have meant fake controls.
 - **Artwork-derived dynamic colour and glass blur (rejected).** Conflicts with the black theme and five fixed accents, and costs frame time.
 - **Switching the release signing key (deferred).** Releases are signed with the debug key so they install over existing data. A real key means a one-time uninstall, which wipes data. Do it only before 1.0 and only with a backup path.
-- **Recommendation ideas deferred (planned, not built):** top-up of short rows, an obscurity ladder, listening-arc ordering, richer credits from MusicBrainz and Discogs, canon-as-seed so the bundled lists do not gate discovery, country and scene spread as a soft cap, and Hide signals that demote an artist. Each must respect source rate limits and keep a refresh near a minute.
+- **Recommendation ideas deferred (planned, not built):** see [docs/ROADMAP.md](docs/ROADMAP.md) for the ranked list and the reasoning (top-up of short rows, obscurity ladder, listening-arc ordering, richer credits, canon as a seed, country and scene spread, Hide signals, a lineage row). Each must respect source rate limits and keep a refresh near a minute.
 
 ---
 
