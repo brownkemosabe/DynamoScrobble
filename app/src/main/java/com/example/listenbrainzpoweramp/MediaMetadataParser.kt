@@ -349,11 +349,15 @@ object MediaMetadataParser {
  * app, or a title that reads "Artist - Song" or says official audio, video, lyrics, visualizer or live.
  */
 object YoutubeMusicGate {
-    private val NON_MUSIC = Regex(
-        "\\b(podcast|episode|ep\\.? ?\\d+|interview|reaction|reacts?|review|unboxing|tutorial|how to|vlog|trailer|teaser|" +
-            "news|highlights|full match|gameplay|walkthrough|lecture|documentary|asmr|live ?stream(?:ing)?|sermon|speech|" +
-            "explained|breakdown|analysis|commentary|audiobook|full movie|full episode|shorts|#shorts|top \\d+|" +
-            "mix for (?:study|sleep)|study music|sleep music|white noise|rain sounds)\\b",
+    // HARD: never music, in either app. SOFT: ordinary words that are also song titles ("How to Save a Life", "Good News"), so they
+    // block only in the video app, and never for a Topic channel or an item the app tags with an album.
+    private val NON_MUSIC_HARD = Regex(
+        "\\b(podcast|episode|ep\\.? ?\\d+|unboxing|tutorial|vlog|trailer|teaser|gameplay|walkthrough|lecture|documentary|asmr|" +
+            "live ?stream(?:ing)?|sermon|audiobook|full movie|full episode|shorts|#shorts|full match|study music|sleep music|white noise|rain sounds)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NON_MUSIC_SOFT = Regex(
+        "\\b(interview|reaction|reacts?|review|how to|news|highlights|speech|explained|breakdown|analysis|commentary|top \\d+)\\b",
         RegexOption.IGNORE_CASE,
     )
     private val MUSIC_SIGNAL = Regex(
@@ -375,7 +379,8 @@ object YoutubeMusicGate {
     fun isMusic(title: String, channel: String, album: String, durationMs: Long, videoApp: Boolean, topicChannel: Boolean): Boolean {
         val t = title.trim()
         if (t.isBlank()) return false
-        if (NON_MUSIC.containsMatchIn(t) || NON_MUSIC.containsMatchIn(channel)) return false
+        if (NON_MUSIC_HARD.containsMatchIn(t) || NON_MUSIC_HARD.containsMatchIn(channel)) return false
+        if (videoApp && !topicChannel && album.isBlank() && (NON_MUSIC_SOFT.containsMatchIn(t) || NON_MUSIC_SOFT.containsMatchIn(channel))) return false
         val fullAlbum = FULL_ALBUM.containsMatchIn(t)
         // Live streams report no length. Music live streams (radio, 24/7 lofi) are not tracks.
         if (videoApp && durationMs <= 0L) return false

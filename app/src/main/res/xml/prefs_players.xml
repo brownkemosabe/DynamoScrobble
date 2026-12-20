@@ -1,15 +1,10 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceCategory app:title="Local Players &amp; Radio">
-        <SwitchPreferenceCompat
-            app:key="scrobble_poweramp"
-            app:title="Local Music Player (Poweramp, PlayerPro, etc.)"
-            app:summary="Scrobbles Poweramp (full tags &amp; MBIDs) and other local Android audio players"
-            app:defaultValue="true" />
-
+        <!-- Local players (Poweramp, PlayerPro and others) have no switch: they always scrobble when they play (v0.439). -->
         <SwitchPreferenceCompat
             app:key="scrobble_yt_music"
             app:title="YouTube Music"
-            app:summary="Scrobbles music tracks only (regular YouTube stays ignored)"
+            app:summary="Scrobbles music from YouTube Music and music videos in YouTube or Morphe. Talks, news and other videos are ignored."
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat

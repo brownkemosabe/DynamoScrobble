@@ -82,12 +82,21 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **Throwbacks and Radio Catch.** A 30,000-row cap and a plain row count made both lists less accurate than Trends. Both now read the whole history in SQL and count plays in 3-minute slots.
 - **Not verified here.** This build could not be compiled on the machine that wrote it (no JDK 17). The device gate in docs/RELEASING.md is still required before release.
 
+### 1.11 Non-music in Today in Music History, and a switch that defeated the app (v0.439)
+- **What happened.** Boeing 707 and 757 appeared as music history. The filter matched the word "single" in the page description "single-aisle airliner". A stress test of the real filter over all 366 Wikipedia On This Day feeds then found about 15 more: war, a massacre, a tornado, TV premieres, politicians, "a band of warriors", "single county borough", "Song dynasty".
+- **Root cause.** Plain words that are also ordinary English were treated as proof of music, and any linked page could vouch for an entry.
+- **Fix.** Strong music wording passes on its own. Weak words (single, band, song, opera) pass only when nothing marks a non-music subject (war, government, accident, TV and similar). A page can vouch for an entry only if the entry names it and the person is not mainly an actor, politician or similar. Mass-casualty and crash wording is treated as sensitive. The corpus test is in the repo (`HistoryRelevanceTest.corpusStress`, runs when `OTD_CORPUS_DIR` points at the feeds).
+- **Lesson.** Do not stop at the example in the screenshot. Run the rule over the whole real data set and read what passes.
+- **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
+- **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
+
 ---
 
 ## 2. Features we built, and why
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.439 | Stricter Today in Music History; local players always on | Real-data stress test; the core job must not depend on a switch. |
 | 0.438 | Focused Find Similar view with a Back button | Temporary views must never replace the feed or trap the user. |
 | 0.438 | YouTube and Morphe music-video gate | Scrobble music videos, ignore everything else, with no battery cost. |
 | 0.437 | Import a listening-history file (JSON, JSONL, CSV) | Let people bring history from other apps. Preview first; nothing uploaded; skips anything already synced. |

@@ -42,3 +42,20 @@ class IdleShutdownArmedTest {
         assertTrue(svc.substringAfter("ACTION_FLUSH_AND_VALIDATE ->").substringBefore("ACTION_SCROBBLE_ALARM").contains("scheduleIdleShutdownIfAutoWakeEnabled()"))
     }
 }
+
+/** Local players must scrobble whenever they play. No stored setting may gate them (v0.439: one had silently been switched off). */
+class LocalPlayersAlwaysOnTest {
+    private fun src(n: String) = listOf("src/main/java/com/example/listenbrainzpoweramp/$n", "app/src/main/java/com/example/listenbrainzpoweramp/$n").map(::File).first { it.exists() }.readText()
+
+    @Test fun noGateOnLocalPlayers() {
+        for (f in listOf("ForegroundService.kt", "PowerampNotificationListener.kt", "SettingsNow.kt")) {
+            assertTrue("$f still reads scrobble_poweramp", !src(f).contains("getBoolean(\"scrobble_poweramp\""))
+        }
+        assertTrue(src("PowerampNotificationListener.kt").contains("ScrobbleSource.POWERAMP -> true"))
+    }
+
+    @Test fun noSwitchInSettings() {
+        val xml = listOf("src/main/res/xml/prefs_players.xml", "app/src/main/res/xml/prefs_players.xml").map(::File).first { it.exists() }.readText()
+        assertTrue(!xml.contains("app:key=\"scrobble_poweramp\""))
+    }
+}

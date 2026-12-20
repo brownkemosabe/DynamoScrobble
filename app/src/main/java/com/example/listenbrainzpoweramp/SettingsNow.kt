@@ -304,7 +304,7 @@ internal fun SettingsActivity.renderNowLiveHistory() {
     if (prefs.getBoolean("enable_listenbrainz", true) && getEffectiveLbToken().isNotBlank()) destinations.add("ListenBrainz")
     if (prefs.getBoolean("enable_lastfm", false) && SecurePrefs.getSecret(this, "lfm_session_key").isNotBlank()) destinations.add("Last.fm")
     val players = mutableListOf<String>()
-    if (prefs.getBoolean("scrobble_poweramp", true)) players.add("Local Player")
+    players.add("Local Player")
     if (prefs.getBoolean("scrobble_yt_music", true)) players.add("YT Music")
     if (prefs.getBoolean("scrobble_tunein", true)) players.add("TuneIn")
     if (prefs.getBoolean("scrobble_tidal", true)) players.add("Tidal")

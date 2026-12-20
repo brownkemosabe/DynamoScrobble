@@ -34,6 +34,9 @@ class PowerampNotificationListener : NotificationListenerService() {
     private val latestNotifExtras = mutableMapOf<String, android.os.Bundle>()
     private val pendingDebounce = mutableMapOf<ScrobbleSource, Runnable>()
     private val lastDispatchedKey = mutableMapOf<ScrobbleSource, String>()
+    private val lastDispatchedGen = mutableMapOf<ScrobbleSource, Int>()
+    /** Sources the service was last told are playing. A stop is sent once per play, never repeated. */
+    private val reportedPlaying = mutableSetOf<ScrobbleSource>()
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -167,6 +170,9 @@ class PowerampNotificationListener : NotificationListenerService() {
                             val pAlb = m?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
                             ArtworkRepository.get(this@PowerampNotificationListener).captureMediaMetadataArt(pArt, pAlb, m)
                             wakeScrobblerService()
+                        } else if (state?.state != AndroidPlaybackState.STATE_BUFFERING && ForegroundService.isRunningNow) {
+                            // Poweramp's own stop broadcast can be missed (force-stop, crash). Tell the service so it can sleep.
+                            sendExternalPaused(ScrobbleSource.POWERAMP, force = true)
                         }
                         return
                     }
@@ -209,9 +215,11 @@ class PowerampNotificationListener : NotificationListenerService() {
             stateCode == AndroidPlaybackState.STATE_BUFFERING
 
         if (!isPlaying) {
-            pendingDebounce.remove(source)?.let { mainHandler.removeCallbacks(it) }
-            lastDispatchedKey.remove(source)
-            if (ForegroundService.isRunningNow) {
+            // Players repeat "not playing" callbacks (metadata and state changes). Report a stop once, and only for a source
+            // that was actually playing or about to be: repeats woke the service, filled the status log and cost battery.
+            val hadPending = pendingDebounce.remove(source)?.also { mainHandler.removeCallbacks(it) } != null
+            val wasReported = lastDispatchedKey.remove(source) != null
+            if ((hadPending || wasReported) && ForegroundService.isRunningNow) {
                 sendExternalPaused(source)
             }
             return
@@ -238,7 +246,7 @@ class PowerampNotificationListener : NotificationListenerService() {
         val posSec = ((pbState?.position ?: 0L).coerceAtLeast(0L) / 1000L).toInt()
         val localPreviewOnly = !isSourceEnabled(source)
         val dedupKey = "${parsed.artist}|${parsed.title}|${parsed.durationMs}|$localPreviewOnly"
-        if (lastDispatchedKey[source] == dedupKey && ForegroundService.isRunningNow) {
+        if (lastDispatchedKey[source] == dedupKey && lastDispatchedGen[source] == ForegroundService.runGeneration && ForegroundService.isRunningNow) {
             return
         }
 
@@ -248,6 +256,7 @@ class PowerampNotificationListener : NotificationListenerService() {
             pendingDebounce.remove(source)
             lastDispatchedKey[source] = dedupKey
             sendExternalEvent(parsed, isPlaying = true, posSec = posSec)
+            lastDispatchedGen[source] = ForegroundService.runGeneration
         }
         pendingDebounce[source] = runnable
         mainHandler.postDelayed(runnable, 2_500L)
@@ -268,13 +277,15 @@ class PowerampNotificationListener : NotificationListenerService() {
                 putExtra(ForegroundService.EXTRA_EXT_LOCAL_PREVIEW, !isSourceEnabled(parsed.source))
             }
             ContextCompat.startForegroundService(this, intent)
+            if (isPlaying) reportedPlaying.add(parsed.source) // only after the service accepted the event
         }.onFailure {
             Log.w(TAG, "Failed to dispatch ${parsed.source.displayName} event: ${it.message}")
         }
     }
 
-    private fun sendExternalPaused(source: ScrobbleSource) {
+    private fun sendExternalPaused(source: ScrobbleSource, force: Boolean = false) {
         if (!ForegroundService.isRunningNow) return
+        if (!reportedPlaying.remove(source) && !force) return // already reported as stopped (or never started): nothing to tell the service
         runCatching {
             val intent = Intent(this, ForegroundService::class.java).apply {
                 action = ForegroundService.ACTION_EXTERNAL_MEDIA_EVENT
@@ -301,7 +312,7 @@ class PowerampNotificationListener : NotificationListenerService() {
         isSourceEnabled(source) || source == ScrobbleSource.SPOTIFY
 
     private fun isSourceEnabled(source: ScrobbleSource): Boolean = when (source) {
-        ScrobbleSource.POWERAMP -> prefs.getBoolean("scrobble_poweramp", true)
+        ScrobbleSource.POWERAMP -> true // local players always scrobble: no setting can switch them off
         ScrobbleSource.YOUTUBE_MUSIC -> prefs.getBoolean("scrobble_yt_music", true)
         ScrobbleSource.TUNEIN_RADIO -> prefs.getBoolean("scrobble_tunein", true)
         ScrobbleSource.SPOTIFY -> prefs.getBoolean("scrobble_spotify", false)

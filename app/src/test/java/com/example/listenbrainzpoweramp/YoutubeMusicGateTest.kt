@@ -49,3 +49,12 @@ class YoutubeMusicGateTest {
         assertEquals(ScrobbleSource.YOUTUBE_MUSIC, ScrobbleSource.fromPackage("app.morphe.android.apps.youtube.music"))
     }
 }
+
+class YoutubeGateSongTitleTest {
+    @Test fun songTitlesWithOrdinaryWordsSurvive() {
+        val p = MediaMetadataParser.parseRaw(ScrobbleSource.YOUTUBE_MUSIC, "The Fray - Topic", "How to Save a Life", "How to Save a Life", 262_000, videoApp = true)
+        assertNotNull(p)
+        assertNotNull(MediaMetadataParser.parseRaw(ScrobbleSource.YOUTUBE_MUSIC, "Fela Kuti", "Good News", "", 300_000, videoApp = false))
+        assertNull(MediaMetadataParser.parseRaw(ScrobbleSource.YOUTUBE_MUSIC, "Chan", "Honest review of a phone - how to choose", "", 400_000, videoApp = true))
+    }
+}

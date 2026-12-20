@@ -2,6 +2,17 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.439] - 2026-12-20
+### What's New
+- Local players (Poweramp, PlayerPro, Musicolet and others) now always scrobble when they play. The "Local Music Player" switch is gone, because a switch that could silently be off defeats the app's job.
+- Today in Music History is checked against a full year of real Wikipedia entries, so wars, accidents, politics, TV shows and non-music pages no longer appear.
+
+### Bug Fixes
+- Today in Music History showed the Boeing 707 and Boeing 757 because "single" matched "single-aisle airliner". The rule now needs strong music wording, and ambiguous words (single, band, song, opera) count only when nothing in the entry points to a non-music subject. A linked page can vouch for an entry only if the entry names it.
+- Poweramp was ignored on phones where the local-player switch had been turned off. The switch is removed and its stored value is ignored.
+- Repeated "stopped" messages from a player no longer wake the service or fill its log, which saves battery.
+- Settings text for YouTube now says what the app really does.
+
 ## [0.438] - 2026-12-19
 ### What's New
 - Find Similar and genre explore open a focused view with a **Back to your picks** button. Your own picks are never replaced. Refresh, the system Back gesture and every filter chip also return to them.

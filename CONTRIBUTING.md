@@ -23,7 +23,9 @@ Thanks for helping. This applies to people and to AI coding tools alike.
 11. **Music gating stays offline and cheap.** Decide what counts as music from metadata and length only. Nothing may poll or wake the app while nothing plays.
 12. **Arm every "stop" timer at start.** Do not rely on the event that usually ends a state. Test it by starting the service with nothing playing.
 13. **Measure list smoothness** with `adb shell dumpsys gfxinfo <package>` while scrolling; do not guess.
-14. **Record what you learn.** When something goes wrong or you drop an idea, add a short entry to [HISTORY.md](HISTORY.md) with the reason.
+14. **Stress-test filters on the whole real data set**, not the one example in the bug report.
+15. **No preference may disable the app's core job** (scrobbling from local players).
+16. **Record what you learn.** When something goes wrong or you drop an idea, add a short entry to [HISTORY.md](HISTORY.md) with the reason.
 
 ## Pull requests
 Keep changes small and say how you tested them (which phone, which Android version, what you opened). Update `CHANGELOG.md` and `HISTORY.md` when the change is user-visible or instructive.

@@ -1468,7 +1468,7 @@ class DiscoveryEngine(
                     val combined = "${text.lowercase(java.util.Locale.US)} ${pageDesc.lowercase(java.util.Locale.US)}"
                     val isPersonBucket = key == "births" || key == "deaths"
                     if (!(key == "births" || key == "deaths") && MusicRelevance.isSensitiveEvent(text)) continue
-                    val isMusic = if (isPersonBucket) MusicRelevance.isMusicPerson(pageDesc, text) else MusicRelevance.isMusicEvent(text, pageDesc)
+                    val isMusic = if (isPersonBucket) MusicRelevance.isMusicPerson(pageDesc, text) else MusicRelevance.isMusicEvent(text, pageDesc, pageTitle)
                     if (!isMusic) continue
                     // Famous for something else first ("American actor and singer"): not a music-history entry.
                     if (isPersonBucket && MusicRelevance.isLowSignalPerson(pageDesc)) continue

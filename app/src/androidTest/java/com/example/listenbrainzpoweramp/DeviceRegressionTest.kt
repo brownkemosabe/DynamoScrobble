@@ -130,4 +130,16 @@ class DeviceRegressionTest {
             runCatching { MediaMetadataParser.parseRaw(ScrobbleSource.YOUTUBE_MUSIC, t, t, t, 100_000, videoApp = true) }.getOrThrow()
         }
     }
+
+    /** v0.439: the history filter uses a lookbehind and negative lookaheads. ICU must accept them and give the same answers as the JVM. */
+    @Test
+    fun historyFilterRunsOnAndroidIcu() {
+        assertTrue(!MusicRelevance.isMusicEvent("The initial production version of the Boeing 707 makes its first flight.", "Four-engined single-aisle airliner family", "Boeing 707"))
+        assertTrue(!MusicRelevance.isMusicEvent("About 30 million watched General Hospital, in American soap opera history.", "American television soap opera", "General Hospital"))
+        assertTrue(!MusicRelevance.isMusicEvent("A band of warriors killed Count Gerhard III.", "Danish nobleman", "Niels Ebbesen"))
+        assertTrue(MusicRelevance.isMusicEvent("The Doors released their eponymous debut album.", "American rock band", "The Doors"))
+        assertTrue(MusicRelevance.isMusicEvent("Katharine Lee Bates writes America the Beautiful, a song.", "American patriotic song", "America the Beautiful"))
+        assertTrue(MusicRelevance.isSensitiveEvent("An airliner crashes into a mountain, killing 159."))
+        for (t in listOf("", "(", "[", "\\", "a".repeat(5000))) MusicRelevance.isMusicEvent(t, t, t)
+    }
 }

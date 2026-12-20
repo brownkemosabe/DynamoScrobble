@@ -51,7 +51,7 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 ## Which players should I switch on?
 | Player | Default | Notes |
 |---|---|---|
-| Local Music Player (Poweramp, PlayerPro, etc.) | On | Reads Poweramp tags/MBIDs directly and supports PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Samsung Music, and VLC via MediaSession. |
+| Local Music Player (Poweramp, PlayerPro, etc.) | Always on (no switch) | Reads Poweramp tags/MBIDs directly and supports PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Samsung Music, and VLC via MediaSession. |
 | YouTube Music | On | Scrobbles music tracks. Also watches the regular YouTube app (and Morphe/ReVanced builds) and counts a video only when it looks like music: a Topic channel, an "Artist - Song" title, or official audio, video or lyrics. Talks, news, gaming, live streams, shorts and long mixes are ignored. The check runs on the phone from the title and length only. |
 | TuneIn Radio | On | Filters station callsigns/ads and scrobbles identified songs after 30s on live radio. |
 | Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |

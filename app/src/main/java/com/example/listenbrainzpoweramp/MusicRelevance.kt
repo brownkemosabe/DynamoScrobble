@@ -10,42 +10,75 @@ object MusicRelevance {
         "\\b(musician|singer|songwriter|singer-songwriter|guitarist|bassist|pianist|drummer|saxophonist|trumpeter|" +
             "trombonist|violinist|cellist|organist|vocalist|composer|conductor|rapper|record producer|music producer|" +
             "disc jockey|dj|bandleader|multi-instrumentalist|percussionist|clarinetist|flautist|flutist|harmonica player|" +
-            "lyricist|rock band|band member|jazz|blues|opera singer|banjo player)\\b",
+            "lyricist|rock band|band member|jazz|blues|opera singer|banjo player|tenor|soprano|mezzo-soprano|baritone|bass-baritone|contralto|keyboardist|recording artist|violist|harpist|accordionist|pop star)\\b",
         RegexOption.IGNORE_CASE,
     )
     // Case-sensitive on purpose: "George Band" and "Tour de France" must not count as music. Proper nouns are listed capitalised.
-    private val EVENT_ANCHOR = Regex(
-        "\\b(album|albums|song|songs|single|concert|concerts|opera|symphony|band|singer|musician|record label|" +
-            "recording studio|debut album|record company|first performance|Grammy|Grammys|Grammy Awards|Mercury Prize|" +
-            "Billboard|Live Aid|Woodstock|Monterey Pop|Rock and Roll Hall of Fame|" +
-            "(?:music|jazz|rock|folk|blues|pop) festival|(?:world|concert|reunion|farewell) tour)\\b",
+    // STRONG signals name music on their own. WEAK words are also ordinary English ("single blow", "band of warriors", "soap opera",
+    // "Song dynasty"), so they count only when the entry is not about war, politics, accidents or other non-music subjects (v0.439).
+    private val STRONG_TEXT = Regex(
+        "\\b(albums?|concerts?|symphony|singer|musician|record label|recording studio|debut album|record company|first performance|" +
+            "Grammy|Grammys|Grammy Awards|Mercury Prize|Billboard|Live Aid|Woodstock|Monterey Pop|Rock and Roll Hall of Fame|" +
+            "(?:music|jazz|rock|folk|blues|pop) festival|(?:world|concert|reunion|farewell) tour|" +
+            "(?:debut|hit|first|second|lead|chart-topping|number-one|number one) single(?!-)|singles? chart|" +
+            "(?:releases?|released|releasing) (?:the |a |their |his |her )?single(?!-)|(?:rock|jazz|pop|punk|metal|folk|blues|funk|soul|indie|boy|girl|big) band|" +
+            "bandleader|supergroup|oratorio|cantata)\\b",
     )
+    private val WEAK_TEXT = Regex("\\b(songs?|band(?! of\\b)|(?<!soap )operas?)\\b")
+    // A page description names a kind of thing ("English rock band", "1995 aviation accident"). Case-sensitive: "Song dynasty" is not a song.
+    private val PAGE_ANCHOR = Regex(
+        "\\b(album|song|band|singer|musician|record label|opera|symphony|orchestra|concert|music festival|music venue|composer|rapper|" +
+            "music video|musical group|music genre|recording studio|record producer)\\b|^(?:Song|Album|Single|Opera|Symphony|Concert|Band|Musical group)\\b",
+    )
+    // Words that mark a different subject entirely.
+    private val NOT_MUSIC_SUBJECT = Regex(
+        "\\b(airliner|aircraft|airline|aviation|flight|plane|spacecraft|space shuttle|rocket|missile|submarine|warship|battleship|" +
+            "locomotive|railway|automobile|treaty|election|elected|parliament|referendum|earthquake|hurricane|tsunami|tornado|epidemic|" +
+            "pandemic|(?:world|civil|cold|gulf|vietnam|korean) war|wars|invasion|massacre|coup|accident|disaster|stock market|currency|" +
+            "olympic|olympics|world cup|government|prime minister|emperor|dynasty|empire|revolt|uprising|army|troops|" +
+            "television|sitcom|soap|deadly|walk-off)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SCREEN_OR_STAGE = Regex("\\b(starring|sitcom|television|TV|series|film|movie|episode|season|sketch)\\b")
 
     /** Births and deaths: the page description must name a musical role (a cyclist or climber has none). */
     fun isMusicPerson(pageDescription: String, text: String): Boolean =
         PERSON_ROLE.containsMatchIn(pageDescription) || (pageDescription.isBlank() && PERSON_ROLE.containsMatchIn(text))
 
-    /** Events: the text or page description needs an explicit musical anchor. */
-    fun isMusicEvent(text: String, pageDescription: String): Boolean =
-        EVENT_ANCHOR.containsMatchIn(text) || EVENT_ANCHOR.containsMatchIn(pageDescription)
+    /**
+     * Events. Strong music wording in the entry's own text passes. Weak wording passes only when nothing in the entry or its page
+     * marks a non-music subject. A page description can vouch for an entry only when the entry names that page, and never for
+     * a person known mainly as an actor, politician or similar.
+     */
+    fun isMusicEvent(text: String, pageDescription: String, pageTitle: String = ""): Boolean {
+        if (STRONG_TEXT.containsMatchIn(text)) return true
+        val subjectBlocked = NOT_MUSIC_SUBJECT.containsMatchIn("$text $pageDescription")
+        if (WEAK_TEXT.containsMatchIn(text) && !subjectBlocked) return true
+        val desc = pageDescription.replace("soap opera", "", ignoreCase = true)
+        val named = pageTitle.isNotBlank() && text.contains(pageTitle, ignoreCase = true)
+        if (SCREEN_OR_STAGE.containsMatchIn(text)) return false // a TV, film or theatre premiere is not music history even when a singer stars in it
+        return named && PAGE_ANCHOR.containsMatchIn(desc) && !subjectBlocked && !isLowSignalPerson(desc)
+    }
 
     fun has(text: String, vararg words: String): Boolean =
         words.any { Regex("\\b${Regex.escape(it)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) }
 
-    private val SENSITIVE = Regex("\\b(suicide|massacre|bomb|bombing|explod\\w*|explosion|stampede|shooting|murdered|terrorist|genocide|assassinat\\w*)\\b", RegexOption.IGNORE_CASE)
+    private val SENSITIVE = Regex("\\b(suicide|massacre|bomb|bombing|explod\\w*|explosion|stampede|shooting|murdered|terrorist|genocide|assassinat\\w*|(?:plane|air|airplane|airliner|bus|train) crash(?:es)?|crash(?:es|ed) into|killing \\d+|killed \\d+|gunman|mass shooting|tornado|collapse[sd]?)\\b", RegexOption.IGNORE_CASE)
 
     /** A discovery card is not the place for atrocity or self-harm stories, even when a song came out of them. */
     fun isSensitiveEvent(text: String): Boolean = SENSITIVE.containsMatchIn(text)
 
     /** For events the first linked page is often a city or company; prefer the page that is musical. */
     fun pickPage(descriptions: List<String>): Int {
-        val idx = descriptions.indexOfFirst { PERSON_ROLE.containsMatchIn(it) || Regex("\\b(album|song|single|band|opera|symphony|record label)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+        val idx = descriptions.indexOfFirst { PERSON_ROLE.containsMatchIn(it) || PAGE_ANCHOR.containsMatchIn(it) }
         return if (idx >= 0) idx else 0
     }
     // ---- B2: people who are famous for something else ----
     private val NON_MUSIC_ROLE = Regex(
         "\\b(actor|actress|television presenter|tv presenter|presenter|youtuber|comedian|model|politician|footballer|" +
-            "athlete|businessman|businesswoman|television personality|socialite|influencer|chef|journalist)\\b",
+            "athlete|businessman|businesswoman|television personality|socialite|influencer|chef|journalist|" +
+            "wrestler|painter|sculptor|novelist|boxer|racing driver|cricketer|golfer|tennis player|astronaut|scientist|physicist|economist|model)\\b",
         RegexOption.IGNORE_CASE,
     )
 

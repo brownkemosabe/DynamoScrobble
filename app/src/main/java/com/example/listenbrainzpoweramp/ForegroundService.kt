@@ -72,6 +72,8 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
 
         @Volatile
         var isRunningNow: Boolean = false
+        /** Counts service starts. The listener drops a repeat dispatch only within one run, so a restarted service is told about a song already playing. */
+        @Volatile var runGeneration: Int = 0
             private set
     }
 
@@ -112,7 +114,6 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
 
     private val trackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!prefs.getBoolean("scrobble_poweramp", true)) return
             val isSticky = isInitialStickyBroadcast
             val pendingResult = goAsync()
             serviceScope.launch {
@@ -127,7 +128,6 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!prefs.getBoolean("scrobble_poweramp", true)) return
             val isSticky = isInitialStickyBroadcast
             val pendingResult = goAsync()
             serviceScope.launch {
@@ -143,6 +143,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     override fun onCreate() {
         super.onCreate()
         isRunningNow = true
+        runGeneration++
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
         prefs.registerOnSharedPreferenceChangeListener(this)
         lbClient = ListenBrainzClient(File(filesDir, "scrobble_queue"))
