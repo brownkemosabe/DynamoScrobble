@@ -1261,7 +1261,7 @@ class DiscoveryEngine(
         val cached = db.getMusicHistoryEvents(mmDd)
         // Entries saved under older rules (other prefixes, curated milestones, old labels) are rebuilt, never shown.
         val cacheUsable = cached.isNotEmpty() &&
-            cached.all { it.cacheKey.startsWith(HistoryKinds.CURRENT_PREFIX) } &&
+            cached.all { HistoryKinds.isCurrent(it.cacheKey) } &&
             (nowSec - cached.maxOf { it.updatedAt }) < 24L * 3600L
         if (cacheUsable) {
             return mixTodayHistory(personal + cached).map { it.toPick() }

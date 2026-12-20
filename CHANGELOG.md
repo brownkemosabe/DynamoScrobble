@@ -4,29 +4,23 @@
 
 ## [0.439] - 2026-12-20
 ### What's New
-- Local players (Poweramp, PlayerPro, Musicolet and others) now always scrobble when they play. The "Local Music Player" switch is gone, because a switch that could silently be off defeats the app's job.
-- Today in Music History is checked against a full year of real Wikipedia entries, so wars, accidents, politics, TV shows and non-music pages no longer appear.
+- Local players such as Poweramp now scrobble automatically whenever they play.
+- Today in Music History is refined to show music-related entries only.
 
 ### Bug Fixes
-- Today in Music History showed the Boeing 707 and Boeing 757 because "single" matched "single-aisle airliner". The rule now needs strong music wording, and ambiguous words (single, band, song, opera) count only when nothing in the entry points to a non-music subject. A linked page can vouch for an entry only if the entry names it.
-- Poweramp was ignored on phones where the local-player switch had been turned off. The switch is removed and its stored value is ignored.
-- Repeated "stopped" messages from a player no longer wake the service or fill its log, which saves battery.
-- Settings text for YouTube now says what the app really does.
+- Improved relevance filtering in Today in Music History.
+- More efficient background activity when playback stops.
+- Clearer YouTube settings description.
 
 ## [0.438] - 2026-12-19
 ### What's New
-- Find Similar and genre explore open a focused view with a **Back to your picks** button. Your own picks are never replaced. Refresh, the system Back gesture and every filter chip also return to them.
-- YouTube and YouTube Morphe videos are scrobbled only when they are music: official audio or video, auto-generated Topic channels, or an "Artist - Song" title. Talks, news, gaming, tutorials, live streams, shorts and long mixes are ignored. Nothing runs while nothing plays.
+- Find Similar and genre explore now open a focused view with a Back to your picks button.
+- YouTube and YouTube Morphe scrobble music videos and skip other videos.
 
 ### Bug Fixes
-- After Find Similar, filter chips such as Today in History or Artists showed "Nothing here yet" and the only way back was Refresh. Fixed: every chip leaves the focused view.
-- Find Similar and Album of the Day felt slow and hid the rest of Discover. The focused view now draws only its results and scrolls to the top. The nested carousel under Recommended Artists is removed.
-- Play or Save on a recommended artist no longer opens an extra carousel while launching another app.
-- A non-music video that follows a song now stops the song's play timer, so the song is not credited for the video.
-- The scrobbling service could keep running with nothing playing: its sleep timer was armed only after a pause. It now arms at start and after a queue flush, so it stops about 15 seconds after the last music ends (30 seconds if a song was already playing when it woke), and starts again when music plays.
-- Discover carousels draw one row per frame, fade between views, and no longer animate Save changes, so opening Find Similar or switching filters stays smooth.
-- Throwbacks counted a play twice when this phone and a synced copy both held it. Plays within 3 minutes now count once.
-- Radio Catch checked only the newest 30,000 plays, so a track played from another source long ago could appear as radio-only. It now checks the whole history.
+- Smoother Discover scrolling, view changes and loading.
+- Improved background efficiency: the app rests when no music is playing.
+- More accurate Throwbacks and Radio Catch.
 
 ## [0.437] - 2026-12-18
 ### What's New

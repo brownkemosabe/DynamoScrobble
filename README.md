@@ -13,7 +13,7 @@
 
 Android 11+ only. Created by **brownkemosabe**, forked from the [listenbrainz-poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) plugin by Isaac Mills (`StratusFearMe21`).
 
-Contributors and forks: start with [CONTRIBUTING.md](CONTRIBUTING.md), the project's mistakes and lessons in [HISTORY.md](HISTORY.md), the release checklist in [docs/RELEASING.md](docs/RELEASING.md), and what is planned next in [docs/ROADMAP.md](docs/ROADMAP.md).
+Contributors and forks: start with [CONTRIBUTING.md](CONTRIBUTING.md), the project's design decisions and lessons learned in [HISTORY.md](HISTORY.md), the release checklist in [docs/RELEASING.md](docs/RELEASING.md), and what is planned next in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 

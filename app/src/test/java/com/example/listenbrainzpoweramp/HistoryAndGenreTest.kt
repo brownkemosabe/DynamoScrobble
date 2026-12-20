@@ -136,7 +136,7 @@ class HistoryAndGenreTest {
 
     @Test fun personalReleasesComeFirstInTheMix() {
         val personal = PersonalReleases.toEvent(PersonalReleases.Hit("A", "B", "1971-12-17", "Rock", 55, 3), "12-17", 0L)
-        val birth = MusicHistoryEvent("12-17", "wiki4_births_1903|X", "X", "1903 • Birthday: X, bandleader", "history", "X", year = 1903)
+        val birth = MusicHistoryEvent("12-17", "wiki5_births_1903|X", "X", "1903 • Birthday: X, bandleader", "history", "X", year = 1903)
         val mixed = mixTodayHistory(listOf(personal, birth))
         assertEquals(personal, mixed.first())
     }

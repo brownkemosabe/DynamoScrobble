@@ -474,8 +474,8 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
     }
 }
 
-/** Bump whenever pick generation, tagging or display rules change (7: plain-English history labels, event dates, new-release dates, daily reasons; 6: genres on history and artist picks, capped birthdays, daily picks; 5: source-free pick text, whole-sentence notes). */
-internal const val DISCOVER_CACHE_SCHEMA = 7
+/** Bump whenever pick generation, tagging or display rules change (8: stricter Today in Music History, drops saved picks built by the old filter; 7: plain-English history labels, event dates, new-release dates, daily reasons; 6: genres on history and artist picks, capped birthdays, daily picks; 5: source-free pick text, whole-sentence notes). */
+internal const val DISCOVER_CACHE_SCHEMA = 8
 
 /** [stamp] = false keeps the old "generated at" time (hiding one pick must not make old picks look fresh). */
 internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>, stamp: Boolean = true) {

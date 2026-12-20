@@ -39,7 +39,7 @@ object CreditsData {
     const val LICENCE_URL = "https://github.com/brownkemosabe/DynamoScrobble/blob/master/LICENSE"
     const val RELEASES_URL = "https://github.com/brownkemosabe/DynamoScrobble/releases/latest"
     const val MADE_BY = "Made by brownkemosabe. Based on listenbrainz-poweramp by Isaac Mills."
-    const val PURPOSE = "Records what you play and helps you find what to hear next."
+    const val PURPOSE = "DynamoScrobble records what you play across your music apps and helps you discover what to hear next. Free, open source and private: no ads, no analytics, no tracking."
 
     /** Every user-visible credits string, for tests. */
     fun allText(): String =

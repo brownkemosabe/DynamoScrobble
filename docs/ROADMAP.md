@@ -19,6 +19,13 @@ We also compared our Discover rows with another service's "recommended for today
 4. **Honest short-row note** instead of padding a row to 20.
 5. **Hide signals**: hiding a record lightly demotes its artist; three hides demote the artist and its tag cluster; a hidden-artists view allows undo.
 
+## Today in Music History: second source (planned for the next release)
+- **Aim:** every Today in Music History entry is corroborated by a second, music-only source, and each card links to its source page.
+- **Candidate sources:** MusicBrainz first-release dates, thisdayinmusic.com, onthisday.com/music and thecurrent.org/today-in-music-history. These cover music only, so they are a safer base than a general encyclopaedia feed.
+- **Use:** music-only sources become the primary feed, with Wikipedia kept to corroborate and fill gaps (an entry only Wikipedia offers ranks lower). Add "released on this day" albums, and open the source page from the card.
+- **To settle before building:** which access method each source offers (feed, API or link-out), and its genre coverage.
+- **Check:** run the 366-day stress test against the combined result before release.
+
 ## Then (medium)
 6. **Top-up for short rows**: widen the source, borrow from a neighbouring row, never pad with random picks. Twenty is a ceiling, not a target.
 7. **Recent versus lifetime seeds**: recent plays feed "Because you listen"; lifetime favourites feed "Recommended artists".

@@ -154,7 +154,7 @@ class V0430FixesTest {
         assertEquals(0 to 0, PickText.monthDayOf("13-40"))
         assertEquals("Born 1903", PickText.historySubtitle("1903 • Birthday: X, bandleader", "1903", 0, 0))
         assertEquals("Born 17 December 1903", PickText.historySubtitle("1903 • Birthday: X, bandleader", "1903", 12, 17))
-        val ev = MusicHistoryEvent("12-17", "wiki4_births_1903|X", "X", "1903 • Birthday: X, bandleader", "history", "X", year = 1903)
+        val ev = MusicHistoryEvent("12-17", "wiki5_births_1903|X", "X", "1903 • Birthday: X, bandleader", "history", "X", year = 1903)
         assertEquals("12-17", ev.toPick().eventDate)
     }
 
@@ -165,7 +165,10 @@ class V0430FixesTest {
         assertFalse(src.contains("curatedMonthlyMilestones"))
         assertFalse(src.contains("ms_miles_1959"))
         assertFalse(src.contains("Album Milestone"))
-        assertEquals("wiki4_", HistoryKinds.CURRENT_PREFIX)
+        assertEquals("wiki5_", HistoryKinds.CURRENT_PREFIX)
+        // Entries saved by the older filter (v0.438 and earlier) must be rebuilt, not shown.
+        assertFalse(HistoryKinds.isCurrent("wiki4_events_1957|Boeing 707"))
+        assertTrue(HistoryKinds.isCurrent("wiki5_events_1967|The Doors"))
     }
 
     // ---- D5: genre line fallback ----

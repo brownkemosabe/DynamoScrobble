@@ -367,20 +367,13 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Local players such as Poweramp now always scrobble when they play. There is no switch to leave off by mistake.",
-        "Today in Music History no longer shows wars, accidents, TV shows or other non-music entries; it was checked against a full year of real entries.",
-        "Find Similar and genre explore open a focused view with a Back to your picks button. Your own picks are never replaced, and Refresh, Back and every filter chip return to them.",
-        "YouTube and YouTube Morphe videos are scrobbled only when they are music (official audio or video, Topic channels, Artist - Song titles). Talks, news, gaming and tutorials are ignored.",
+        "Local players such as Poweramp now scrobble automatically whenever they play.",
+        "Today in Music History is refined to show music-related entries only.",
     )
     val bugFixes = listOf(
-        "Today in Music History showed the Boeing 707 and 757 because \"single\" matched \"single-aisle\". Fixed at the root.",
-        "Repeated \"stopped\" messages from a player no longer wake the service, which saves battery.",
-        "Filter chips no longer show \"Nothing here yet\" after Find Similar.",
-        "Find Similar and Album of the Day no longer slow the whole tab or hide the rest of Discover: the focused view draws only its results, and the nested carousel under Recommended Artists is gone.",
-        "Pressing Play or Save on a recommended artist no longer opens an extra carousel.",
-        "The scrobbler now goes back to sleep about 15 seconds after the last music stops, however it was started.",
-        "Discover rows draw one per frame and views fade in, so carousels and Find Similar stay smooth.",
-        "Throwbacks no longer count a play twice when it exists on this phone and in a synced copy, and Radio Catch now checks your whole history, not the newest 30,000 plays.",
+        "Improved relevance filtering in Today in Music History.",
+        "More efficient background activity when playback stops.",
+        "Clearer YouTube settings description.",
     )
 }
 

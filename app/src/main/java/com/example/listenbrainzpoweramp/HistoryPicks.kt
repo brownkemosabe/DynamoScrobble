@@ -65,22 +65,27 @@ object PersonalReleases {
     fun isPersonal(ev: MusicHistoryEvent): Boolean = ev.cacheKey.startsWith("me_release_")
 }
 
-/** Kind of a Today in Music History entry, read from its cache key ("wiki4_births_1903|Ray Noble"). */
+/** Kind of a Today in Music History entry, read from its cache key ("wiki5_births_1903|Ray Noble"). */
 object HistoryKinds {
     /** Added to the key of a birthday or memorial of one of the user's own top-100 artists: it is not capped as "a person". */
     const val MINE_SUFFIX = "|mine"
     fun isMine(cacheKey: String): Boolean = cacheKey.endsWith(MINE_SUFFIX)
     fun isPerson(cacheKey: String): Boolean =
-        (cacheKey.startsWith("wiki4_births_") || cacheKey.startsWith("wiki4_deaths_")) && !isMine(cacheKey)
+        (cacheKey.startsWith("wiki5_births_") || cacheKey.startsWith("wiki5_deaths_")) && !isMine(cacheKey)
     /** Prefix of entries built by the current rules. Anything cached under another prefix is rebuilt, never shown. */
-    const val CURRENT_PREFIX = "wiki4_"
+    /**
+     * Bump this number whenever the relevance rules in MusicRelevance change. Saved entries built by older rules then fail
+     * [isCurrent], are rebuilt and never shown (v0.439: entries saved by the old filter stayed on screen after the fix).
+     */
+    const val CURRENT_PREFIX = "wiki5_"
+    fun isCurrent(cacheKey: String): Boolean = cacheKey.startsWith(CURRENT_PREFIX)
 
     fun bucket(cacheKey: String): String = when {
         isMine(cacheKey) -> "mine"
-        cacheKey.startsWith("wiki4_births_") -> "births"
-        cacheKey.startsWith("wiki4_deaths_") -> "deaths"
-        cacheKey.startsWith("wiki4_selected_") -> "selected"
-        cacheKey.startsWith("wiki4_events_") -> "events"
+        cacheKey.startsWith("wiki5_births_") -> "births"
+        cacheKey.startsWith("wiki5_deaths_") -> "deaths"
+        cacheKey.startsWith("wiki5_selected_") -> "selected"
+        cacheKey.startsWith("wiki5_events_") -> "events"
         cacheKey.startsWith("me_release_") -> "personal"
         else -> "other"
     }
