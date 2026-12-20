@@ -45,6 +45,10 @@ data class DiscoveryPick(
     val discogsMasterId: Long = 0L,
     /** History picks only: the entry's own "MM-DD" date, so the sheet never shows today's date for an old entry. */
     val eventDate: String = "",
+    /** History picks only: what kind of entry this is (Birthday, Death, Anniversary, Premiere, Concert, Award, Event). Shown on the card. */
+    val kind: String = "",
+    /** History picks only: the page the entry came from, opened by "Read the source". */
+    val sourceUrl: String = "",
 )
 
 /** Standard primary genres mapped to search/radio tags (never blended umbrellas). */
@@ -1291,17 +1295,49 @@ class DiscoveryEngine(
             executeCancellable(wikiReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
         }.getOrDefault("")
         if (wikiBody.isNotBlank()) {
-            events.addAll(filterWikipediaOnThisDayMusicJson(wikiBody, mmDd, artistNamesLower, genreHints, nowSec, curYear = curYear, limit = 8, topArtists = top10, userPlays = plays100))
+            events.addAll(filterWikipediaOnThisDayMusicJson(wikiBody, mmDd, artistNamesLower, genreHints, nowSec, curYear = curYear, limit = 10, topArtists = top10, userPlays = plays100))
         }
+
+        // Tier 1b: a music-only day list (every entry is music, so it fills the days Wikipedia leaves empty of music events).
+        val otdEvents = runCatching {
+            val req = Request.Builder().url(OnThisDayMusic.url(mm, dd)).header("User-Agent", AppMeta.USER_AGENT).get().build()
+            val html = executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            if (html.isBlank()) emptyList() else OnThisDayMusic.parse(html, mm, dd, curYear, nowSec, limit = 8)
+        }.getOrDefault(emptyList())
 
         // Nothing here is made up to fill the lane: entries not tied to today's date (curated "milestones", release years
         // without a day) are never shown under Today in Music History. A quiet day is a short lane.
 
-        val deduped = events.distinctBy { "${it.artist.lowercase(java.util.Locale.US)}|${it.title.lowercase(java.util.Locale.US)}" }.take(10)
+        // Music-site events lead (they are music by construction); Wikipedia events and people follow.
+        val dedupedRaw = (otdEvents + events).distinctBy { "${it.artist.lowercase(java.util.Locale.US)}|${it.title.lowercase(java.util.Locale.US)}" }.take(16)
+        // A musician with no genre yet gets one from their public tags (at most 8 lookups, one per second, saved with the entry).
+        var looked = 0
+        val deduped = dedupedRaw.map { ev ->
+            val person = ev.cacheKey.contains("births_") || ev.cacheKey.contains("deaths_")
+            if (ev.genre.isBlank() && person && looked < 8) {
+                looked++
+                ev.copy(genre = runCatching { musicBrainzGenre(HistoryKinds.personName(ev.artist)) }.getOrDefault(""))
+            } else ev
+        }
         if (deduped.isNotEmpty()) {
             db.replaceMusicHistoryEvents(mmDd, deduped)
         }
         return mixTodayHistory(personal + deduped).map { it.toPick() }
+    }
+
+    /** One universal genre for a musician, from their public tags. Blank when nothing matches with confidence. */
+    private suspend fun musicBrainzGenre(name: String): String {
+        if (name.isBlank()) return ""
+        MB_GATE.await()
+        val req = Request.Builder()
+            .url("https://musicbrainz.org/ws/2/artist/?query=" + java.net.URLEncoder.encode("artist:\"$name\"", "UTF-8") + "&limit=1&fmt=json")
+            .header("User-Agent", AppMeta.USER_AGENT).get().build()
+        val body = executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        val top = JSONObject(body).optJSONArray("artists")?.optJSONObject(0) ?: return ""
+        if (top.optInt("score", 0) < 95 || !top.optString("name").equals(name, ignoreCase = true)) return ""
+        val tags = top.optJSONArray("tags") ?: return ""
+        val names = (0 until tags.length()).mapNotNull { tags.optJSONObject(it) }.sortedByDescending { it.optInt("count", 0) }.map { it.optString("name") }
+        return GenreVocab.fromTags(names)
     }
 
     /** "Released on this day" entries from the user's own albums (release dates come from earlier cover lookups). */
@@ -1495,10 +1531,11 @@ class DiscoveryEngine(
                     }
                     val isPremiere = MusicRelevance.has(combined, "premiere", "premiered", "first performance")
                     val isPerformance = isPremiere || MusicRelevance.has(combined, "concert", "festival", "live aid", "woodstock")
+                    // Award and hall-of-fame stories are not part of Today in Music History (0.440).
+                    if (!isPersonBucket && !isPremiere && !isPerformance && MusicRelevance.has(combined, "grammy", "grammys", "award", "awards", "hall of fame", "mercury prize")) continue
                     val eventLabel = when {
                         isPremiere -> "Premiere"
                         isPerformance -> "Live Concert"
-                        MusicRelevance.has(combined, "grammy", "grammys", "award", "hall of fame", "mercury prize") -> "Critical Recognition"
                         !isPersonBucket && yearsAgo > 0 && MusicRelevance.has(combined, "album", "albums", "released") -> "Released ${PickText.yearsAgoText(yearsAgo)}"
                         else -> tagLabel
                     }

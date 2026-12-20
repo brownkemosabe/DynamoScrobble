@@ -86,3 +86,21 @@ class HistoryWeakPathTest {
         assertTrue(MusicRelevance.isMusicPerson("American keyboardist", ""))
     }
 }
+
+class HistoryTypeLabelTest {
+    @Test fun everyEntryHasAPlainTypeLabel() {
+        assertTrue(HistoryKinds.typeLabel("1956 \u2022 Birthday") == "Birthday")
+        assertTrue(HistoryKinds.typeLabel("1984 \u2022 Memorial") == "Death")
+        assertTrue(HistoryKinds.typeLabel("1967 \u2022 Released 59 years ago") == "Anniversary")
+        assertTrue(HistoryKinds.typeLabel("1800 \u2022 Premiere") == "Premiere")
+        assertTrue(HistoryKinds.typeLabel("1969 \u2022 Live Concert") == "Concert")
+        assertTrue(HistoryKinds.typeLabel("1990 \u2022 Critical Recognition") == "Event") // awards are no longer a category
+        assertTrue(HistoryKinds.typeLabel("1773 \u2022 Event") == "Event")
+        assertTrue(HistoryKinds.typeLabel("") == "Event")
+    }
+
+    @Test fun kindSurvivesTheConversionToAPick() {
+        val ev = MusicHistoryEvent("12-20", "wiki5_births_1956|Anita Ward", "Anita Ward", "1956 \u2022 Birthday: Anita Ward", "history", "Anita Ward", year = 1956, sourceLabel = "1956 \u2022 Birthday")
+        assertTrue(ev.toPick().kind == "Birthday")
+    }
+}

@@ -2,6 +2,15 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.440] - 2026-12-20
+### What's New
+- Today in Music History now draws on a music-only day list as well as Wikipedia, so quiet days still show releases, premieres, concerts and events. Up to 12 entries a day.
+- Every entry shows its type (Birthday, Death, Anniversary, Premiere, Concert or Event) and every musician card names a genre.
+- "Read the source" opens the page behind each entry.
+
+### Bug Fixes
+- None in this update.
+
 ## [0.439] - 2026-12-20
 ### What's New
 - Local players such as Poweramp now scrobble automatically whenever they play.

@@ -20,6 +20,7 @@ We also compared our Discover rows with another service's "recommended for today
 5. **Hide signals**: hiding a record lightly demotes its artist; three hides demote the artist and its tag cluster; a hidden-artists view allows undo.
 
 ## Today in Music History: second source (planned for the next release)
+- **Shipped in 0.440:** onthisday.com/music day lists (events) feed the lane alongside Wikipedia, with type labels, up to 12 entries a day and a source link on each card. Still to do: births and deaths from the music-only list, thisdayinmusic.com and thecurrent.org, corroboration, and MusicBrainz release anniversaries.
 - **Aim:** every Today in Music History entry is corroborated by a second, music-only source, and each card links to its source page.
 - **Candidate sources:** MusicBrainz first-release dates, thisdayinmusic.com, onthisday.com/music and thecurrent.org/today-in-music-history. These cover music only, so they are a safer base than a general encyclopaedia feed.
 - **Use:** music-only sources become the primary feed, with Wikipedia kept to corroborate and fill gaps (an entry only Wikipedia offers ranks lower). Add "released on this day" albums, and open the source page from the card.

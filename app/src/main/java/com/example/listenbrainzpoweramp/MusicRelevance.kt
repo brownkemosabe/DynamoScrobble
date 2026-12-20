@@ -124,7 +124,7 @@ object GenreVocab {
         "Latin" to rx("\\b(salsa|bossa nova|mariachi|tango|bolero|cumbia|latin (?:music|pop|jazz|singer|artist|musician)|ranchera)\\b"),
         "World" to rx("\\b(hindustani|carnatic|qawwali|ghazal|fado|afrobeat|highlife|sitarist|sitar player|tabla|sarod|flamenco|bhangra)\\b"),
         "Electronic" to rx("\\b(electronic $ROLES|electronic music|techno|electronica|house (?:music|dj|producer)|synth-?pop|edm|ambient)\\b"),
-        "Film & Stage" to rx("\\b(film composer|film score|soundtrack|musical theat(?:re|er)|broadway|playback singer|movie composer|bollywood)\\b"),
+        "Film & Stage" to rx("\\b(film composer|film score|soundtrack|musical theat(?:re|er)|broadway|playback singer|movie composer|bollywood|musical(?! (?:group|duo|trio|instrument|ensemble|career)))\\b"),
         "Classical" to rx("\\b(classical|opera|operatic|symphon\\w*|conductor|baroque|concert pianist|chamber music|choral)\\b"),
         "Rock" to rx("\\b(rock (?:and|&|n) roll|rock'n'roll|rockabilly|punk|grunge|rock $ROLES|rock music|hard rock|progressive rock|psychedelic rock|glam rock|classic rock|new wave|shoegaze|dream pop|indie[- ](?:rock|pop|folk|band|$ROLES)|hardcore (?:punk|$ROLES)|post-hardcore)\\b"),
         "Pop" to rx("\\b(pop $ROLES|pop music|boy band|girl group|teen idol)\\b"),

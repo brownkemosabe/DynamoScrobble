@@ -146,6 +146,9 @@ object PickText {
         return stripped.replace(Regex("\\s*\\(in your [^)]*history\\)"), "").trim()
     }
 
+    /** Genre line under a history card. The badge already says the year and type ("1956 • Birthday"), so they are not repeated here. */
+    fun historyCardGenre(genre: String): String = genre.trim()
+
     /** Card line for a history entry: "Jazz • Born 1903", "Classical • Live Concert". Genre is left out when unknown. */
     fun historyCardMeta(reason: String, year: String, genre: String): String {
         val y = year.trim().takeIf { it.isNotBlank() && it != "0" }

@@ -367,13 +367,12 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Local players such as Poweramp now scrobble automatically whenever they play.",
-        "Today in Music History is refined to show music-related entries only.",
+        "Today in Music History adds a music-only day list, with up to 12 entries a day.",
+        "Every entry shows its type, and every musician card names a genre.",
+        "\"Read the source\" opens the page behind each entry.",
     )
     val bugFixes = listOf(
-        "Improved relevance filtering in Today in Music History.",
-        "More efficient background activity when playback stops.",
-        "Clearer YouTube settings description.",
+        "None in this update.",
     )
 }
 

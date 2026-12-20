@@ -23,9 +23,13 @@ Contributors and forks: start with [CONTRIBUTING.md](CONTRIBUTING.md), the proje
 |---|---|---|
 | ![Guided Setup](docs/screenshots/setup_walkthrough.png) | ![Now Tab](docs/screenshots/now_tab.png) | ![Trends Tab](docs/screenshots/trends_tab.png) |
 
-| 4. Discover Carousels | 5. Listening List Export | 6. Streaming Services |
+| 4. Discover Carousels | 5. Today in Music History | 6. Listening List Export |
 |---|---|---|
-| ![Discover Tab](docs/screenshots/discover_tab.png) | ![Listening List Export](docs/screenshots/listening_list_export.png) | ![Streaming Services](docs/screenshots/streaming_services.png) |
+| ![Discover Tab](docs/screenshots/discover_tab.png) | ![Today in Music History](docs/screenshots/today_in_music_history.png) | ![Listening List Export](docs/screenshots/listening_list_export.png) |
+
+| 7. Streaming Services |
+|---|
+| ![Streaming Services](docs/screenshots/streaming_services.png) |
 
 ### First 5 Minutes
 1. **Install the APK** (see Quick Install below). Android may warn about an unknown app: allow install from your file manager or browser.
@@ -43,7 +47,7 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 ## Glossary
 - **Now**: live playback, active targets, and your latest plays (tap **View all** for full paged history).
 - **Trends**: 24-hour listening clock, **Listening Palette**, separate **Genres** and **Styles**, playback apps, top artists, and top tracks.
-- **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists* with single-level related-artist dropdown, *Albums Worth Hearing* filtered by un-scrobbled status, *Because You Listen*, *New Releases*, *Styles, Bridges & Eras*, *Listeners Like You*, and *Deep Cuts*).
+- **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists*, *Albums Worth Hearing*, *Because You Listen*, *New Releases*, *Genre Drift*, *Styles, Bridges & Eras*, *Listeners Like You* and *Deep Cuts*).
 - **Listening List**: tracks and albums you saved to play later, with one-tap **Export CSV** and **Export JSON** (formatted for Soundiiz, TuneMyMusic, and Playlist Buddy).
 
 ---
@@ -64,19 +68,19 @@ Other apps' history: export a JSON, JSONL or CSV file (artist, title and a time 
 
 ---
 
-## Key Features (v0.431)
-- **Broad Player Support & Notification Switcher:** Umbrella local player support (`Poweramp`, `PlayerPro`, `Musicolet`, `Oto`, `GoneMAD`, `Pulsar`, `BlackPlayer`, `Neutron`, `Symfonium`, `foobar2000`, `Retro Music`, `Samsung Music`, `VLC`), **Tidal**, YouTube Music, TuneIn, Spotify, and Apple Music, plus a **Listening** notification action button to switch local players.
-- **Dual Scrobble Destinations + Discogs:** ListenBrainz + optional Last.fm with Android Keystore AES-256-GCM credential storage (`allowBackup=false`), retry queues, and Discogs cross-referencing.
-- **Smooth 90Hz/120Hz & Low-Animation-Scale Navigation:** Hardware-layered panel transitions respecting `TRANSITION_ANIMATION_SCALE` (including `0.5x` or `0x`), shared `RecyclerView.RecycledViewPool`, and prefetched horizontal carousels.
-- **Discover & Backend Cross-Verification:** Deeper *Today in Music History* (live concerts, 5/10/25+ year album milestones, awards, anecdotes), single-nest *Recommended Artists* dropdown, un-scrobbled *Albums Worth Hearing*, taste-palette *Deep Cuts*, local-vs-streaming playback flyout, clean artist search queries, and backend MusicBrainz/Discogs/Wikipedia cover-art cross-verification.
-- **Covers from the best open source first (v0.428):** ListenBrainz and MusicBrainz identifiers resolve the exact release and its Cover Art Archive image first. If that has nothing, the app tries Spotify's public oEmbed (when the listen carries a Spotify link), then iTunes, Deezer and Discogs, and for artists Wikipedia. Every candidate must match the artist and album asked for.
-- **Recommendations cross-referenced from several sources (v0.428):** similar artists come from ListenBrainz listening data, Last.fm (if you connect it), Music Map and Deezer. An artist that several sources agree on ranks above one source's top pick, and each card shows which sources agreed. Candidates far from the seed on the app's genre map are dropped.
-- **Today's Picks (v0.430):** an Artist of the Day and an Album of the Day (with label, players, producer and engineer from Discogs, v0.431), chosen from the genres and styles in your own scrobbles, some days known and some new, from a bundled list of landmark artists and albums when you are just starting.
-- **Guided setup (v0.430):** a 3-step flow for ListenBrainz (required for scrobbling) and an optional one for Discogs.
-- **Discogs, enriched (v0.429):** with your own free Discogs token, Discover cards show how many collectors own or want each album, albums gain personnel, session notes and rating, your Discogs wantlist surfaces in *Albums Worth Hearing*, and your collection feeds *Recommended Artists*. Setup is part of the guided walkthrough.
-- **Today in Music History, filtered properly (v0.429):** only music items pass (whole-word matching, a musical role for births and deaths); cyclists, climbers and atrocity stories are dropped, and a song's own page is used instead of a city's.
-- **Throwbacks Shuffle (v0.428):** the Trends tab can reshuffle your old favourites instead of always showing the same five.
-- **Cache Ceiling & Guided Onboarding:** Configurable size-limited artwork/metadata cache ceiling (32–256 MB) with manual **Clear cache** + size readout, and a 6-step interactive spotlight walkthrough with one-tap token setup (including optional Discogs setup) (replayable anytime from Settings).
+## Key Features
+- **Scrobbling that rests when nothing plays:** local players (Poweramp, PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Samsung Music, VLC), Tidal, YouTube Music, YouTube, TuneIn, Spotify and Apple Music. The app wakes when music starts and sleeps shortly after it stops.
+- **Music-only YouTube:** music videos in YouTube and YouTube Morphe are scrobbled; talks, news, gaming and other videos are ignored.
+- **Two scrobble destinations:** ListenBrainz and optional Last.fm, with encrypted credential storage, retry queues and Discogs cross-referencing.
+- **Today in Music History:** birthdays, anniversaries, premieres, concerts and events for the day, each labelled by type, with the musician's genre and a link to the source page.
+- **Today's Picks:** an Artist of the Day and an Album of the Day (with label, players, producer and engineer from Discogs), chosen from the genres and styles in your own listening.
+- **Discover:** Recommended Artists, Albums Worth Hearing, Because You Listen, New Releases, Genre Drift, Styles Bridges & Eras, Listeners Like You and Deep Cuts. Find Similar opens a focused view with a Back button.
+- **Recommendations from several sources:** similar artists come from ListenBrainz listening data, Last.fm (if you connect it), Music Map and Deezer. An artist that several sources agree on ranks higher, and each card says why it was picked.
+- **Covers from the best open source first:** ListenBrainz and MusicBrainz identifiers resolve the exact release and its Cover Art Archive image first, then Spotify's public oEmbed, iTunes, Deezer and Discogs, and Wikipedia for artists. Every candidate must match the artist and album asked for.
+- **Discogs, enriched:** with your own free token, cards show how many collectors own or want each album, plus personnel, session notes and rating. Your wantlist and collection feed the recommendations.
+- **Trends:** a 24-hour listening clock, genres and styles, players, top artists and tracks, a listening activity strip, and a Throwbacks shuffle of your old favourites.
+- **History tools:** import a listening-history file, export your Listening List (CSV, JSON, JSPF) and keep an encrypted backup of your settings.
+- **Guided setup and cache control:** a step-by-step walkthrough for ListenBrainz and Discogs, and an adjustable artwork cache (32 to 256 MB).
 
 ---
 
@@ -104,6 +108,7 @@ All external metadata, artwork, and third-party libraries are cited in-app under
 - **ListenBrainz & MusicBrainz (MetaBrainz Foundation):** Core MusicBrainz metadata is **CC0 1.0**; ListenBrainz API is open-source (GPL-2.0 / MetaBrainz). Accessed with a compliant `User-Agent` and <= 1 req/s MusicBrainz rate limit.
 - **Cover Art Archive:** Album front covers fetched on demand and cached locally without modification or redistribution; each cover remains copyright its respective rights holder.
 - **Discogs API:** Accessed using the user's own personal Discogs token under the Discogs API Terms of Use, with attribution. Used for genres, styles, landmark releases, collector counts, personnel and session notes, and the user's own wantlist and collection (read-only, kept on the phone). Calls stay within Discogs' 60 per minute limit.
+- **On This Day music lists (onthisday.com/music):** the day's music events are read from the public page on demand, used only to name the entry, and each card links back to the source page.
 - **Wikipedia / Wikimedia REST API (`On This Day` & Summaries):** Article text is **CC BY-SA 4.0** with attribution; thumbnails carry their individual Wikimedia Commons licenses and are fetched on demand.
 - **Deezer Public API & iTunes Search API (Apple):** Used on demand for artist portraits, related artists, and album metadata/cover thumbnails under their respective public API terms, never bulk-scraped or redistributed.
 - **Last.fm API:** Accessed only when the user supplies their own Last.fm API key & session.

@@ -81,7 +81,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         imageView = artView,
         scope = lifecycleScope,
         entityType = if (pick.entityType == "artist") "artist" else "album",
-        artist = pick.artist,
+        artist = HistoryKinds.coverArtist(pick),
         albumOrTitle = pick.album.ifBlank { pick.title },
         directUrl = pick.imageUrl,
         discogsToken = dgToken,
@@ -234,7 +234,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         }
     }
     val moreBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.ui_dive_deeper_read)
+        text = if (pick.sourceUrl.isNotBlank()) "Read the source" else getString(R.string.ui_dive_deeper_read)
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -243,6 +243,11 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         setOnClickListener {
             isEnabled = false
             text = getString(R.string.ui_finding_a_page)
+            if (pick.sourceUrl.isNotBlank()) {
+                isEnabled = true; text = idleText
+                openWebLink(pick.sourceUrl)
+                return@setOnClickListener
+            }
             lifecycleScope.launch {
                 val link = DiveDeeperResolver.artistPage(pick.artist, discogsClient, dgToken)
                 isEnabled = true
@@ -474,8 +479,8 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
     }
 }
 
-/** Bump whenever pick generation, tagging or display rules change (8: stricter Today in Music History, drops saved picks built by the old filter; 7: plain-English history labels, event dates, new-release dates, daily reasons; 6: genres on history and artist picks, capped birthdays, daily picks; 5: source-free pick text, whole-sentence notes). */
-internal const val DISCOVER_CACHE_SCHEMA = 8
+/** Bump whenever pick generation, tagging or display rules change (11: genres on musician cards; 10: music-site entries and source links; 9: entry type label on Today in Music History cards; 8: stricter Today in Music History, drops saved picks built by the old filter; 7: plain-English history labels, event dates, new-release dates, daily reasons; 6: genres on history and artist picks, capped birthdays, daily picks; 5: source-free pick text, whole-sentence notes). */
+internal const val DISCOVER_CACHE_SCHEMA = 11
 
 /** [stamp] = false keeps the old "generated at" time (hiding one pick must not make old picks look fresh). */
 internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>, stamp: Boolean = true) {
@@ -487,7 +492,7 @@ internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>, stam
                 .put("r", it.reason).put("m", it.recordingMbid).put("s", it.spotifyUri)
                 .put("et", it.entityType).put("img", it.imageUrl).put("yr", it.year)
                 .put("gs", org.json.JSONArray(it.genres)).put("ss", org.json.JSONArray(it.styles))
-                .put("fmt", it.formatInfo).put("ed", it.editorialDetail).put("dm", it.discogsMasterId).put("evd", it.eventDate)
+                .put("fmt", it.formatInfo).put("ed", it.editorialDetail).put("dm", it.discogsMasterId).put("evd", it.eventDate).put("k", it.kind).put("su", it.sourceUrl)
         )
     }
     val now = System.currentTimeMillis()
@@ -525,7 +530,7 @@ internal fun SettingsActivity.loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>
                 entityType = o.optString("et", "track"), imageUrl = o.optString("img"),
                 year = o.optString("yr"), genres = readStrArr("gs"), styles = readStrArr("ss"),
                 formatInfo = o.optString("fmt"), editorialDetail = o.optString("ed"), discogsMasterId = o.optLong("dm", 0L),
-                eventDate = o.optString("evd"),
+                eventDate = o.optString("evd"), kind = o.optString("k"), sourceUrl = o.optString("su"),
             ).takeIf { it.artist.isNotBlank() && it.title.isNotBlank() }
         }
     }.getOrDefault(emptyList())
@@ -676,9 +681,10 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                         runCatching {
                             val tagsNow = db.getAllArtistTagsMap()
                             val canon = DailyPicksStore.canon(this@refreshDiscoverPicks).first.associate { DailyPicker.artistKey(it.name) to it.genre }
-                            val need = picks.filter { it.entityType != "history" && it.genres.isEmpty() &&
-                                ArtistGenre.resolve(it.artist, { k -> tagsNow[k]?.tags }, canon).isBlank() }
-                                .map { it.artist }.distinct().take(30)
+                            val isPerson = { p: DiscoveryPick -> p.entityType == "history" && (p.kind == "Birthday" || p.kind == "Death") }
+                            val need = picks.filter { (it.entityType != "history" || isPerson(it)) && it.genres.isEmpty() &&
+                                ArtistGenre.resolve(if (isPerson(it)) HistoryKinds.personName(it.artist) else it.artist, { k -> tagsNow[k]?.tags }, canon).isBlank() }
+                                .map { if (isPerson(it)) HistoryKinds.personName(it.artist) else it.artist }.distinct().take(30)
                             if (need.isNotEmpty()) tagEngine.enrichTopArtists(lastFmApiKey = lfmKey, artists = need, maxToFetch = 30)
                         }
                     }
@@ -729,7 +735,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
             val resolver: (DiscoveryPick) -> String = { p ->
                 // Every card names a genre: the artist's own tags, then the bundled list, then the pick's styles, then the genre of
                 // the artist it was recommended from ("Fans of X" / "Similar to X"), which is the neighbourhood it belongs to.
-                ArtistGenre.resolve(p.artist, { k -> tagsMap[k]?.tags }, canonGenres)
+                ArtistGenre.resolve(if (p.entityType == "history") HistoryKinds.personName(p.artist) else p.artist, { k -> tagsMap[k]?.tags }, canonGenres)
                     .ifBlank { GenreVocab.fromTags(p.styles) }
                     .ifBlank {
                         val seed = Regex("^(?:Fans of|Similar to) (.+)$").find(p.reason.trim())?.groupValues?.get(1).orEmpty()
@@ -975,7 +981,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
             }
 
             val byLane = cachedDiscoveryPicks.groupBy { it.lane }
-            addCarousel("Today in Music History", "Concerts, release anniversaries, awards and anecdotes", byLane["Today History"].orEmpty())
+            addCarousel("Today in Music History", "Birthdays, anniversaries, premieres, concerts and events", byLane["Today History"].orEmpty())
             addCarousel("Recommended Artists", seedSubtitle(byLane["Recommended Artists"].orEmpty(), "New artists close to %s", "New artists close to your favourites"), byLane["Recommended Artists"].orEmpty())
             addCarousel("Albums Worth Hearing", "Recommended albums you haven't scrobbled yet", byLane["Albums Worth Hearing"].orEmpty())
             addCarousel("Because You Listen", seedSubtitle(byLane["Builds On"].orEmpty(), "Because you played %s lately", "Artists and tracks like what you played lately"), byLane["Builds On"].orEmpty())
@@ -1012,7 +1018,10 @@ internal fun SettingsActivity.renderDiscoverCards() {
             if (selectedDiscoverFilter != "All") card.findViewById<View>(R.id.tv_pick_lane).visibility = View.GONE
             card.findViewById<TextView>(R.id.tv_pick_reason).text = PickText.scrubSources(TextFix.line(pick.reason))
             card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
-            card.findViewById<TextView>(R.id.tv_pick_artist).text = buildString {
+            card.findViewById<TextView>(R.id.tv_pick_artist).text = if (pick.entityType == "history") {
+                // Type, genre and year ("Birthday • Soul & R&B • 1939"); the name is already the title.
+                listOf(pick.kind, pick.genres.firstOrNull().orEmpty().ifBlank { genreOf(pick) }, pick.year).filter { it.isNotBlank() }.joinToString(" • ")
+            } else buildString {
                 append(pick.artist)
                 if (pick.year.isNotBlank()) append(" • ${pick.year}")
                 if (pick.styles.isNotEmpty()) append(" • ${pick.styles.take(2).joinToString(", ")}")
@@ -1021,7 +1030,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 imageView = card.findViewById(R.id.iv_pick_art),
                 scope = lifecycleScope,
                 entityType = if (pick.entityType == "artist") "artist" else "album",
-                artist = pick.artist,
+                artist = HistoryKinds.coverArtist(pick),
                 albumOrTitle = pick.album.ifBlank { pick.title },
                 directUrl = pick.imageUrl,
                 discogsToken = dgToken,
@@ -1248,7 +1257,7 @@ private class DiscoverCrateAdapter(
         val isArtist = pick.entityType == "artist"
         val title = TextFix.line(pick.title)
         // Genre for artist and recommendation cards: the pick's own, else the artist's tags, else the bundled list, else nothing.
-        val genre = pick.genres.firstOrNull().orEmpty().ifBlank { if (pick.entityType == "history") "" else genreOf(pick) }
+        val genre = pick.genres.firstOrNull().orEmpty().ifBlank { genreOf(pick) }
         val artistLine = when {
             isArtist -> genre
             TextFix.line(pick.artist).equals(TextFix.line(pick.title), ignoreCase = true) -> ""
@@ -1256,7 +1265,7 @@ private class DiscoverCrateAdapter(
         }
         val lines = mutableListOf<String>()
         if (pick.entityType == "history") {
-            PickText.historyCardMeta(pick.reason, pick.year, pick.genres.firstOrNull().orEmpty()).takeIf { it.isNotBlank() }?.let { lines.add(it) }
+            PickText.historyCardGenre(genre).takeIf { it.isNotBlank() }?.let { lines.add(it) }
             PickText.historyBlurb(pick.reason, pick.title).takeIf { it.isNotBlank() }?.let { lines.add(it) }
         } else {
             // For an artist the genre already sits under the name, so only the finer styles follow.
@@ -1329,7 +1338,7 @@ private class DiscoverCrateAdapter(
             imageView = holder.art,
             scope = scope,
             entityType = if (isArtist) "artist" else "album",
-            artist = pick.artist,
+            artist = HistoryKinds.coverArtist(pick),
             albumOrTitle = pick.album.ifBlank { pick.title },
             directUrl = pick.imageUrl,
             discogsToken = discogsToken,
@@ -1337,7 +1346,12 @@ private class DiscoverCrateAdapter(
             hints = ArtHints(pick.spotifyUri, pick.recordingMbid),
         )
         // Badge only carries new information (a year). The section title already says "Artists", "Albums", etc.
-        val badgeLabel = if (pick.entityType == "artist") "" else pick.year.trim()
+        // History cards say what kind of entry they are ("1956 \u2022 Birthday"); other cards carry only a year.
+        val badgeLabel = when {
+            pick.entityType == "artist" -> ""
+            pick.entityType == "history" -> listOf(pick.year.trim(), pick.kind).filter { it.isNotBlank() }.joinToString(" \u2022 ")
+            else -> pick.year.trim()
+        }
         holder.badge.text = badgeLabel
         holder.badge.visibility = if (badgeLabel.isBlank()) View.GONE else View.VISIBLE
         val texts = cardTexts(pick)

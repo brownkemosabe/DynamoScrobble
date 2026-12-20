@@ -88,7 +88,9 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **Fix.** Strong music wording passes on its own. Weak words (single, band, song, opera) pass only when nothing marks a non-music subject (war, government, accident, TV and similar). A page can vouch for an entry only if the entry names it and the person is not mainly an actor, politician or similar. Mass-casualty and crash wording is treated as sensitive. The corpus test is in the repo (`HistoryRelevanceTest.corpusStress`, runs when `OTD_CORPUS_DIR` points at the feeds).
 - **Lesson.** Do not stop at the example in the screenshot. Run the rule over the whole real data set and read what passes.
 - **A fix that did not reach the screen.** After the filter fix, the phone still showed the old entries: saved entries were reused for 24 hours and carried the same version marker. Rule: every cache of derived data carries a version of the rules that produced it, and any change to those rules bumps it (`HistoryKinds.CURRENT_PREFIX`, `DISCOVER_CACHE_SCHEMA`). Verify a fix on the device screen, not only in tests.
-- **Next:** music-only sources (thisdayinmusic.com, onthisday.com/music, thecurrent.org, MusicBrainz) are planned as the primary source for this feature, with Wikipedia as corroboration; see docs/ROADMAP.md.
+- **Music-only source (0.440).** Wikipedia had no music events at all for 20 December, only births and deaths, so a strict filter correctly left a lane of birthdays. A music-only day list (onthisday.com/music) now fills that gap. Lesson: a feed can be clean and still empty; check coverage, not only precision.
+- **Guessing a cover is worse than none.** Music-site events carry no artist, so a cover search by title matched an unrelated album ("Internationale"). Entries without an image of their own now keep a plain placeholder. Screenshots for the README are taken with covers loaded and the status bar cropped.
+- **Next:** more music-only sources (thisdayinmusic.com, onthisday.com/music, thecurrent.org, MusicBrainz) are planned as the primary source for this feature, with Wikipedia as corroboration; see docs/ROADMAP.md.
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
@@ -98,6 +100,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.440 | Entry type label on Today in Music History cards | Readers should see at a glance whether an entry is a birthday, anniversary, death or event. |
 | 0.439 | Stricter Today in Music History; local players always on | Real-data stress test; the core job must not depend on a switch. |
 | 0.438 | Focused Find Similar view with a Back button | Temporary views must never replace the feed or trap the user. |
 | 0.438 | YouTube and Morphe music-video gate | Scrobble music videos, ignore everything else, with no battery cost. |
