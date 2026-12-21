@@ -998,9 +998,11 @@ class DiscoveryEngine(
             .get().build()
         // Radio is built on ListenBrainz's side and can take many seconds; one slow prompt must not hold a lane open.
         val body = runCatching {
-            kotlinx.coroutines.withTimeoutOrNull(RADIO_BUDGET_MS) {
-                executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
-            }.orEmpty()
+            radioPermits.withPermit {
+                kotlinx.coroutines.withTimeoutOrNull(RADIO_BUDGET_MS) {
+                    executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+                }.orEmpty()
+            }
         }.getOrDefault("")
         if (body.isBlank()) return emptyList()
 
@@ -1071,10 +1073,12 @@ class DiscoveryEngine(
 
     // ---- Similar-artist sources (each returns closest-first names; SimilarArtistConsensus cross-references them) ----
 
+    /** At most two ListenBrainz radio requests at once, so a burst does not draw 429 answers. */
+    private val radioPermits = Semaphore(2)
     private val artistMbidCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val mbidStore = MbidStore(
-        read = { androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getString("mbid_store_v1", null) },
-        write = { androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().putString("mbid_store_v1", it).apply() },
+        read = { context.getSharedPreferences("dynamo_mbid_stores", Context.MODE_PRIVATE).getString("mbid_store_v1", null) },
+        write = { context.getSharedPreferences("dynamo_mbid_stores", Context.MODE_PRIVATE).edit().putString("mbid_store_v1", it).apply() },
     )
     private val musicMapCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
 

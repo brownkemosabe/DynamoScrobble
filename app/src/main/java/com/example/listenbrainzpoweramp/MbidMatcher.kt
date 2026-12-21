@@ -6,7 +6,7 @@ import okhttp3.Request
 import org.json.JSONObject
 
 /** The IDs a match supplies. A blank recording id means no confident match. */
-data class MbidMatch(val recordingMbid: String, val releaseMbid: String, val artistMbids: List<String>) {
+data class MbidMatch(val recordingMbid: String, val releaseMbid: String, val artistMbids: List<String>, val releaseName: String = "") {
     val found get() = recordingMbid.isNotBlank()
 }
 
@@ -17,9 +17,14 @@ data class MbidMatch(val recordingMbid: String, val releaseMbid: String, val art
  */
 class MbidMatcher(
     private val store: MbidStore,
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val baseUrl: String = "https://api.listenbrainz.org",
 ) {
+    // A hard call limit: cancelling a coroutine does not stop a blocking call, so the client itself must give up.
+    private val client: OkHttpClient = client.newBuilder()
+        .callTimeout(LOOKUP_BUDGET_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .connectTimeout(LOOKUP_BUDGET_MS, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+
     suspend fun resolve(token: String, artist: String, title: String): MbidMatch? {
         if (token.isBlank() || artist.isBlank() || title.isBlank()) return null
         val key = "rec|" + TrackNormalizer.normalizeArtist(artist) + "|" + TrackNormalizer.normalizeTitle(title)
@@ -57,15 +62,15 @@ class MbidMatcher(
             if (!sameArtist || !sameTitle) return null
             val arr = o.optJSONArray("artist_mbids")
             val artists = (0 until (arr?.length() ?: 0)).map { arr!!.optString(it) }.filter { it.isNotBlank() }
-            MbidMatch(rec, o.optString("release_mbid", ""), artists)
+            MbidMatch(rec, o.optString("release_mbid", ""), artists, o.optString("release_name", ""))
         }.getOrNull()
 
-        fun encode(m: MbidMatch) = listOf(m.recordingMbid, m.releaseMbid, m.artistMbids.joinToString(",")).joinToString("|")
+        fun encode(m: MbidMatch) = listOf(m.recordingMbid, m.releaseMbid, m.artistMbids.joinToString(","), m.releaseName.replace("|", " ")).joinToString("|")
 
         fun decode(s: String): MbidMatch? {
             val p = s.split("|")
             if (p.size < 3 || p[0].isBlank()) return null
-            return MbidMatch(p[0], p[1], p[2].split(",").filter { it.isNotBlank() })
+            return MbidMatch(p[0], p[1], p[2].split(",").filter { it.isNotBlank() }, p.getOrElse(3) { "" })
         }
     }
 }

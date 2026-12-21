@@ -1860,4 +1860,4 @@ internal fun seedSubtitle(items: List<DiscoveryPick>, template: String, fallback
 
 /** The Genre Drift row spans several genres, so its subtitle is general; each card still carries its own reason. */
 internal fun driftSubtitle(@Suppress("UNUSED_PARAMETER") items: List<DiscoveryPick>): String =
-    "Your taste expands with the natural evolution of genres"
+    "Just so your taste expands based on the natural evolution of genres!"

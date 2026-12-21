@@ -17,8 +17,14 @@ class MbidMatcherTest {
     @Test fun emptyOrBrokenAnswerIsNoMatch() {
         assertNull(MbidMatcher.parse("{}", "a", "b")); assertNull(MbidMatcher.parse("nope", "a", "b"))
     }
+    @Test fun releaseNameIsKeptAndSurvivesEncoding() {
+        val j = """{"recording_mbid":"r1","release_mbid":"l1","release_name":"Greatest | Hits","recording_name":"Kind Woman","artist_credit_name":"Buffalo Springfield"}"""
+        val m = MbidMatcher.parse(j, "Buffalo Springfield", "Kind Woman")!!
+        assertEquals("Greatest | Hits", m.releaseName)
+        assertEquals("l1", MbidMatcher.decode(MbidMatcher.encode(m))!!.releaseMbid)
+    }
     @Test fun encodeRoundTrips() {
-        val m = MbidMatch("r", "l", listOf("a", "b"))
+        val m = MbidMatch("r", "l", listOf("a", "b"), "Album")
         assertEquals(m, MbidMatcher.decode(MbidMatcher.encode(m)))
     }
 }

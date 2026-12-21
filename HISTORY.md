@@ -94,6 +94,13 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.15 Where Discover's time went (v0.444)
+- **Measured on the phone.** A refresh took 35-46 s. Frame rendering was fine; the time was queueing on two shared limits: MusicBrainz (1 request/s) and Discogs (1 request/s), used by several sections and by cover lookups. Artist-ID lookups were forgotten at each restart, so the "recommended" section took 13 s; with them remembered it takes about 2 s.
+- **Changes.** Persistent MusicBrainz ID store (own preferences file, excluded from backup); Discogs response memo (6 h); six sections at once; ListenBrainz radio side by side (two at a time, 15 s cap); album notes capped at 6 s. A warm refresh went from about 46 s to about 28 s. The slowest section is still deep-cuts.
+- **Scrobble matching.** Before sending, a scrobble with no recording ID is looked up (ListenBrainz metadata lookup, exact artist and title only, 4 s hard limit). The release ID is used only if its name matches the album played. Weekly check counts unmatched tracks; it does not edit history.
+- **Source order.** ListenBrainz is the sync home; recommendation weights now rank Last.fm, MusicBrainz, Discogs, Wikipedia, then ListenBrainz.
+- **Known gap.** IDs found at send time are not yet written back to local history, so the weekly count can include them.
+
 ### 1.14 A fix that missed the saved copy (v0.443)
 - **Unknown artist survived the v0.441 fix.** Today's picks are saved and reused until midnight, so a selection made before the update kept the placeholder. Fix: a saved selection that names a placeholder is discarded and chosen again, and the picker's inputs are filtered too. Lesson: when a rule changes what may be chosen, saved choices made under the old rule need the same check.
 - **Play chooser.** It listed every installed streamer as a full-width button. It is now a row of small chips (installed music apps, regular YouTube, web search).
@@ -118,6 +125,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.444 | Faster Discover, ID matching at send, direct covers, source re-ranking | Measured the slow part and fixed it; matched local scrobbles. |
 | 0.443 | Compact play chooser, YouTube option, saved-pick placeholder check | Fix what the first phone test showed. |
 | 0.442 | Ranked, terms-checked sources; loading placeholders and touch feedback | Recommendations from sources we can defend, and a Discover that feels responsive. |
 | 0.441 | Rotating Albums row, earlier refresh, faster covers | Fresh picks from fresh listening, and a quick first screen. |

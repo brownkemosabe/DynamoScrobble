@@ -1375,8 +1375,8 @@ class DynamoDbHelper private constructor(context: Context) :
     fun queryUnmatchedRecent(sinceTs: Long, limit: Int): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
         readableDatabase.rawQuery(
-            "SELECT artist, title FROM scrobble_history WHERE recording_mbid = '' AND listened_at >= ? " +
-                "GROUP BY norm_artist, norm_title ORDER BY MAX(listened_at) DESC LIMIT ?",
+            "SELECT artist, title FROM scrobble_history WHERE listened_at >= ? " +
+                "GROUP BY norm_artist, norm_title HAVING MAX(recording_mbid) = '' ORDER BY MAX(listened_at) DESC LIMIT ?",
             arrayOf(sinceTs.toString(), limit.toString()),
         ).use { c -> while (c.moveToNext()) out.add(c.getString(0) to c.getString(1)) }
         return out

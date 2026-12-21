@@ -31,6 +31,6 @@ object MbidAudit {
             .putInt("mbid_audit_checked", pairs.size)
             .putInt("mbid_audit_matched", matched)
             .apply()
-        ServiceStatusStore.log("Weekly match check: $matched of ${pairs.size} unmatched tracks now have an id")
+        ServiceStatusStore.log("Weekly match check: $matched of ${pairs.size} unmatched tracks were matched this week (not yet written back to history)")
     }
 }

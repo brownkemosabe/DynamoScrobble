@@ -367,13 +367,15 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "The play chooser is compact and offers your music apps, YouTube and web search.",
-        "Descriptions on detail sheets are ready sooner.",
-        "Smoother Discover: placeholder cards while it loads, covers fade in over a soft tint, and cards respond to touch.",
-        "Recommendations draw on a ranked set of sources, led by ListenBrainz.",
+        "Discover refreshes faster: repeat lookups are remembered and sections load side by side.",
+        "Scrobbles from files without music IDs are matched to the nearest MusicBrainz recording before they are sent.",
+        "A weekly check counts local tracks that still lack an ID.",
+        "Covers for tracks with a known release load directly.",
+        "Recommendations lean on MusicBrainz, Last.fm, Discogs and Wikipedia; ListenBrainz stays your sync home.",
+        "The Genre Drift row has a general subtitle.",
     )
     val bugFixes = listOf(
-        "Placeholder names such as \"Unknown artist\" are no longer shown as Artist of the Day, including ones chosen earlier the same day.",
+        "Album and release IDs are attached to a scrobble only when they match the album being played.",
     )
 }
 

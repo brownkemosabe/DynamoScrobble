@@ -2,6 +2,18 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.444] - 2026-12-21
+### What's New
+- Discover refreshes faster: MusicBrainz artist IDs are remembered across restarts, Discogs answers are kept for six hours, sections run six at a time, and ListenBrainz radio and album notes have time limits.
+- Scrobbles from files without music IDs are matched to the nearest MusicBrainz recording before sending. Only an exact artist and title match is used, and answers are kept on the device.
+- A weekly check counts recent local tracks that still lack an ID.
+- Covers load directly from a known release ID.
+- Recommendation sources are ranked Last.fm, MusicBrainz, Discogs, Wikipedia, then ListenBrainz.
+- The Genre Drift row has a general subtitle.
+
+### Bug Fixes
+- A release ID is attached to a scrobble only when the release name matches the album being played.
+
 ## [0.443] - 2026-12-21
 ### What's New
 - The play chooser is compact and offers your installed music apps, YouTube and web search.

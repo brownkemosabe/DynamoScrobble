@@ -99,7 +99,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
 
     private lateinit var lbClient: ListenBrainzClient
     private val mbidMatcher by lazy {
-        val sp = androidx.preference.PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        val sp = applicationContext.getSharedPreferences("dynamo_mbid_stores", MODE_PRIVATE)
         MbidMatcher(
             MbidStore({ sp.getString("mbid_match_store_v1", null) }, { sp.edit().putString("mbid_match_store_v1", it).apply() }),
             ListenBrainzClient.defaultClient(),
@@ -706,7 +706,10 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                                             val m = runCatching { mbidMatcher.resolve(token, p.artistName, p.trackName) }.getOrNull()
                                             if (m != null && m.found) p.copy(
                                                 recordingMbid = m.recordingMbid,
-                                                releaseMbid = p.releaseMbid.ifBlank { m.releaseMbid },
+                                                releaseMbid = p.releaseMbid.ifBlank {
+                                                    // Take the release only when it is the album being played, not a compilation or single.
+                                                    if (p.releaseName.isNotBlank() && TrackNormalizer.normalizeTitle(m.releaseName) == TrackNormalizer.normalizeTitle(p.releaseName)) m.releaseMbid else ""
+                                                },
                                                 artistMbids = p.artistMbids.ifEmpty { m.artistMbids },
                                             ) else p
                                         } else p
