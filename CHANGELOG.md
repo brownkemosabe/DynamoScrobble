@@ -2,6 +2,15 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.442] - 2026-12-21
+### What's New
+- Smoother Discover: placeholder cards while it loads, covers fade in over a soft tint, and cards respond to touch. Animations follow Android's "Remove animations" setting.
+- Recommendations draw on a ranked set of sources, led by ListenBrainz. Each source is checked against its published terms before it is used.
+- Includes everything in 0.441.
+
+### Bug Fixes
+- None in this update.
+
 ## [0.441] - 2026-12-21
 ### What's New
 - Albums Worth Hearing now follows your latest listening and shows different albums each day.

@@ -94,6 +94,11 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.13 Source policy and motion (v0.442)
+- **Which services may feed recommendations.** `SourcePolicy` lists each source with the result of reading its published terms (Dec 2026): ListenBrainz, MusicBrainz and Wikipedia verified; Last.fm and Discogs run on the listener's own key (their pages could not be read in review); Deezer restricted (its terms bar local copies of metadata and need approved access); Music Map has no published terms, so it is off until its operator confirms. Only verified or own-key sources are used, and the consensus ranking ignores the rest. Lesson: a source needs a recorded terms status before it earns a weight.
+- **Loading and motion.** Placeholder cards while Discover has nothing to show, a soft per-card tint behind covers that are still loading, a small rise when a view changes, and touch feedback on cards and buttons. All of it stops when Android's animation setting is off. Tab switches, cover fade-in and filter fades already existed and are unchanged.
+- **Not verified on a phone yet.**
+
 ### 1.12 Stale rows, a placeholder artist and slow covers (v0.441)
 - **Unknown artist as Artist of the Day.** Players write "Unknown artist" (or "<unknown>", "Various Artists") when a file has no tag. Those plays were counted as an artist, so the daily picker chose it from the listener's own history. New users with untagged files would hit this sooner. Fix: one rule (`TrackNormalizer.isPlaceholderArtist`) excludes such names from the picker and from recommendation seeds. Lesson: a name from the data is not an entity until it passes a sanity check; filter at the shared data layer, not per screen.
 - **Albums Worth Hearing never changed.** The row asked Discogs for page 1 of the most-owned albums of a style, in a fixed order, so the same albums came back whatever was played. Fix: read a different page each day, lead with the last week's style, remember what was shown (14 days) and show unseen albums first, with a fallback to page 1 for small styles. Discover also refreshes after 20 or more new plays (at least 15 minutes after the last refresh), not only after 2 hours. Lesson: if an upstream ordering is fixed, freshness has to come from our side.
@@ -107,6 +112,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.442 | Ranked, terms-checked sources; loading placeholders and touch feedback | Recommendations from sources we can defend, and a Discover that feels responsive. |
 | 0.441 | Rotating Albums row, earlier refresh, faster covers | Fresh picks from fresh listening, and a quick first screen. |
 | 0.440 | Entry type label on Today in Music History cards | Readers should see at a glance whether an entry is a birthday, anniversary, death or event. |
 | 0.439 | Stricter Today in Music History; local players always on | Real-data stress test; the core job must not depend on a switch. |

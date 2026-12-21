@@ -367,9 +367,10 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
+        "Smoother Discover: placeholder cards while it loads, covers fade in over a soft tint, and cards respond to touch.",
+        "Recommendations draw on a ranked set of sources, led by ListenBrainz.",
         "Albums Worth Hearing follows your latest listening and shows different albums each day.",
-        "Discover refreshes sooner after new listening.",
-        "Covers load faster.",
+        "Discover refreshes sooner after new listening, and covers load faster.",
     )
     val bugFixes = listOf(
         "Placeholder names such as \"Unknown artist\" are no longer picked or used for recommendations.",

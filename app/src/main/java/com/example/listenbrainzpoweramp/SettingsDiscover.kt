@@ -602,6 +602,7 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
     tvDiscoverStatus.text = if (deepCutsOnly) getString(R.string.ui_digging_deep_cuts) else getString(R.string.ui_updating_picks)
     if (!hadPicks) {
         discoverCardsContainer.removeAllViews()
+        discoverCardsContainer.addView(DesignMotion.skeleton(this))
         addEmptyDiscoverNote(getString(R.string.ui_finding_music_based_on_what_yo))
     } else if (dayChanged) {
         // Drop the date-bound lane at once; today's replaces it below. The other cards stay on screen.
@@ -699,6 +700,10 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
             renderDiscoverCards()
         } finally {
             if (!isDestroyed && discoverRefreshing) setDiscoverBusy(false)
+            // An unexpected failure must not leave the loading placeholder pulsing under a stale status.
+            if (!isDestroyed) for (k in discoverCardsContainer.childCount - 1 downTo 0) {
+                if (discoverCardsContainer.getChildAt(k).tag == DesignMotion.SKELETON_TAG) discoverCardsContainer.removeViewAt(k)
+            }
         }
     }
 }
@@ -721,7 +726,11 @@ internal fun SettingsActivity.renderDiscoverCards() {
     }
     lastRenderedDiscoverFilter = selectedDiscoverFilter
     // A different view (filter chip, focus view, back) fades in; the same view re-rendering in place does not blink.
-    if (!sameFilter) discoverCardsContainer.alpha = 0f
+    if (!sameFilter) {
+        discoverCardsContainer.animate().cancel()
+        discoverCardsContainer.alpha = 0f
+        if (DesignMotion.animationsEnabled(this)) discoverCardsContainer.translationY = dp(8).toFloat()
+    }
     discoverRenderedDayKey = DailyPicksStore.todayKey()
     val job = lifecycleScope.launch {
         val (savedList, seedSummary, dailySel, genreOf) = withContext(Dispatchers.IO) {
@@ -1090,7 +1099,10 @@ internal fun SettingsActivity.renderDiscoverCards() {
     renderDiscoverJob = job
     job.invokeOnCompletion { cause ->
         // Always restore visibility, even when a newer render cancelled this one.
-        discoverCardsContainer.post { discoverCardsContainer.animate().alpha(1f).setDuration(180).start() }
+        discoverCardsContainer.post {
+            discoverCardsContainer.animate().alpha(1f).translationY(0f).setDuration(180)
+                .setInterpolator(androidx.interpolator.view.animation.FastOutSlowInInterpolator()).start()
+        }
         if (cause == null) tabDiscover.post { tabDiscover.scrollTo(0, keepY) }
     }
 }
@@ -1138,6 +1150,7 @@ private fun SettingsActivity.addTodaysPicks(
     ) {
         val pick = pickOf(sel)
         val card = layoutInflater.inflate(R.layout.item_daily_card, row, false)
+        DesignMotion.pressFeedback(card, 0.98f)
         (card.layoutParams as LinearLayout.LayoutParams).apply { if (first) marginEnd = dp(5) else marginStart = dp(5) }
         card.findViewById<TextView>(R.id.tv_daily_kicker).text = kicker
         card.findViewById<TextView>(R.id.tv_daily_title).text = TextFix.line(pick.title)
@@ -1372,6 +1385,10 @@ private class DiscoverCrateAdapter(
 
         val key = TrackNormalizer.buildKey(pick.artist, pick.title)
         holder.btnSave.text = if (key in localSaved) "Saved" else "Save"
+        DesignMotion.resetPress(holder.itemView); DesignMotion.resetPress(holder.btnPlay); DesignMotion.resetPress(holder.btnSave)
+        DesignMotion.pressFeedback(holder.itemView, 0.98f)
+        DesignMotion.pressFeedback(holder.btnPlay, 0.96f)
+        DesignMotion.pressFeedback(holder.btnSave, 0.96f)
         holder.itemView.setOnClickListener { onTapCard(pick) }
         holder.btnPlay.setOnClickListener { onPlay(pick) }
         holder.btnSave.setOnClickListener {
@@ -1634,7 +1651,8 @@ internal fun SettingsActivity.addEmptyDiscoverNote(msg: String) {
         text = msg
         setTextColor(ContextCompat.getColor(this@addEmptyDiscoverNote, R.color.app_text_secondary))
         textSize = 14f
-        setPadding(8, 24, 8, 24)
+        setPadding(dp(8), dp(16), dp(8), dp(24))
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     discoverCardsContainer.addView(tv)
 }

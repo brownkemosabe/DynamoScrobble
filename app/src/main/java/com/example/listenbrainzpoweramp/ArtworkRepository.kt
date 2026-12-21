@@ -227,6 +227,7 @@ class ArtworkRepository private constructor(context: Context) {
         )
         if (artist.isBlank() && directUrl.isBlank()) {
             imageView.tag = null
+            imageView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_card_alt))
             imageView.imageTintList = placeholderTint
             imageView.setImageResource(placeholderRes)
             imageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -237,12 +238,15 @@ class ArtworkRepository private constructor(context: Context) {
 
         val instant = memCache.get(key) ?: liveBitmaps.get(key)
         if (instant != null && !instant.isRecycled) {
+            imageView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_card_alt))
             imageView.imageTintList = null
             imageView.scaleType = ImageView.ScaleType.CENTER_CROP
             imageView.setImageBitmap(instant)
             return
         }
 
+        imageView.setBackgroundColor(DesignMotion.placeholderColor(
+            androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_card_alt), key))
         imageView.imageTintList = placeholderTint
         imageView.setImageResource(placeholderRes)
         imageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
