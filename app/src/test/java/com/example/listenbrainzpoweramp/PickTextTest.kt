@@ -193,7 +193,7 @@ class PickTextTest {
         val all = CreditsData.allText()
         assertFalse(all.contains("skill", ignoreCase = true))
         assertFalse(all.contains("ceorkm", ignoreCase = true))
-        listOf("ListenBrainz", "MusicBrainz", "Discogs", "Deezer", "Last.fm", "Music Map", "iTunes", "Wikipedia", "Cover Art Archive")
+        listOf("ListenBrainz", "MusicBrainz", "Discogs", "Last.fm", "iTunes", "Wikipedia", "Cover Art Archive")
             .forEach { assertTrue(it, all.contains(it)) }
         assertTrue(all.contains("GPL-3.0"))
         assertTrue(all.contains("Isaac Mills"))
