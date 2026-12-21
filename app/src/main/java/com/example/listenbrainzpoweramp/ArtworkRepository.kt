@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** Extra identifiers a caller already holds (from ListenBrainz listens/picks); they unlock better cover sources. */
-data class ArtHints(val spotifyUri: String = "", val recordingMbid: String = "")
+data class ArtHints(val spotifyUri: String = "", val recordingMbid: String = "", val releaseMbid: String = "")
 
 data class ResolvedArtworkMeta(
     val imageUrl: String,
@@ -377,6 +377,8 @@ class ArtworkRepository private constructor(context: Context) {
                 // Cross-verification costs three network calls: run it only if an identifier-based source did not answer.
                 val targetAlbum by lazy { crossVerifyTrackAlbum(primary, albumOrTitle, discogsToken).ifBlank { albumOrTitle } }
                 listOf(
+                    // A release id already on the scrobble names its Cover Art Archive image directly: no search, no queue.
+                    "release-id" to { if (hints.releaseMbid.isNotBlank()) ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/${hints.releaseMbid}/front-250") else null },
                     "listenbrainz" to { lookupListenBrainzCover(primary, albumOrTitle, hints.recordingMbid) },
                     "musicbrainz" to { lookupCoverArtArchive(primary, targetAlbum) },
                     "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "track") },

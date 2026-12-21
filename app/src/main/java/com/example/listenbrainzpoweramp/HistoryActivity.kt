@@ -430,7 +430,7 @@ private class HistoryPageAdapter(
                 albumOrTitle = r.album.ifBlank { r.title },
                 discogsToken = discogsToken,
                 cornerRadiusDp = 8,
-                hints = ArtHints(r.spotifyUri, r.recordingMbid),
+                hints = ArtHints(r.spotifyUri, r.recordingMbid, r.releaseMbid),
             )
             val badgeColor = when {
                 r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()

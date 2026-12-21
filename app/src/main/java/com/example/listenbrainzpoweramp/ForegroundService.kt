@@ -98,6 +98,13 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     private var idleShutdownJob: Job? = null
 
     private lateinit var lbClient: ListenBrainzClient
+    private val mbidMatcher by lazy {
+        val sp = androidx.preference.PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        MbidMatcher(
+            MbidStore({ sp.getString("mbid_match_store_v1", null) }, { sp.edit().putString("mbid_match_store_v1", it).apply() }),
+            ListenBrainzClient.defaultClient(),
+        )
+    }
     private val lastFmClient = LastFmClient()
     private lateinit var db: DynamoDbHelper
     private lateinit var prefs: SharedPreferences
@@ -147,6 +154,10 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
         prefs.registerOnSharedPreferenceChangeListener(this)
         lbClient = ListenBrainzClient(File(filesDir, "scrobble_queue"))
+        networkScope.launch {
+            delay(90_000L) // after start-up work, never during it
+            runCatching { MbidAudit.runIfDue(prefs, db, mbidMatcher, getToken()) }
+        }
         db = DynamoDbHelper.get(this)
         alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
         powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -691,7 +702,15 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                                     var summarySuffix = "OK"
                                     if (prefs.getBoolean("enable_listenbrainz", true)) {
                                         val token = getToken()
-                                        when (val res = lbClient.submitSingleAndFlushQueue(token, p)) {
+                                        val sendPayload = if (p.recordingMbid.isBlank()) {
+                                            val m = runCatching { mbidMatcher.resolve(token, p.artistName, p.trackName) }.getOrNull()
+                                            if (m != null && m.found) p.copy(
+                                                recordingMbid = m.recordingMbid,
+                                                releaseMbid = p.releaseMbid.ifBlank { m.releaseMbid },
+                                                artistMbids = p.artistMbids.ifEmpty { m.artistMbids },
+                                            ) else p
+                                        } else p
+                                        when (val res = lbClient.submitSingleAndFlushQueue(token, sendPayload)) {
                                             is SubmitResult.Success -> ServiceStatusStore.log("SCROBBLED OK (LB): $trackLabel")
                                             is SubmitResult.AuthError -> {
                                                 summarySuffix = "LB Auth error - queued"

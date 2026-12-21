@@ -1858,9 +1858,6 @@ internal fun seedSubtitle(items: List<DiscoveryPick>, template: String, fallback
 }
 
 
-/** Names the genres in the Genre Drift row and where each sits, e.g. "Desert Blues sits between Blues and Jazz, plus 2 more genres". */
-internal fun driftSubtitle(items: List<DiscoveryPick>): String {
-    val reasons = items.map { it.reason.trim() }.filter { it.isNotEmpty() }.distinct()
-    if (reasons.isEmpty()) return "New genres that sit next to what you already play"
-    return if (reasons.size == 1) reasons[0] else "${reasons[0]}, plus ${reasons.size - 1} more genre${if (reasons.size == 2) "" else "s"}"
-}
+/** The Genre Drift row spans several genres, so its subtitle is general; each card still carries its own reason. */
+internal fun driftSubtitle(@Suppress("UNUSED_PARAMETER") items: List<DiscoveryPick>): String =
+    "Your taste expands with the natural evolution of genres"

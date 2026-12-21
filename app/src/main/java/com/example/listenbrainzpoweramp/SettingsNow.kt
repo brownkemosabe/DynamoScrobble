@@ -376,7 +376,7 @@ internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: L
         albumOrTitle = r.album.ifBlank { r.title },
         discogsToken = SecurePrefs.getSecret(this, "discogs_token"),
         cornerRadiusDp = 8,
-        hints = ArtHints(r.spotifyUri, r.recordingMbid),
+        hints = ArtHints(r.spotifyUri, r.recordingMbid, r.releaseMbid),
     )
     val badgeColor = when {
         r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
