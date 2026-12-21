@@ -58,6 +58,19 @@ internal fun SettingsActivity.selectDiscoverAllFilterSilently() {
     suppressDiscoverChipListener = false
 }
 
+/** Fetches (and remembers) the short description shown on a card's detail sheet. */
+internal suspend fun SettingsActivity.fetchAboutText(pick: DiscoveryPick, dgToken: String): String {
+    val key = AboutCache.key(pick.entityType, pick.artist, pick.title, pick.album)
+    AboutCache.get(key)?.let { return it }
+    val text = if (ReleaseAbout.wantsArtistBio(pick.entityType)) {
+        if (dgToken.isBlank()) "" else withContext(Dispatchers.IO) { discogsClient.fetchArtistBioSnippet(dgToken, pick.artist) }
+    } else {
+        ReleaseAbout.resolve(pick, discogsClient, dgToken)
+    }
+    AboutCache.put(key, text)
+    return text
+}
+
 internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     val dgToken = SecurePrefs.getSecret(this, "discogs_token")
     val dialog = BottomSheetDialog(this)
@@ -146,14 +159,23 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     setAbout(savedAbout.ifBlank { if (isHistory || ReleaseAbout.wantsArtistBio(pick.entityType)) "" else factsFallback })
     // Engine lines such as "A soul-jazz release on Blue Note." are short placeholders: a real description replaces them.
     val savedIsPlaceholder = savedAbout.length < 120 && !ReleaseAbout.wantsArtistBio(pick.entityType)
+    val aboutKey = AboutCache.key(pick.entityType, pick.artist, pick.title, pick.album)
     if (!isHistory && (savedAbout.isBlank() || savedIsPlaceholder)) {
-        lifecycleScope.launch {
-            val text = if (ReleaseAbout.wantsArtistBio(pick.entityType)) {
-                if (dgToken.isBlank()) "" else withContext(Dispatchers.IO) { discogsClient.fetchArtistBioSnippet(dgToken, pick.artist) }
-            } else {
-                ReleaseAbout.resolve(pick, discogsClient, dgToken)
+        val cached = AboutCache.get(aboutKey)
+        if (cached != null) setAbout(cached) else {
+            // Reserve the space so the sheet does not jump when the text arrives, and fade it in.
+            aboutTv.minLines = 3
+            lifecycleScope.launch {
+                val text = fetchAboutText(pick, dgToken)
+                if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                    aboutTv.minLines = 0
+                    if (text.isNotBlank()) {
+                        aboutTv.alpha = 0f
+                        setAbout(text)
+                        aboutTv.animate().alpha(1f).setDuration(150L).start()
+                    }
+                }
             }
-            if (dialog.isShowing && !isFinishing && !isDestroyed && text.isNotBlank()) setAbout(text)
         }
     }
 
@@ -908,6 +930,11 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 sec.findViewById<TextView>(R.id.tv_crate_section_sub).text = subtitle
                 sec.findViewById<TextView>(R.id.tv_crate_section_count).text = "${items.size}"
                 val rv = sec.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel)
+                // Descriptions for the first few cards load quietly one after another, so their sheets open with text.
+                val aboutItems = items.filter { it.entityType != "history" && PickText.parseDetail(it.editorialDetail).about.length < 120 }.take(3)
+                if (aboutItems.isNotEmpty()) lifecycleScope.launch {
+                    for (p in aboutItems) { if (isFinishing || isDestroyed) break; runCatching { fetchAboutText(p, dgToken) } }
+                }
                 items.take(6).forEach { p -> // the first screenful loads at once; the rest load as the row is scrolled
                     artRepo.prefetch(
                         scope = lifecycleScope,
@@ -1585,12 +1612,20 @@ internal fun SettingsActivity.showStreamerChooserSheet(
     }
     root.addView(heading)
     root.addView(sub)
+    // Compact chips, wrapping onto a second line when needed: the listener's streamers, regular YouTube, then web search.
+    val chips = com.google.android.material.chip.ChipGroup(this).apply {
+        isSingleLine = false
+        chipSpacingHorizontal = dp(8)
+        chipSpacingVertical = dp(4)
+        setPadding(0, 0, 0, dp(8))
+    }
     for (opt in options) {
-        val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = getString(R.string.ui_open_in, opt.label)
-            minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
+        val chip = com.google.android.material.chip.Chip(this).apply {
+            text = opt.label
+            isCheckable = false
+            chipMinHeight = dp(40).toFloat()
+            textSize = 14f
+            contentDescription = getString(R.string.ui_open_in, opt.label)
             setOnClickListener {
                 if (rememberBox.isChecked) {
                     val value = opt.packageName ?: "WEB"
@@ -1604,8 +1639,9 @@ internal fun SettingsActivity.showStreamerChooserSheet(
                 DynamoQaGate.verifyButtonAction("Open Streamer (${opt.label})", ok, DiscoveryEngine.buildPlaySearchQuery(artist, title, album, entityType))
             }
         }
-        root.addView(btn)
+        chips.addView(chip)
     }
+    root.addView(chips)
     root.addView(rememberBox)
     showScrollableSheet(dialog, root)
 }

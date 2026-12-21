@@ -94,6 +94,12 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.14 A fix that missed the saved copy (v0.443)
+- **Unknown artist survived the v0.441 fix.** Today's picks are saved and reused until midnight, so a selection made before the update kept the placeholder. Fix: a saved selection that names a placeholder is discarded and chosen again, and the picker's inputs are filtered too. Lesson: when a rule changes what may be chosen, saved choices made under the old rule need the same check.
+- **Play chooser.** It listed every installed streamer as a full-width button. It is now a row of small chips (installed music apps, regular YouTube, web search).
+- **Late descriptions.** Detail sheets fetched their text on open. The first cards of each row now fetch quietly, results are remembered for the session, and the sheet reserves space and fades the text in.
+- **Speed.** No measurable change was reported after 0.441/0.442. Each Discover section now logs how long it took, so the slow part can be read from the log instead of guessed.
+
 ### 1.13 Source policy and motion (v0.442)
 - **Which services may feed recommendations.** `SourcePolicy` lists each source with the result of reading its published terms (Dec 2026): ListenBrainz, MusicBrainz and Wikipedia verified; Last.fm and Discogs run on the listener's own key (their pages could not be read in review); Deezer restricted (its terms bar local copies of metadata and need approved access); Music Map has no published terms, so it is off until its operator confirms. Only verified or own-key sources are used, and the consensus ranking ignores the rest. Lesson: a source needs a recorded terms status before it earns a weight.
 - **Loading and motion.** Placeholder cards while Discover has nothing to show, a soft per-card tint behind covers that are still loading, a small rise when a view changes, and touch feedback on cards and buttons. All of it stops when Android's animation setting is off. Tab switches, cover fade-in and filter fades already existed and are unchanged.
@@ -112,6 +118,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.443 | Compact play chooser, YouTube option, saved-pick placeholder check | Fix what the first phone test showed. |
 | 0.442 | Ranked, terms-checked sources; loading placeholders and touch feedback | Recommendations from sources we can defend, and a Discover that feels responsive. |
 | 0.441 | Rotating Albums row, earlier refresh, faster covers | Fresh picks from fresh listening, and a quick first screen. |
 | 0.440 | Entry type label on Today in Music History cards | Readers should see at a glance whether an entry is a birthday, anniversary, death or event. |

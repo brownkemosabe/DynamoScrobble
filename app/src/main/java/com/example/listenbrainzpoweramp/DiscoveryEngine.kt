@@ -442,8 +442,9 @@ class DiscoveryEngine(
         val lanePermits = Semaphore(LANE_CONCURRENCY)
         fun <T> lane(name: String, block: suspend () -> List<T>): kotlinx.coroutines.Deferred<List<T>> = async(Dispatchers.IO) {
             lanePermits.withPermit {
+                val t0 = android.os.SystemClock.elapsedRealtime()
                 try {
-                    block()
+                    block().also { android.util.Log.i("DiscoveryEngine", "lane '$name' ${it.size} items in ${android.os.SystemClock.elapsedRealtime() - t0} ms") }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1649,13 +1650,20 @@ class DiscoveryEngine(
             ).firstOrNull { isInstalled(it) }?.let {
                 out.add(StreamerOption("YouTube Music", it, 0xFFFF2D2D.toInt()))
             }
+            listOf(
+                "com.google.android.youtube",
+                "app.morphe.android.youtube",
+                "app.revanced.android.youtube",
+            ).firstOrNull { isInstalled(it) }?.let {
+                out.add(StreamerOption("YouTube", it, 0xFFFF0000.toInt()))
+            }
             listOf("com.apple.android.music").firstOrNull { isInstalled(it) }?.let {
                 out.add(StreamerOption("Apple Music", it, 0xFFFA243C.toInt()))
             }
             listOf("com.aspiro.tidal").firstOrNull { isInstalled(it) }?.let {
                 out.add(StreamerOption("Tidal", it, 0xFF00FFFF.toInt()))
             }
-            out.add(StreamerOption("Web Search (Browser)", null, 0xFF5B9BD5.toInt()))
+            out.add(StreamerOption("Web search", null, 0xFF5B9BD5.toInt()))
             return out
         }
 
@@ -1743,6 +1751,17 @@ class DiscoveryEngine(
                 val intent = Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse("https://music.youtube.com/search?q=$encodedQuery"),
+                ).apply {
+                    setPackage(packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
+            }
+
+            if (packageName != null && packageName.contains("android.youtube") && !packageName.contains("music")) {
+                val intent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.youtube.com/results?search_query=$encodedQuery"),
                 ).apply {
                     setPackage(packageName)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

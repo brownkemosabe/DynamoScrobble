@@ -53,7 +53,12 @@ object DailyPicksStore {
 
     /** The stored selection for today, or null. Cheap (one preference read): safe on the main thread. */
     fun peekToday(context: Context): DailySelection? =
-        DailyPicker.decode(prefs(context).getString(KEY_SELECTION, null))?.takeIf { it.dateKey == todayKey() }
+        DailyPicker.decode(prefs(context).getString(KEY_SELECTION, null))
+            ?.takeIf { it.dateKey == todayKey() && !hasPlaceholder(it) }
+
+    /** A selection saved before placeholder names were excluded must be chosen again, not kept until midnight. */
+    internal fun hasPlaceholder(sel: DailySelection): Boolean =
+        TrackNormalizer.isPlaceholderArtist(sel.artist.name) || TrackNormalizer.isPlaceholderArtist(sel.album.artist)
 
     private fun isDismissed(sel: DailySelection, dismissed: Set<String>): Boolean =
         TrackNormalizer.buildKey(sel.artist.name, sel.artist.name) in dismissed ||
@@ -101,7 +106,7 @@ object DailyPicksStore {
         // Recommendations saved from Discover only feed the general fallback when there is no usable taste data.
         val general = profile.isEmpty
         val tasteArtists = if (!general) emptyList() else savedPicks
-            .filter { it.entityType == "artist" && (it.lane == "Recommended Artists" || it.lane == "Builds On") }
+            .filter { it.entityType == "artist" && (it.lane == "Recommended Artists" || it.lane == "Builds On") && !TrackNormalizer.isPlaceholderArtist(it.artist) }
             .map { TasteArtist(it.artist, it.genres.firstOrNull() ?: GenreVocab.fromTags(it.styles)) }
             .distinctBy { DailyPicker.artistKey(it.name) }
         val tasteAlbums = if (!general) emptyList() else savedPicks
@@ -120,7 +125,7 @@ object DailyPicksStore {
             tasteArtists = tasteArtists,
             tasteAlbums = tasteAlbums,
             taste = profile,
-            knownArtists = knownArtists,
+            knownArtists = knownArtists.filterNot { TrackNormalizer.isPlaceholderArtist(it.name) },
             knownAlbums = knownAlbums,
             artistStreakGenre = DailyPicker.streakGenre(meta, today) { it.artistGenre },
             albumStreakGenre = DailyPicker.streakGenre(meta, today) { it.albumGenre },

@@ -41,6 +41,9 @@
         <package android:name="tunein.player" />
         <package android:name="com.spotify.music" />
         <package android:name="com.spotify.lite" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="app.morphe.android.youtube" />
+        <package android:name="app.revanced.android.youtube" />
         <package android:name="com.apple.android.music" />
         <package android:name="com.apple.android.music.classical" />
         <package android:name="com.aspiro.tidal" />

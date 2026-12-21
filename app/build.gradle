@@ -11,8 +11,8 @@ android {
         applicationId "io.github.brownkemosabe.dynamoscrobble"
         minSdk 30
         targetSdk 35
-        versionCode 43
-        versionName "0.442"
+        versionCode 44
+        versionName "0.443"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
