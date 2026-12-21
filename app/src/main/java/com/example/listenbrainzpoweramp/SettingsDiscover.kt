@@ -311,6 +311,21 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     }
     root.addView(topRow)
     root.addView(aboutTv)
+    // Discogs asks for a credit and a link next to any of its data: artist profiles, Discogs-built picks and Discogs notes.
+    val discogsCredit = TextView(this).apply {
+        text = DiscogsTerms.CREDIT
+        textSize = 12f
+        setTextColor(getColor(R.color.app_text_secondary))
+        setPadding(0, 0, 0, dp(8))
+        setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DiscogsTerms.pageUrl(pick.discogsMasterId, pick.artist)))) }
+    }
+    fun updateCredit() {
+        val show = pick.discogsMasterId > 0L || (dgToken.isNotBlank() && ReleaseAbout.wantsArtistBio(pick.entityType)) || ReleaseAbout.fromDiscogs(pick)
+        discogsCredit.visibility = if (show) View.VISIBLE else View.GONE
+    }
+    updateCredit()
+    aboutTv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateCredit() }
+    root.addView(discogsCredit)
     root.addView(factsTv)
     root.addView(whyTv)
     root.addView(buttonRow(playBtn, listBtn))
@@ -464,7 +479,7 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     discoverFocusJob = lifecycleScope.launch {
         val picks = withContext(Dispatchers.IO) {
             val known = runCatching { db.getArtistPlayCounts().filterValues { it >= 3 }.keys }.getOrDefault(emptySet())
-            discoveryEngine.generateArtistDeepDivePicks(artist, lbToken, lfmKey, known)
+            discoveryEngine.generateArtistDeepDivePicks(artist, lbToken, known)
         }
         if (isFinishing || isDestroyed) return@launch
         if (picks.isNotEmpty()) {
@@ -501,8 +516,8 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
     }
 }
 
-/** Bump whenever pick generation, tagging or display rules change (11: genres on musician cards; 10: music-site entries and source links; 9: entry type label on Today in Music History cards; 8: stricter Today in Music History, drops saved picks built by the old filter; 7: plain-English history labels, event dates, new-release dates, daily reasons; 6: genres on history and artist picks, capped birthdays, daily picks; 5: source-free pick text, whole-sentence notes). */
-internal const val DISCOVER_CACHE_SCHEMA = 11
+/** Bump whenever pick generation, tagging or display rules change (12: no Discogs images; 11: genres on musician cards; 10: music-site entries and source links; 9: entry type label on Today in Music History cards; 8: stricter Today in Music History, drops saved picks built by the old filter; 7: plain-English history labels, event dates, new-release dates, daily reasons; 6: genres on history and artist picks, capped birthdays, daily picks; 5: source-free pick text, whole-sentence notes). */
+internal const val DISCOVER_CACHE_SCHEMA = 12
 
 /** [stamp] = false keeps the old "generated at" time (hiding one pick must not make old picks look fresh). */
 internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>, stamp: Boolean = true) {
@@ -556,7 +571,9 @@ internal fun SettingsActivity.loadSavedDiscoverPicks(): Pair<List<DiscoveryPick>
             ).takeIf { it.artist.isNotBlank() && it.title.isNotBlank() }
         }
     }.getOrDefault(emptyList())
-    return picks to prefs.getLong("discover_cache_at", 0L)
+    val savedAt = prefs.getLong("discover_cache_at", 0L)
+    val age = System.currentTimeMillis() - savedAt
+    return picks.map { DiscogsTerms.applyFreshness(it, age) } to savedAt
 }
 
 /** Opening Discover: show saved picks at once; refresh only if they are from an earlier day or over 2 hours old. */
@@ -673,7 +690,6 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                             discoveryEngine.generatePicks(
                                 lbUsername = lbUser,
                                 lbToken = lbToken,
-                                lastFmApiKey = if (forceNetwork || lbToken.isNotBlank()) lfmKey else "",
                                 discogsToken = dgToken,
                             )
                         }
@@ -710,7 +726,7 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                             val need = picks.filter { (it.entityType != "history" || isPerson(it)) && it.genres.isEmpty() &&
                                 ArtistGenre.resolve(if (isPerson(it)) HistoryKinds.personName(it.artist) else it.artist, { k -> tagsNow[k]?.tags }, canon).isBlank() }
                                 .map { if (isPerson(it)) HistoryKinds.personName(it.artist) else it.artist }.distinct().take(30)
-                            if (need.isNotEmpty()) tagEngine.enrichTopArtists(lastFmApiKey = lfmKey, artists = need, maxToFetch = 30)
+                            if (need.isNotEmpty()) tagEngine.enrichTopArtists(artists = need, maxToFetch = 30)
                         }
                     }
                 }

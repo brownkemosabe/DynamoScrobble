@@ -9,7 +9,7 @@ class SourcePolicyTest {
         assertFalse(SourcePolicy.allowed("Music Map"))
         assertFalse(SourcePolicy.allowed("Unknown Service"))
         assertTrue(SourcePolicy.allowed("ListenBrainz"))
-        assertTrue(SourcePolicy.allowed("Last.fm"))
+        assertFalse(SourcePolicy.allowed("Last.fm")) // reads are off; the app only sends scrobbles to it
     }
 
     @Test fun mergeIgnoresDisallowedSources() {
@@ -26,7 +26,7 @@ class SourcePolicyTest {
         val c = listOf(
             SimilarCandidate("One", "ListenBrainz", 0, 5),
             SimilarCandidate("Two", "ListenBrainz", 2, 5),
-            SimilarCandidate("Two", "Last.fm", 2, 5),
+            SimilarCandidate("Two", "MusicBrainz", 2, 5),
         )
         assertEquals("Two", SimilarArtistConsensus.merge(c, "Seed").first().name)
     }

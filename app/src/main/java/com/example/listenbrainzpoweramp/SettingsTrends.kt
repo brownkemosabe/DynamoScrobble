@@ -223,10 +223,8 @@ internal fun SettingsActivity.renderTrends() {
             autoEnrichedTrendsOnce = true
             lifecycleScope.launch {
                 val didEnrich = withContext(Dispatchers.IO) {
-                    val lfmKey = SecurePrefs.getSecret(this@renderTrends, "lfm_api_key")
-                    val dgToken = SecurePrefs.getSecret(this@renderTrends, "discogs_token")
                     val topNames = report.topArtists.take(15).map { it.name }
-                    tagEngine.enrichTopArtists(lfmKey, topNames, maxToFetch = 12, discogsToken = dgToken) > 0
+                    tagEngine.enrichTopArtists(topNames, maxToFetch = 12) > 0
                 }
                 if (didEnrich && !isFinishing && !isDestroyed) renderTrends()
             }
@@ -554,10 +552,8 @@ internal fun SettingsActivity.runSpotifyImport(uri: Uri) {
                 .take(25)
                 .map { it.value.first().artist }
             tagEngine.enrichTopArtists(
-                lastFmApiKey = SecurePrefs.getSecret(this@runSpotifyImport, "lfm_api_key"),
                 artists = topArtists,
                 maxToFetch = 25,
-                discogsToken = SecurePrefs.getSecret(this@runSpotifyImport, "discogs_token"),
             )
             res
         }
@@ -593,10 +589,8 @@ internal fun SettingsActivity.runAppleMusicImport(uri: Uri) {
                 .take(25)
                 .map { it.value.first().artist }
             tagEngine.enrichTopArtists(
-                lastFmApiKey = SecurePrefs.getSecret(this@runAppleMusicImport, "lfm_api_key"),
                 artists = topArtists,
                 maxToFetch = 25,
-                discogsToken = SecurePrefs.getSecret(this@runAppleMusicImport, "discogs_token"),
             )
             res
         }

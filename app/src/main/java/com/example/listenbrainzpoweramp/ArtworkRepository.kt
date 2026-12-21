@@ -384,7 +384,6 @@ class ArtworkRepository private constructor(context: Context) {
                     "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "track") },
                     "itunes" to { lookupItunesAlbumMeta(primary, targetAlbum) },
                     "deezer" to { if (SourcePolicy.allowed("Deezer")) lookupDeezerAlbumMeta(primary, targetAlbum) else null },
-                    "discogs" to { lookupDiscogsAlbumMeta(discogsToken, primary, targetAlbum) },
                 )
             }
 
@@ -675,29 +674,6 @@ class ArtworkRepository private constructor(context: Context) {
         return parseItunesAlbumJson(body, artist, albumOrTrack)
     }
 
-    private fun lookupDiscogsAlbumMeta(token: String, artist: String, album: String): ResolvedArtworkMeta? {
-        if (token.isBlank() || artist.isBlank()) return null
-        val aEnc = URLEncoder.encode(artist, "UTF-8")
-        val rEnc = URLEncoder.encode(album, "UTF-8")
-        val url = if (album.isNotBlank()) {
-            "https://api.discogs.com/database/search?artist=$aEnc&release_title=$rEnc&type=master&per_page=5"
-        } else {
-            "https://api.discogs.com/database/search?artist=$aEnc&type=master&sort=have&sort_order=desc&per_page=5"
-        }
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Discogs token=${token.trim()}")
-            .header("User-Agent", AppMeta.USER_AGENT)
-            .get().build()
-        ServiceGates.DISCOGS.awaitBlocking()
-        val body = runCatching {
-            httpClient.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string() else null
-            }
-        }.getOrNull() ?: return null
-        return parseDiscogsCoverJson(body, artist, album)
-    }
-
     /** Set when a lookup hit a network error or a rate limit/server error, so the miss is not cached as "no art exists". */
     private val lookupHadError = ThreadLocal<Boolean>()
 
@@ -915,20 +891,5 @@ class ArtworkRepository private constructor(context: Context) {
             null
         }.getOrNull()
 
-        fun parseDiscogsCoverJson(json: String, targetArtist: String = "", targetAlbum: String = ""): ResolvedArtworkMeta? = runCatching {
-            val arr = JSONObject(json).optJSONArray("results") ?: return null
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val cover = o.optString("cover_image", "").ifBlank { o.optString("thumb", "") }.trim()
-                if (cover.isBlank() || cover.endsWith("spacer.gif")) continue
-                // Discogs titles read "Artist - Album". Skip results that are not the artist/album asked for.
-                val title = o.optString("title", "")
-                if (!candidateMatches(targetArtist, targetAlbum, title.substringBefore(" - ", ""), title.substringAfter(" - ", title))) continue
-                val yr = o.optString("year", "").toIntOrNull() ?: 0
-                val genre = o.optJSONArray("genre")?.optString(0)?.trim().orEmpty()
-                return ResolvedArtworkMeta(imageUrl = cover, year = yr, genre = genre)
-            }
-            null
-        }.getOrNull()
     }
 }

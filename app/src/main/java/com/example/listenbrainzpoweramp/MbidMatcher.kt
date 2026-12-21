@@ -37,6 +37,7 @@ class MbidMatcher(
             MbidStore.Hit.KnownNone -> return null
             MbidStore.Hit.Miss -> {}
         }
+        // A scrobble waits at most TOTAL_BUDGET_MS for this; past that it is sent as it is.
         // Up to three tries inside one overall budget: as tagged, then with trailing tags such as "(CSN)" removed,
         // then with only the first named artist. The first try accepts an exact match only; later ones accept a title
         // match whose artist credit overlaps, and mark it partial.
@@ -49,17 +50,20 @@ class MbidMatcher(
         }
         var match: MbidMatch? = null
         var answered = false
+        var completed = false
         withTimeoutOrNull(TOTAL_BUDGET_MS) {
             for ((a, t, loose) in tries) {
                 val body = fetch(token, a, t) ?: continue
                 answered = true
-                match = (if (loose) parseLoose(body, artist, cleaned) else parse(body, artist, title)) ?: if (!loose) parseLoose(body, artist, cleaned) else null
+                match = if (loose) parseLoose(body, artist, cleaned) else parse(body, artist, title)
                 if (match != null) break
             }
+            completed = true
         }
         // Nothing answered (network error or rate limit): not proof of "no match", so nothing is cached.
         if (!answered) return null
-        store.put(key, match?.let { encode(it) } ?: "")
+        // A found match is kept; "no match" is kept only when every try finished, not when the time budget cut them short.
+        if (match != null) store.put(key, encode(match!!)) else if (completed) store.put(key, "")
         return match
     }
 
@@ -79,18 +83,22 @@ class MbidMatcher(
 
     companion object {
         const val LOOKUP_BUDGET_MS = 4_000L
-        const val TOTAL_BUDGET_MS = 8_000L
+        const val TOTAL_BUDGET_MS = 6_000L
 
+        private val CSNY = listOf("david crosby", "stephen stills", "graham nash", "neil young")
+        private val CSN = listOf("david crosby", "stephen stills", "graham nash")
         private val QUALIFIERS = setOf("live", "demo", "mono", "stereo", "edit", "mix", "remix", "acoustic", "instrumental", "version", "remaster", "remastered", "radio", "single", "album", "reprise", "alternate", "take")
         private val SPLIT = Regex("\\s*(?:/|&|,|\\+|\\band\\b|\\bfeat\\.?|\\bfeaturing\\b|\\bwith\\b)\\s*", RegexOption.IGNORE_CASE)
         private val TAIL_TAG = Regex("\\s*\\(([^()]{1,14})\\)\\s*$")
         // Group names and their members, so a group credit and a member credit can be recognised as the same circle.
         private val GROUPS = mapOf(
-            "crosby stills nash young" to listOf("crosby", "stills", "nash", "young"), "csny" to listOf("crosby", "stills", "nash", "young"),
-            "crosby stills nash" to listOf("crosby", "stills", "nash"), "csn" to listOf("crosby", "stills", "nash"),
-            "stills young band" to listOf("stills", "young"), "crosby nash" to listOf("crosby", "nash"),
-            "buffalo springfield" to listOf("stills", "young", "buffalo springfield"), "manassas" to listOf("stills", "manassas"),
+            "crosby stills nash young" to CSNY, "csny" to CSNY,
+            "crosby stills nash" to CSN, "csn" to CSN,
+            "stills young band" to listOf("stephen stills", "neil young"), "crosby nash" to listOf("david crosby", "graham nash"),
+            "buffalo springfield" to listOf("stephen stills", "neil young"), "manassas" to listOf("stephen stills"),
         )
+        // A credit that lists two or more of these surnames is a group credit; each surname then stands for the full name.
+        private val SURNAMES = mapOf("crosby" to "david crosby", "stills" to "stephen stills", "nash" to "graham nash", "young" to "neil young")
 
         fun parse(json: String, artist: String, title: String): MbidMatch? = runCatching {
             val o = JSONObject(json)
@@ -115,19 +123,22 @@ class MbidMatcher(
             if (tag.isBlank() || tag.split(" ").any { it in QUALIFIERS }) return t
             val names = artistParts(artist)
             val names2 = names + names.flatMap { it.split(" ") } + GROUPS.keys
-            val acronym = m.groupValues[1].let { it.length in 2..5 && it.all { c -> c.isUpperCase() } }
-            return if (tag in names2 || acronym) t.removeRange(m.range).trim() else t
+            return if (tag in names2) t.removeRange(m.range).trim() else t
         }
 
-        private fun expand(parts: List<String>): Set<String> = parts.flatMap { p -> listOf(p) + (GROUPS[p] ?: emptyList()) }.toSet()
+        /** The names a credit stands for: its parts, group aliases, and (for a group credit) each member's full name. */
+        private fun expand(parts: List<String>): Set<String> {
+            val out = parts.toMutableSet()
+            parts.forEach { p -> GROUPS[p]?.let { out.addAll(it) } }
+            val surnames = parts.filter { it in SURNAMES }
+            if (surnames.size >= 2) surnames.forEach { out.add(SURNAMES.getValue(it)) }
+            return out
+        }
 
-        private fun sameName(a: String, b: String) = a == b ||
-            (b.length >= 5 && a.endsWith(" $b")) || (a.length >= 5 && b.endsWith(" $a"))
-
-        /** True when the two credits share at least one name, group members included. */
+        /** True when the two credits share at least one whole name. A shared surname or last word alone is never enough. */
         fun creditsOverlap(ours: String, theirs: String): Boolean {
             val x = expand(artistParts(ours)); val y = expand(artistParts(theirs))
-            return x.any { a -> y.any { b -> sameName(a, b) } }
+            return x.any { it in y }
         }
 
         /** Looser match: the title is exact (after tag clean-up) and the artist credits overlap. Marked partial. */

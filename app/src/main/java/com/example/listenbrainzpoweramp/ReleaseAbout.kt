@@ -17,7 +17,17 @@ import java.util.concurrent.TimeUnit
  * The artist's biography is never used for an album or a track.
  */
 object ReleaseAbout {
-    private val cache = ConcurrentHashMap<String, String>()
+    private val cache = ConcurrentHashMap<String, Pair<Long, String>>()
+    /** Keys whose text came from Discogs, so the sheet can credit it. */
+    private val discogsKeys: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap())
+
+    private fun keyFor(pick: DiscoveryPick): String {
+        val alb = pick.album.ifBlank { if (pick.entityType == "album") pick.title else "" }
+        return "${TrackNormalizer.normalizeArtist(pick.artist)}|${TrackNormalizer.normalizeTitle(pick.title)}|${TrackNormalizer.normalizeTitle(alb)}"
+    }
+
+    /** True when the text last resolved for this pick came from Discogs. */
+    fun fromDiscogs(pick: DiscoveryPick): Boolean = keyFor(pick) in discogsKeys
     private val http = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
 
@@ -62,7 +72,7 @@ object ReleaseAbout {
         if (wantsArtistBio(pick.entityType) || pick.entityType == "history") return@withContext ""
         val albumTitle = pick.album.ifBlank { if (pick.entityType == "album") pick.title else "" }
         val key = "${TrackNormalizer.normalizeArtist(pick.artist)}|${TrackNormalizer.normalizeTitle(pick.title)}|${TrackNormalizer.normalizeTitle(albumTitle)}"
-        cache[key]?.let { return@withContext it }
+        cache[key]?.takeIf { System.currentTimeMillis() - it.first <= DiscogsTerms.MAX_AGE_MS }?.let { return@withContext it.second }
         var text = ""
         if (pick.entityType != "album") {
             for (t in songTitleCandidates(pick.artist, pick.title)) {
@@ -81,8 +91,9 @@ object ReleaseAbout {
             else runCatching { discogs.findMasterId(discogsToken, pick.artist, albumTitle) }.getOrDefault(0L)
             val notes = if (id > 0L) runCatching { discogs.fetchAlbumNotes(discogsToken, id) }.getOrNull() else null
             text = notes?.recordingNote.orEmpty()
+            if (text.isNotBlank()) discogsKeys.add(key)
         }
-        if (text.isNotBlank()) cache[key] = text
+        if (text.isNotBlank()) cache[key] = System.currentTimeMillis() to text
         text
     }
 

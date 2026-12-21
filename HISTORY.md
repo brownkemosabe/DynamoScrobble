@@ -125,6 +125,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.446 | Terms review: Last.fm send-only, Discogs credit and limits | Be compliant with the terms of the services we use. |
 | 0.445 | Partial ID matching, history write-back, faster Deep Cuts | Exact-only matching missed tagged and group-credit tracks. |
 | 0.444 | Faster Discover, ID matching at send, direct covers, source re-ranking | Measured the slow part and fixed it; matched local scrobbles. |
 | 0.443 | Compact play chooser, YouTube option, saved-pick placeholder check | Fix what the first phone test showed. |

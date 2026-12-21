@@ -79,7 +79,7 @@
     <string name="log_activity_log">Activity Log</string>
     <string name="log_copy">Copy</string>
     <string name="lastfm_connect_last_fm">Connect Last.fm</string>
-    <string name="lastfm_last_fm_requires_an_api_key_shared" formatted="false">Last.fm requires an API Key &amp; Shared Secret. ListenBrainz Trends &amp; Discover work 100% free without Last.fm.</string>
+    <string name="lastfm_last_fm_requires_an_api_key_shared" formatted="false">Last.fm is used only to send your scrobbles, which needs your own API Key &amp; Shared Secret. Nothing is read back from Last.fm. ListenBrainz Trends &amp; Discover work 100% free without it.</string>
     <string name="lastfm_get_api_key_at_last_fm_api">Get API Key</string>
     <string name="lastfm_last_fm_api_key">Last.fm API Key</string>
     <string name="lastfm_last_fm_shared_secret">Last.fm Shared Secret</string>
@@ -95,7 +95,7 @@
     <string name="howto_got_it">Got it</string>
     <string name="ui_syncing_queued_listens">Syncing queued listens...</string>
     <string name="ui_importing_spotify_streaming_hi">Importing Spotify streaming history...</string>
-    <string name="ui_connect_listenbrainz_or_last_f">Connect ListenBrainz or Last.fm first</string>
+    <string name="ui_connect_listenbrainz_or_last_f">Connect ListenBrainz first</string>
     <string name="ui_starting_history_sync">Starting history sync...</string>
     <string name="ui_synced_new_plays">Synced (+%1$s new) • %2$s plays</string>
     <string name="ui_independent_explore_mode_0_per">Independent Explore mode (0 personal plays cached). Tap any style or genre below, or tap Sync.</string>
@@ -196,7 +196,6 @@
     <string name="ui_settings_back">Back to listening</string>
     <string name="ui_deep_cuts">Deep Cuts</string>
     <string name="ui_digging_deep_cuts">Digging deep cuts from your archive &amp; classic labels...</string>
-    <string name="ui_syncing_lastfm">Syncing Last.fm listening history...</string>
     <string name="ui_syncing_listenbrainz">Syncing ListenBrainz listening history...</string>
     <string name="ui_connect_lastfm_first">Connect Last.fm in Settings first</string>
     <string name="history_title">Listening History</string>
@@ -234,7 +233,6 @@
     <!-- v0.433: counts, exports, backup, notes, walkthrough -->
     <string name="prefs_sync_lb_summary">Pull recent plays from ListenBrainz into Trends</string>
     <string name="prefs_sync_lb_backfill_summary">Pull your entire older archive from ListenBrainz</string>
-    <string name="prefs_sync_lastfm_summary">Pull recent plays from your connected Last.fm account</string>
     <string name="prefs_import_spotify_summary">Load your Spotify export (ZIP or JSON) into Trends &amp; Discover</string>
     <string name="prefs_import_apple_summary">Load your Apple Music Play Activity CSV or ZIP export</string>
 

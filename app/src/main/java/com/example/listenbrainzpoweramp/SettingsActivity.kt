@@ -212,9 +212,9 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(R.layout.settings_activity)
 
         db = DynamoDbHelper.get(this)
-        tagEngine = TagEnrichmentEngine(this, db, lastFmClient, discogsClient)
+        tagEngine = TagEnrichmentEngine(this, db, discogsClient)
         syncManager = HistorySyncManager(this, db)
-        discoveryEngine = DiscoveryEngine(this, db, lastFmClient, discogsClient, tagEngine)
+        discoveryEngine = DiscoveryEngine(this, db, discogsClient, tagEngine)
 
         val root = findViewById<View>(R.id.root_container)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -1067,39 +1067,12 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    fun triggerLastFmHistorySync() {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
-        val lfmUser = prefs.getString("lfm_username", "").orEmpty().trim()
-        if (lfmKey.isBlank() || lfmUser.isBlank()) {
-            Toast.makeText(this, getString(R.string.ui_connect_lastfm_first), Toast.LENGTH_SHORT).show()
-            return
-        }
-        Toast.makeText(this, getString(R.string.ui_syncing_lastfm), Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            val (msg, total) = withContext(Dispatchers.IO) {
-                val res = syncManager.syncLastFmRecent(lastFmClient, lfmKey, lfmUser, maxPages = 10)
-                res.message to db.historyCount()
-            }
-            if (isFinishing || isDestroyed) return@launch
-            val display = summaryWithLiveCount(msg, total)
-            prefs.edit().putString("last_lfm_sync_summary", msg).apply()
-            tvTrendsSyncStatus.text = display
-            Toast.makeText(this@SettingsActivity, display, Toast.LENGTH_LONG).show()
-            (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
-            renderNowLiveHistory()
-            renderTrends()
-        }
-    }
-
     fun triggerHistorySync() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
         val lbToken = getEffectiveLbToken()
-        val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
-        val lfmUser = prefs.getString("lfm_username", "").orEmpty().trim()
 
-        if (lbUser.isBlank() && lfmUser.isBlank()) {
+        if (lbUser.isBlank()) {
             Toast.makeText(this, getString(R.string.ui_connect_listenbrainz_or_last_f), Toast.LENGTH_SHORT).show()
             return
         }
@@ -1122,10 +1095,6 @@ class SettingsActivity : AppCompatActivity() {
                     totalIns += rec.inserted
                     if (!rec.done) BackgroundJobs.scheduleLbSyncNow(this@SettingsActivity)
                 }
-                if (lfmKey.isNotBlank() && lfmUser.isNotBlank()) {
-                    val lfmRes = syncManager.syncLastFmRecent(lastFmClient, lfmKey, lfmUser, maxPages = 3)
-                    totalIns += lfmRes.inserted
-                }
                 val now = System.currentTimeMillis() / 1000L
                 val thirtyDaysAgo = now - (30L * 86_400L)
                 val recentTop = db.queryHistorySince(thirtyDaysAgo, limit = 3_000)
@@ -1140,10 +1109,8 @@ class SettingsActivity : AppCompatActivity() {
                     .map { it.value.first().artist }
                 val topArtists = (recentTop + allTimeTop).distinct().take(30)
                 tagEngine.enrichTopArtists(
-                    lastFmApiKey = lfmKey,
                     artists = topArtists,
                     maxToFetch = 30,
-                    discogsToken = SecurePrefs.getSecret(this@SettingsActivity, "discogs_token"),
                 )
                 totalIns to db.historyCount()
             }
@@ -1433,10 +1400,6 @@ class SettingsActivity : AppCompatActivity() {
                 (activity as? SettingsActivity)?.runFullBackfillSync(fromSettings = true)
                 true
             }
-            findPreference<Preference>("sync_lastfm_history")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.triggerLastFmHistorySync()
-                true
-            }
             findPreference<Preference>("import_spotify_zip")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchSpotifyZipPicker()
                 true
@@ -1684,9 +1647,6 @@ class SettingsActivity : AppCompatActivity() {
                 findPreference<Preference>("sync_lb_backfill")?.summary =
                     stored("last_lb_backfill_summary")?.let { summaryWithLiveCount(it, count) }
                         ?: getString(R.string.prefs_sync_lb_backfill_summary)
-                findPreference<Preference>("sync_lastfm_history")?.summary =
-                    stored("last_lfm_sync_summary")?.let { summaryWithLiveCount(it, count) }
-                        ?: getString(R.string.prefs_sync_lastfm_summary)
                 findPreference<Preference>("export_list_jspf")?.summary =
                     stored("last_jspf_export_summary") ?: getString(R.string.jspf_row_summary)
                 findPreference<Preference>("import_spotify_zip")?.summary =

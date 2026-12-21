@@ -705,7 +705,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                                         val sendPayload = if (p.recordingMbid.isBlank()) {
                                             val m = runCatching { mbidMatcher.resolve(token, p.artistName, p.trackName) }.getOrNull()
                                             ServiceStatusStore.log("ID match (" + (if (m?.found == true) (if (m.partial) "partial" else "found") else "none") + "): $trackLabel")
-                                            if (m != null && m.found) runCatching { db.writeBackMbids(p.artistName, p.trackName, m.recordingMbid, "") }
+                                            if (m != null && m.found && !m.partial) runCatching { db.writeBackMbids(p.artistName, p.trackName, m.recordingMbid, "") }
                                             if (m != null && m.found) p.copy(
                                                 recordingMbid = m.recordingMbid,
                                                 releaseMbid = p.releaseMbid.ifBlank {
@@ -713,7 +713,8 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                                                     // Take the release only when it is the album being played, not a compilation or single.
                                                     if (p.releaseName.isNotBlank() && TrackNormalizer.normalizeTitle(m.releaseName) == TrackNormalizer.normalizeTitle(p.releaseName)) m.releaseMbid else ""
                                                 },
-                                                artistMbids = p.artistMbids.ifEmpty { m.artistMbids },
+                                                // A partial match is another credit's recording: it supplies the recording id only, never artist or release ids.
+                                                artistMbids = if (m.partial) p.artistMbids else p.artistMbids.ifEmpty { m.artistMbids },
                                             ) else p
                                         } else p
                                         when (val res = lbClient.submitSingleAndFlushQueue(token, sendPayload)) {

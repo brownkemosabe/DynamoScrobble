@@ -523,54 +523,6 @@ class HistorySyncManager(
             })
         }
 
-    suspend fun syncLastFmRecent(
-        client: LastFmClient,
-        apiKey: String,
-        username: String,
-        maxPages: Int = 5,
-        onProgress: (String) -> Unit = {},
-    ): HistorySyncResult {
-        if (apiKey.isBlank() || username.isBlank()) {
-            return HistorySyncResult(0, 0, "Connect Last.fm first")
-        }
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        val savedCursor = prefs.getLong("lfm_last_synced_ts", 0L)
-        val fromSec = (if (savedCursor > 0L) savedCursor else db.latestHistoryTs("Last.fm")).takeIf { it > 0L }
-        var fetched = 0
-        var inserted = 0
-        var newestSeen = savedCursor
-        var rateLimited = false
-        var errMsg = ""
-        for (page in 1..maxPages) {
-            onProgress("Syncing Last.fm page $page ($fetched fetched)...")
-            val res = client.getRecentTracksPage(apiKey, username, limit = 200, page = page, fromSec = fromSec)
-            if (res.rateLimited) {
-                rateLimited = true
-                errMsg = res.errorMessage
-                break
-            }
-            if (res.errorMessage.isNotBlank() && res.rows.isEmpty()) {
-                errMsg = res.errorMessage
-                break
-            }
-            if (res.rows.isEmpty()) break
-            fetched += res.rows.size
-            res.rows.maxOfOrNull { it.listenedAt }?.let { if (it > newestSeen) newestSeen = it }
-            inserted += db.insertHistoryBatch(res.rows, dedupWindowSec = 120L)
-            if (page >= res.totalPages || res.rows.size < 200) break
-            delay(450L)
-        }
-        if (newestSeen > savedCursor && !rateLimited && errMsg.isBlank()) {
-            prefs.edit().putLong("lfm_last_synced_ts", newestSeen).apply()
-        }
-        val msg = when {
-            rateLimited -> "Last.fm rate limit reached - saved $inserted new plays so far. Try again in a minute."
-            errMsg.isNotBlank() && fetched == 0 -> errMsg
-            else -> "Last.fm: +$inserted new (${fetched - inserted} already cached)"
-        }
-        return HistorySyncResult(fetched, inserted, msg)
-    }
-
     companion object {
         const val KEY_EXPECTED = "lb_expected_remote_count"
         const val KEY_CURSOR = "lb_reconcile_cursor"

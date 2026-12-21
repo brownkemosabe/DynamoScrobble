@@ -14,7 +14,6 @@ data class EnaoCoord(val x: Double, val y: Double, val cluster: String)
 class TagEnrichmentEngine(
     private val context: Context,
     private val db: DynamoDbHelper,
-    private val lastFmClient: LastFmClient = LastFmClient(),
     private val discogsClient: DiscogsClient = DiscogsClient(),
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -37,11 +36,10 @@ class TagEnrichmentEngine(
     }.getOrDefault(emptyMap())
 
     suspend fun enrichTopArtists(
-        lastFmApiKey: String,
         artists: List<String>,
         maxToFetch: Int = 25,
-        discogsToken: String = "",
     ): Int {
+        purgeLegacyTagsOnce()
         var fetched = 0
         val now = System.currentTimeMillis() / 1000L
         val ttl = 30L * 24L * 3600L
@@ -51,50 +49,26 @@ class TagEnrichmentEngine(
             val norm = TrackNormalizer.normalizeArtist(artist)
             if (norm.isBlank()) continue
             val existing = db.getArtistTags(norm)
-            val alreadyHasDiscogs = existing?.enaoCluster?.endsWith("|dg") == true
             // An artist that had no tags is not asked again for a week (otherwise every refresh repeats the same calls).
             if (existing != null && existing.tags.isEmpty() && (now - existing.updatedAt) < 7L * 24L * 3600L) continue
-            if (existing != null && (now - existing.updatedAt) < ttl && existing.tags.isNotEmpty() &&
-                (discogsToken.isBlank() || alreadyHasDiscogs)
-            ) {
+            if (existing != null && (now - existing.updatedAt) < ttl && existing.tags.isNotEmpty()) {
                 continue
             }
 
             val primary = TrackNormalizer.primaryArtist(artist)
-            val discogsResult = if (discogsToken.isNotBlank()) {
-                discogsClient.lookupGenresAndStylesWithStatus(discogsToken, primary)
-            } else {
-                DiscogsLookupResult(emptyList(), ok = true)
-            }
-            if (discogsResult.rateLimited) {
-                delay(4_000L)
-            }
-
-            val rawTags = if (lastFmApiKey.isNotBlank()) {
-                fetched += 1
-                delay(350L)
-                discogsResult.tags + lastFmClient.getArtistTopTags(lastFmApiKey, primary)
-            } else {
-                fetched += 1
-                ServiceGates.MUSICBRAINZ.await() // shared MusicBrainz pacing (1 request per 1.1 s across the app)
-                discogsResult.tags + fetchMusicBrainzArtistTags(primary)
-            }
+            // Stored tags come only from MusicBrainz (open data). Discogs genres and styles are shown live, never kept.
+            fetched += 1
+            ServiceGates.MUSICBRAINZ.await() // shared MusicBrainz pacing (1 request per 1.1 s across the app)
+            val rawTags = fetchMusicBrainzArtistTags(primary)
             val cleaned = cleanFolksonomyTags(rawTags)
-            if (cleaned.isEmpty() && !discogsResult.ok) {
-                continue // Do not poison 30-day cache on transient/429 failure
-            }
-            val mergedTags = if (existing != null && existing.tags.isNotEmpty()) {
+                        val mergedTags = if (existing != null && existing.tags.isNotEmpty()) {
                 (cleaned + existing.tags).distinct()
             } else {
                 cleaned
             }
             val coord = findEnaoCoord(mergedTags)
             val baseCluster = coord?.cluster.orEmpty()
-            val clusterTag = if (discogsToken.isNotBlank() && discogsResult.ok && discogsResult.tags.isNotEmpty()) {
-                "${baseCluster}|dg"
-            } else {
-                baseCluster
-            }
+            val clusterTag = baseCluster
             db.upsertArtistTags(
                 ArtistTagsEntry(
                     normArtist = norm,
@@ -109,6 +83,13 @@ class TagEnrichmentEngine(
             )
         }
         return fetched
+    }
+
+    /** Tags stored before v0.446 may hold Discogs or Last.fm data, which may not be kept. Clear them once; they refill from MusicBrainz. */
+    private fun purgeLegacyTagsOnce() {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        if (prefs.getBoolean("tags_open_only_v1", false)) return
+        runCatching { db.clearArtistTags() }.onSuccess { prefs.edit().putBoolean("tags_open_only_v1", true).apply() }
     }
 
     private fun fetchMusicBrainzArtistTags(artist: String): List<String> {

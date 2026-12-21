@@ -36,11 +36,9 @@ object MbidAudit {
         if (token.isBlank() || !due(prefs.getLong("mbid_audit_last", 0L), nowMs)) return
         val pairs = spread(db.queryUnmatchedRecent(nowMs / 1000L - 30L * 86_400L, BATCH * 10), perArtist = 3, limit = BATCH)
         var matched = 0
-        var idx = 0
         for ((artist, title) in pairs) {
             val m = runCatching { matcher.resolve(token, artist, title) }.getOrNull()
-            if (matched + 0 == 0 && idx++ < 8 && m?.found != true) ServiceStatusStore.log("Match check miss: $artist - $title -> ${matcher.lastDiag}")
-            if (m?.found == true) { matched++; runCatching { db.writeBackMbids(artist, title, m.recordingMbid, "") } }
+            if (m?.found == true) { matched++; if (!m.partial) runCatching { db.writeBackMbids(artist, title, m.recordingMbid, "") } }
             delay(1_200L)
         }
         if (pairs.isNotEmpty()) ServiceStatusStore.log("Match check sample: ${pairs.first().first} - ${pairs.first().second} -> ${matcher.lastDiag}")

@@ -75,7 +75,6 @@ private val GENRE_GROUP_TAGS = mapOf(
 class DiscoveryEngine(
     private val context: Context,
     private val db: DynamoDbHelper,
-    private val lastFmClient: LastFmClient = LastFmClient(),
     private val discogsClient: DiscogsClient = DiscogsClient(),
     private val tagEngine: TagEnrichmentEngine = TagEnrichmentEngine(context, db),
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -291,13 +290,12 @@ class DiscoveryEngine(
     suspend fun generateArtistDeepDivePicks(
         artist: String,
         lbToken: String,
-        lastFmApiKey: String = "",
         knownArtistKeys: Set<String> = emptySet(),
     ): List<DiscoveryPick> = coroutineScope {
         val primary = TrackNormalizer.primaryArtist(artist).ifBlank { artist.trim() }
         if (primary.isBlank()) return@coroutineScope emptyList()
         val similar = async {
-            runCatching { consensusSimilarArtists(primary, lastFmApiKey, emptySet(), { null }, limit = 16) }.getOrDefault(emptyList())
+            runCatching { consensusSimilarArtists(primary, emptySet(), { null }, limit = 16) }.getOrDefault(emptyList())
         }
         val radio = async {
             if (lbToken.isBlank()) emptyList()
@@ -376,7 +374,6 @@ class DiscoveryEngine(
     suspend fun generatePicks(
         lbUsername: String,
         lbToken: String,
-        lastFmApiKey: String,
         discogsToken: String = "",
     ): List<DiscoveryPick> = kotlinx.coroutines.coroutineScope {
         val picks = mutableListOf<DiscoveryPick>()
@@ -488,7 +485,7 @@ class DiscoveryEngine(
                 for (chunk in seedArtistsForRecs.chunked(3)) {
                     if (recKeys.size >= 20) break
                     val perSeed = chunk.map { seedArt ->
-                        async { runCatching { consensusSimilarArtists(seedArt, lastFmApiKey, knownArtistKeys, artistEnao, limit = 16) }.getOrDefault(emptyList()) }
+                        async { runCatching { consensusSimilarArtists(seedArt, knownArtistKeys, artistEnao, limit = 16) }.getOrDefault(emptyList()) }
                     }.awaitAll()
                     for ((i, seedArt) in chunk.withIndex()) {
                         if (recKeys.size >= 20) break
@@ -644,90 +641,48 @@ class DiscoveryEngine(
         // 3 + 3b. BUILDS ON (similar artists / tracks) and the SONIC BRIDGE
         val buildsLane = lane("builds-on") {
             val out = mutableListOf<DiscoveryPick>()
-            if (lastFmApiKey.isNotBlank()) {
-                val recentTopArtists = seedRows
-                    .groupBy { it.normArtist }
-                    .entries.sortedByDescending { it.value.size }
-                    .take(5)
-                    .map { it.value.first().artist }
-                val perSeed = kotlinx.coroutines.coroutineScope {
-                    recentTopArtists.chunked(3).flatMap { chunk ->
-                        chunk.map { seedArtist ->
-                            async {
-                                val res = mutableListOf<DiscoveryPick>()
-                                val seedGenres = artistTagsMap[TrackNormalizer.normalizeArtist(seedArtist)]?.tags?.take(2)?.joinToString(", ").orEmpty()
-                                val similars = lastFmClient.getSimilarArtists(lastFmApiKey, TrackNormalizer.primaryArtist(seedArtist), limit = 15)
-                                val lateralArtists = similars.filter { it.matchScore in 0.20..0.58 }.take(3)
-                                for (sim in lateralArtists) {
-                                    delay(250L)
-                                    val topTracks = lastFmClient.getArtistTopTracks(lastFmApiKey, sim.name, limit = 6)
-                                    val pickTrack = topTracks.firstOrNull { TrackNormalizer.buildKey(it.artist, it.title) !in allPlayedKeys }
-                                    if (pickTrack != null) {
-                                        res.add(
-                                            DiscoveryPick(
-                                                artist = pickTrack.artist,
-                                                title = pickTrack.title,
-                                                album = "",
-                                                lane = "Builds On",
-                                                reason = if (seedGenres.isNotBlank()) {
-                                                    "Because you listen to $seedArtist ($seedGenres)"
-                                                } else {
-                                                    "Because you listen to $seedArtist (${(sim.matchScore * 100).toInt()}% similar)"
-                                                },
-                                                recordingMbid = pickTrack.mbid,
-                                            )
-                                        )
-                                    }
-                                }
-                                res.toList()
-                            }
-                        }.awaitAll()
-                    }
-                }
-                perSeed.forEach { out.addAll(it) }
-            } else {
-                // Zero-key lateral discovery: cross-referenced similar artists and radio
-                val seeds = trends30d.topArtists.take(3).map { it.name }
-                val perSeed = kotlinx.coroutines.coroutineScope {
-                    seeds.map { seedArtist ->
-                        async { runCatching { consensusSimilarArtists(seedArtist, lastFmApiKey, knownArtistKeys, artistEnao, limit = 5) }.getOrDefault(emptyList()) }
-                    }.awaitAll()
-                }
-                for ((i, seedArtist) in seeds.withIndex()) {
-                    perSeed[i].forEach { sim ->
-                        val g = genreOfArtist(sim.name)
-                        out.add(
-                            DiscoveryPick(
-                                artist = sim.name,
-                                title = sim.name,
-                                album = "",
-                                lane = "Builds On",
-                                reason = PickText.similarTo(seedArtist),
-                                entityType = "artist",
-                                genres = if (g.isNotBlank()) listOf(g) else emptyList(),
-                            )
-                        )
-                    }
-                }
-                if (lbToken.isNotBlank()) {
-                    val topTheme = trends30d.pillars.firstOrNull { it.name != "Unclassified" && it.name in GENRE_GROUP_TAGS }
-                    val themeTag = when (topTheme?.name) {
-                        null -> topGenreHint?.lowercase(java.util.Locale.US) ?: "jazz"
-                        else -> GENRE_GROUP_TAGS.getValue(topTheme.name)
-                    }
-                    out.addAll(
-                        fetchLbRadioPrompt(
-                            prompt = "tag:($themeTag)",
-                            reason = PickText.becauseYouLove(topTheme?.name, themeTag),
+            // Zero-key lateral discovery: cross-referenced similar artists and radio
+            val seeds = trends30d.topArtists.take(3).map { it.name }
+            val perSeed = kotlinx.coroutines.coroutineScope {
+                seeds.map { seedArtist ->
+                    async { runCatching { consensusSimilarArtists(seedArtist, knownArtistKeys, artistEnao, limit = 5) }.getOrDefault(emptyList()) }
+                }.awaitAll()
+            }
+            for ((i, seedArtist) in seeds.withIndex()) {
+                perSeed[i].forEach { sim ->
+                    val g = genreOfArtist(sim.name)
+                    out.add(
+                        DiscoveryPick(
+                            artist = sim.name,
+                            title = sim.name,
+                            album = "",
                             lane = "Builds On",
-                            mode = "easy",
-                            token = lbToken,
-                            excludeKeys = allPlayedKeys,
-                            limit = 6,
+                            reason = PickText.similarTo(seedArtist),
+                            entityType = "artist",
+                            genres = if (g.isNotBlank()) listOf(g) else emptyList(),
                         )
                     )
                 }
             }
+            if (lbToken.isNotBlank()) {
+                val topTheme = trends30d.pillars.firstOrNull { it.name != "Unclassified" && it.name in GENRE_GROUP_TAGS }
+                val themeTag = when (topTheme?.name) {
+                    null -> topGenreHint?.lowercase(java.util.Locale.US) ?: "jazz"
+                    else -> GENRE_GROUP_TAGS.getValue(topTheme.name)
+                }
+                out.addAll(
+                    fetchLbRadioPrompt(
+                        prompt = "tag:($themeTag)",
+                        reason = PickText.becauseYouLove(topTheme?.name, themeTag),
+                        lane = "Builds On",
+                        mode = "easy",
+                        token = lbToken,
+                        excludeKeys = allPlayedKeys,
+                        limit = 6,
+                    )
+                )
+            }
+
             // 3b. SONIC BRIDGE: midpoint genre between your #1 and another top artist on the Every Noise map
             if (lbToken.isNotBlank() && trends30d.topArtists.size >= 2) {
                 val a1 = trends30d.topArtists[0].name
@@ -1152,7 +1107,6 @@ class DiscoveryEngine(
      */
     suspend fun consensusSimilarArtists(
         seed: String,
-        lastFmApiKey: String,
         exclude: Set<String>,
         enaoLookup: (String) -> EnaoCoord?,
         limit: Int = 6,
@@ -1164,15 +1118,9 @@ class DiscoveryEngine(
         // The four sources are independent, so ask them at the same time; results are added in a fixed order.
         kotlinx.coroutines.coroutineScope {
             val lb = async { runCatching { similarFromListenBrainz(primary) }.getOrDefault(emptyList()) }
-            val lfm = async {
-                if (lastFmApiKey.isNotBlank()) {
-                    runCatching { lastFmClient.getSimilarArtists(lastFmApiKey, primary, limit = 20).map { it.name } }.getOrDefault(emptyList())
-                } else emptyList()
-            }
             val mm = async { if (SourcePolicy.allowed("Music Map")) runCatching { similarFromMusicMap(primary) }.getOrDefault(emptyList()) else emptyList() }
             val dz = async { if (SourcePolicy.allowed("Deezer")) runCatching { fetchDeezerRelatedArtists(primary, limit = 8).map { it.artist } }.getOrDefault(emptyList()) else emptyList() }
             add("ListenBrainz", lb.await())
-            if (lastFmApiKey.isNotBlank()) add("Last.fm", lfm.await())
             add("Music Map", mm.await())
             add("Deezer", dz.await())
         }

@@ -11,11 +11,6 @@
             app:summary="Pull your entire older archive from ListenBrainz" />
 
         <Preference
-            app:key="sync_lastfm_history"
-            app:title="Sync Last.fm history"
-            app:summary="Pull recent plays from your connected Last.fm account" />
-
-        <Preference
             app:key="import_spotify_zip"
             app:title="Import Spotify history &amp; followed artists"
             app:summary="Choose your Spotify data export (ZIP or JSON files)" />

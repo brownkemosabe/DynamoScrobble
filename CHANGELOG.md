@@ -2,6 +2,17 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.446] - 2026-12-21
+### What's New
+- Last.fm is now send-only: it receives your scrobbles and nothing is read back. Similar artists, Last.fm tags and Last.fm history sync are gone.
+- Discogs use follows its API terms: no Discogs images, a "Data provided by Discogs" link on detail sheets, a non-affiliation notice in Credits, and Discogs genres and styles on saved picks clear after six hours.
+- Stored artist tags now come only from MusicBrainz. Older stored tags are cleared once and refill.
+- Discover's Builds On row uses MusicBrainz, ListenBrainz and Wikipedia sources.
+
+### Bug Fixes
+- Looser track matching now needs a whole shared artist name, so "Bing Crosby" no longer counts for "Crosby, Stills, Nash & Young". Partial matches send the recording id only and are not written to history.
+- A cut-short lookup no longer records "no match".
+
 ## [0.445] - 2026-12-21
 ### What's New
 - Track matching also recognises tracks tagged with a trailing note such as "(CSN)" and credits shared between a group and its members. These looser matches carry only the recording and artist IDs.

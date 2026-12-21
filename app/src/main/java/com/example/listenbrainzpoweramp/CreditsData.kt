@@ -8,8 +8,8 @@ object CreditsData {
     val SERVICES = listOf(
         Row("ListenBrainz and MusicBrainz (MetaBrainz Foundation)", "listening history, new releases, similar artists, artist credits", "MusicBrainz core data is CC0"),
         Row("Cover Art Archive", "album covers", "each cover belongs to its rights holder"),
-        Row("Discogs", "genres, styles, landmark releases, artist profiles, collector counts, personnel, session notes, and your own wantlist and collection (with your token)", "Discogs API Terms of Use"),
-        Row("Last.fm", "optional similar-artist data, if you connect it", "Last.fm API terms"),
+        Row("Discogs", "genres, styles, landmark releases, artist profiles, collector counts, personnel, session notes, and your own wantlist (with your token). Data provided by Discogs. No Discogs images are used", "Discogs API Terms of Use. DynamoScrobble is not affiliated with, sponsored or endorsed by Discogs. 'Discogs' is a trademark of Zink Media, LLC"),
+        Row("Last.fm", "only receives your scrobbles and now-playing updates, if you connect it. No Last.fm data is read or stored", "Last.fm API terms"),
         Row("iTunes Search (Apple)", "album details and cover thumbnails", "Apple's terms"),
         Row("Spotify oEmbed", "public cover thumbnails for tracks played on Spotify. No account is used", "Spotify's terms"),
         Row("Wikipedia and Wikimedia (On This Day)", "anniversaries and article thumbnails", "text CC BY-SA 4.0, images carry their own licences"),

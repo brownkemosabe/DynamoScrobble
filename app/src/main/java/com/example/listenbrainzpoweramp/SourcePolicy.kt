@@ -23,8 +23,8 @@ object SourcePolicy {
         Source("ListenBrainz", Status.VERIFIED, 0.6, "1 call/s per app, User-Agent with contact, 429 handled"),
         Source("MusicBrainz", Status.VERIFIED, 0.95, "about 1 call/s per IP, User-Agent with contact"),
         Source("Wikipedia", Status.VERIFIED, 0.8, "descriptive User-Agent, 3 or fewer concurrent calls, cache"),
-        Source("Last.fm", Status.USER_KEY, 1.0, "terms page could not be read in review"),
-        Source("Discogs", Status.USER_KEY, 0.85, "terms page could not be read in review"),
+        Source("Last.fm", Status.RESTRICTED, 0.0, "API terms read 21 Dec 2026: reads need a Pro account, store only temporarily and credit Last.fm; the app only sends scrobbles"),
+        Source("Discogs", Status.USER_KEY, 0.85, "API terms read 21 Dec 2026: credit and link, no images, restricted data shown for six hours at most"),
         Source("Music Map", Status.NOT_STATED, 0.8, "no terms published; needs the operator's written OK"),
         Source("Deezer", Status.RESTRICTED, 0.6, "terms bar local copies of metadata and need approved access"),
     )

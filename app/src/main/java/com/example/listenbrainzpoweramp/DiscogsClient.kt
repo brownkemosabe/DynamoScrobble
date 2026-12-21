@@ -307,11 +307,8 @@ class DiscogsClient(
                         if (styles.none { it.equals(styleFilter, ignoreCase = true) }) continue
                         if (styles.size > MAX_STYLES_FOR_STYLE_MATCH) continue
                     }
-                    val cover = item.optString("cover_image", "")
-                        .ifBlank { item.optString("thumb", "") }
-                        .trim()
-                        .takeUnless { it.endsWith("spacer.gif") }
-                        .orEmpty()
+                    // Discogs images are restricted data: never read or shown. Covers come from other sources.
+                    val cover = ""
                     val fmtArr = item.optJSONArray("format")
                     val fmtList = if (fmtArr != null) {
                         (0 until minOf(fmtArr.length(), 3)).mapNotNull { k ->

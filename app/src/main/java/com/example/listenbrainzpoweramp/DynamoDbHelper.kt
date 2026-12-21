@@ -934,6 +934,9 @@ class DynamoDbHelper private constructor(context: Context) :
         }
     }
 
+    /** Empties the derived artist-tag cache (it is rebuilt from open sources). */
+    fun clearArtistTags() { writableDatabase.delete("artist_tags_cache", null, null) }
+
     fun upsertArtistTags(entry: ArtistTagsEntry) {
         val cv = ContentValues().apply {
             put("norm_artist", entry.normArtist)

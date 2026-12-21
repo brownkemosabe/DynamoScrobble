@@ -125,37 +125,6 @@ class TrendsAndImportTest {
     }
 
     @Test
-    fun lastFmRecentTracksParserHandlesRateLimitsAndSkipsNowPlaying() {
-        val rl = LastFmClient.parseRecentTracksJson(200, """{"error":29,"message":"Rate limit exceeded"}""")
-        assertTrue(rl.rateLimited)
-        assertEquals("Rate limit exceeded", rl.errorMessage)
-
-        val http429 = LastFmClient.parseRecentTracksJson(429, "")
-        assertTrue(http429.rateLimited)
-
-        val ok = LastFmClient.parseRecentTracksJson(
-            200,
-            """
-            {
-              "recenttracks": {
-                "@attr": {"totalPages": "4"},
-                "track": [
-                  {"@attr": {"nowplaying": "true"}, "name": "Live Song", "artist": {"#text": "Bill Evans"}},
-                  {"name": "Blue in Green", "artist": {"#text": "Miles Davis"}, "album": {"#text": "Kind of Blue"}, "date": {"uts": "1735700000"}, "mbid": "abc"}
-                ]
-              }
-            }
-            """.trimIndent()
-        )
-        assertTrue(!ok.rateLimited)
-        assertEquals(4, ok.totalPages)
-        assertEquals(1, ok.rows.size)
-        assertEquals("Miles Davis", ok.rows.first().artist)
-        assertEquals("Blue in Green", ok.rows.first().title)
-        assertEquals(1735700000L, ok.rows.first().listenedAt)
-    }
-
-    @Test
     fun splitGenresAndStylesNeverMixesBroadGenresWithSubStyles() {
         val (genres, styles) = TagEnrichmentEngine.splitGenresAndStyles(
             listOf("Jazz", "Modal Jazz", "Post-Bop", "Progressive Rock", "Rock", "vinyl", "1970s")
@@ -252,12 +221,6 @@ class TrendsAndImportTest {
             "Pink Floyd", "Dogs (early version rough mix)",
         )
         assertEquals(null, wrong)
-        // Discogs: skip a result by another artist.
-        val dg = ArtworkRepository.parseDiscogsCoverJson(
-            """{"results":[{"title":"Freddie Hubbard - Out To Lunch","cover_image":"https://img.example/hubbard.jpg"},{"title":"Eric Dolphy - Out To Lunch!","cover_image":"https://img.example/dolphy.jpg"}]}""",
-            "Eric Dolphy", "Out To Lunch!",
-        )
-        assertEquals("https://img.example/dolphy.jpg", dg?.imageUrl)
         assertEquals("", cleanFormatInfo("Vinyl, LP, Album"))
         assertEquals("Reissue • Remastered", cleanFormatInfo("Vinyl, LP, Album, Reissue, Remastered"))
     }
@@ -319,14 +282,14 @@ class TrendsAndImportTest {
         val merged = SimilarArtistConsensus.merge(
             listOf(
                 c("Solo Pick", "ListenBrainz", 0), c("Agreed Pick", "ListenBrainz", 3),
-                c("Agreed Pick", "Music Map", 2), c("Agreed Pick", "Last.fm", 5),
+                c("Agreed Pick", "Music Map", 2), c("Agreed Pick", "MusicBrainz", 5),
                 c("Bill Evans", "Deezer", 0), // the seed itself must never be recommended back
                 c("Already Known", "ListenBrainz", 1),
             ),
             seed = "Bill Evans", exclude = setOf(TrackNormalizer.normalizeArtist("Already Known")),
         )
         assertEquals(listOf("Agreed Pick", "Solo Pick"), merged.map { it.name })
-        assertEquals(listOf("Last.fm", "ListenBrainz"), merged.first().sources) // Music Map is off until its operator confirms
+        assertEquals(listOf("ListenBrainz", "MusicBrainz"), merged.first().sources) // Music Map is off until its operator confirms
     }
 
     @Test

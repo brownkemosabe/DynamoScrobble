@@ -367,14 +367,13 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Track matching recognises tags such as \"(CSN)\" and credits shared by a group and its members.",
-        "IDs found at send time or by the weekly check are saved to your history.",
-        "The weekly check samples across artists.",
-        "The Deep Cuts section loads sooner.",
-        "Direct cover downloads have a short time limit before the next source is tried.",
+        "Last.fm now only receives your scrobbles. Nothing is read back from it.",
+        "Discogs data follows its terms: a credit link on detail sheets, no Discogs images, and a six-hour limit on stored genres and styles.",
+        "Stored artist tags come from MusicBrainz; older tags refill over the next refreshes.",
+        "The Builds On row uses MusicBrainz, ListenBrainz and Wikipedia.",
     )
     val bugFixes = listOf(
-        "Looser matches never attach a release ID.",
+        "Looser track matches need a whole shared artist name and send the recording ID only.",
     )
 }
 
