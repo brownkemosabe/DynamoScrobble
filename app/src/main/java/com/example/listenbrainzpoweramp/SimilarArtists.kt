@@ -13,7 +13,7 @@ data class ConsensusArtist(val name: String, val sources: List<String>, val scor
  */
 object SimilarArtistConsensus {
     /** Trust per source. ListenBrainz is real listening behaviour; Deezer's related list is the loosest. */
-    val WEIGHTS = mapOf("ListenBrainz" to 1.0, "Last.fm" to 0.9, "Music Map" to 0.8, "Deezer" to 0.6)
+    val WEIGHTS: Map<String, Double> get() = SourcePolicy.weights()
     private const val AGREEMENT_BONUS = 0.35
 
     fun merge(candidates: List<SimilarCandidate>, seed: String, exclude: Set<String> = emptySet()): List<ConsensusArtist> {
@@ -21,6 +21,7 @@ object SimilarArtistConsensus {
         val byArtist = linkedMapOf<String, MutableList<SimilarCandidate>>()
         val display = mutableMapOf<String, String>()
         for (c in candidates) {
+            if (!SourcePolicy.allowed(c.source)) continue
             val key = TrackNormalizer.normalizeArtist(c.name)
             if (key.isBlank() || key == seedKey || key in exclude) continue
             byArtist.getOrPut(key) { mutableListOf() }.add(c)

@@ -364,7 +364,7 @@ class ArtworkRepository private constructor(context: Context) {
             val primary = TrackNormalizer.primaryArtist(artist)
             val sources: List<Pair<String, () -> ResolvedArtworkMeta?>> = if (entityType == "artist") {
                 listOf(
-                    "deezer" to { lookupDeezerArtistPic(primary) },
+                    "deezer" to { if (SourcePolicy.allowed("Deezer")) lookupDeezerArtistPic(primary) else null },
                     "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "artist") },
                     "wikipedia" to { lookupWikipediaArtistThumb(primary) },
                     "itunes" to { lookupItunesAlbumMeta(primary, "") },
@@ -377,7 +377,7 @@ class ArtworkRepository private constructor(context: Context) {
                     "musicbrainz" to { lookupCoverArtArchive(primary, targetAlbum) },
                     "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "track") },
                     "itunes" to { lookupItunesAlbumMeta(primary, targetAlbum) },
-                    "deezer" to { lookupDeezerAlbumMeta(primary, targetAlbum) },
+                    "deezer" to { if (SourcePolicy.allowed("Deezer")) lookupDeezerAlbumMeta(primary, targetAlbum) else null },
                     "discogs" to { lookupDiscogsAlbumMeta(discogsToken, primary, targetAlbum) },
                 )
             }

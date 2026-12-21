@@ -9,8 +9,6 @@ object CreditsData {
         Row("ListenBrainz and MusicBrainz (MetaBrainz Foundation)", "listening history, new releases, similar artists, artist credits", "MusicBrainz core data is CC0"),
         Row("Cover Art Archive", "album covers", "each cover belongs to its rights holder"),
         Row("Discogs", "genres, styles, landmark releases, artist profiles, collector counts, personnel, session notes, and your own wantlist and collection (with your token)", "Discogs API Terms of Use"),
-        Row("Music Map", "similar-artist rankings. It has no API, so its public pages are read politely (one request every 3 seconds, cached 30 days). Can be switched off in Settings", "site terms"),
-        Row("Deezer", "related artists, artist and album pictures", "Deezer API terms"),
         Row("Last.fm", "optional similar-artist data, if you connect it", "Last.fm API terms"),
         Row("iTunes Search (Apple)", "album details and cover thumbnails", "Apple's terms"),
         Row("Spotify oEmbed", "public cover thumbnails for tracks played on Spotify. No account is used", "Spotify's terms"),

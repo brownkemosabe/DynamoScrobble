@@ -1102,7 +1102,7 @@ class DiscoveryEngine(
      */
     private suspend fun similarFromMusicMap(seed: String): List<String> {
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
-        if (!prefs.getBoolean("use_music_map", true)) return emptyList()
+        if (!SourcePolicy.allowed("Music Map") || !prefs.getBoolean("use_music_map", false)) return emptyList()
         val key = TrackNormalizer.normalizeArtist(seed)
         val now = System.currentTimeMillis()
         musicMapCache[key]?.let { (at, names) -> if (now - at < 30L * 86_400_000L) return names }
@@ -1139,8 +1139,8 @@ class DiscoveryEngine(
                     runCatching { lastFmClient.getSimilarArtists(lastFmApiKey, primary, limit = 20).map { it.name } }.getOrDefault(emptyList())
                 } else emptyList()
             }
-            val mm = async { runCatching { similarFromMusicMap(primary) }.getOrDefault(emptyList()) }
-            val dz = async { runCatching { fetchDeezerRelatedArtists(primary, limit = 8).map { it.artist } }.getOrDefault(emptyList()) }
+            val mm = async { if (SourcePolicy.allowed("Music Map")) runCatching { similarFromMusicMap(primary) }.getOrDefault(emptyList()) else emptyList() }
+            val dz = async { if (SourcePolicy.allowed("Deezer")) runCatching { fetchDeezerRelatedArtists(primary, limit = 8).map { it.artist } }.getOrDefault(emptyList()) else emptyList() }
             add("ListenBrainz", lb.await())
             if (lastFmApiKey.isNotBlank()) add("Last.fm", lfm.await())
             add("Music Map", mm.await())
@@ -1235,6 +1235,12 @@ class DiscoveryEngine(
         val out = mutableListOf<DiscoveryPick>()
         val seen = HashSet<String>().apply { add(TrackNormalizer.normalizeArtist(clean)) }
         runCatching {
+            similarFromListenBrainz(clean).take(8).forEach { n ->
+                if (seen.add(TrackNormalizer.normalizeArtist(n))) out.add(DiscoveryPick(
+                    artist = n, title = n, album = "", lane = "Builds On", reason = PickText.similarTo(clean), entityType = "artist"))
+            }
+        }
+        if (SourcePolicy.allowed("Deezer")) runCatching {
             fetchDeezerRelatedArtists(clean, limit = 8).forEach { p ->
                 if (seen.add(TrackNormalizer.normalizeArtist(p.artist))) out.add(p)
             }
