@@ -94,12 +94,20 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.12 Stale rows, a placeholder artist and slow covers (v0.441)
+- **Unknown artist as Artist of the Day.** Players write "Unknown artist" (or "<unknown>", "Various Artists") when a file has no tag. Those plays were counted as an artist, so the daily picker chose it from the listener's own history. New users with untagged files would hit this sooner. Fix: one rule (`TrackNormalizer.isPlaceholderArtist`) excludes such names from the picker and from recommendation seeds. Lesson: a name from the data is not an entity until it passes a sanity check; filter at the shared data layer, not per screen.
+- **Albums Worth Hearing never changed.** The row asked Discogs for page 1 of the most-owned albums of a style, in a fixed order, so the same albums came back whatever was played. Fix: read a different page each day, lead with the last week's style, remember what was shown (14 days) and show unseen albums first, with a fallback to page 1 for small styles. Discover also refreshes after 20 or more new plays (at least 15 minutes after the last refresh), not only after 2 hours. Lesson: if an upstream ordering is fixed, freshness has to come from our side.
+- **Slow Today in Music History.** My genre lookups ran one per second inside the refresh, and the two day lists were fetched one after the other. Fix: fetch both lists together, and look genres up in the background after the lane is drawn (saved with the entry). Lesson: never put a rate-limited call on the path the user is waiting for.
+- **Slow covers.** Each row asked for 20 covers at once, queuing behind each other and the 1-per-second MusicBrainz limit. Fix: ask for the first 6 per row, the rest load as the row scrolls; the Cover Art Archive size is 250 px, not 500. Covers were already saved on disk as WebP thumbnails after the first load. Network replies have a size limit and an overall time limit.
+- **Not verified on a phone yet.** Built and tested on the desktop only; the phone test is pending.
+
 ---
 
 ## 2. Features we built, and why
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.441 | Rotating Albums row, earlier refresh, faster covers | Fresh picks from fresh listening, and a quick first screen. |
 | 0.440 | Entry type label on Today in Music History cards | Readers should see at a glance whether an entry is a birthday, anniversary, death or event. |
 | 0.439 | Stricter Today in Music History; local players always on | Real-data stress test; the core job must not depend on a switch. |
 | 0.438 | Focused Find Similar view with a Back button | Temporary views must never replace the feed or trap the user. |

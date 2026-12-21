@@ -164,6 +164,8 @@ class SettingsActivity : AppCompatActivity() {
     internal var discoverRefreshing: Boolean = false
     /** When the picks on screen were generated (ms). 0 = unknown. */
     internal var discoverPicksAt: Long = 0L
+    /** When a refresh last started, success or not. The new-plays trigger waits 15 minutes after it, so a failing network cannot cause a refresh on every tab open. */
+    internal var discoverLastAttemptAt: Long = 0L
     /**
      * Focus view (Find Similar / tag explore): its own list, so the main picks in [cachedDiscoveryPicks] are never overwritten.
      * Empty = the normal Discover feed. Leaving the focus view (Back button, system Back, a filter chip, Refresh) only clears this.

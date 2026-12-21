@@ -872,7 +872,7 @@ class DynamoDbHelper private constructor(context: Context) :
             """.trimIndent(),
             arrayOf((nowSec - 90L * 86_400L).toString(), (nowSec - 30L * 86_400L).toString()),
         ).use { c ->
-            while (c.moveToNext()) out.add(ArtistStat(c.getString(0), c.getString(1).orEmpty(), c.getInt(2), c.getInt(3), c.getInt(4), c.getLong(5), c.getLong(6)))
+            while (c.moveToNext()) { if (TrackNormalizer.isPlaceholderArtist(c.getString(1))) continue; out.add(ArtistStat(c.getString(0), c.getString(1).orEmpty(), c.getInt(2), c.getInt(3), c.getInt(4), c.getLong(5), c.getLong(6))) }
         }
         return out
     }
@@ -1325,6 +1325,12 @@ class DynamoDbHelper private constructor(context: Context) :
             }
         }
         return out
+    }
+
+    /** Sets the genre of one saved entry. Touches nothing else, so a late background lookup cannot overwrite a newer refresh. */
+    fun updateMusicHistoryGenre(eventDate: String, cacheKey: String, genre: String) {
+        val cv = ContentValues().apply { put("genre", genre) }
+        writableDatabase.update("music_history_events", cv, "event_date = ? AND cache_key = ?", arrayOf(eventDate, cacheKey))
     }
 
     fun replaceMusicHistoryEvents(eventDate: String, events: List<MusicHistoryEvent>) {

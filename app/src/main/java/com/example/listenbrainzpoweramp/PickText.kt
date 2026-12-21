@@ -216,10 +216,14 @@ object PickText {
         return "Updated $whenText • $picks picks"
     }
 
+    const val NEW_PLAYS_REFRESH = 20
+
     /** True when picks saved at [savedAt] should be refreshed on opening Discover: older than 2 h, or from an earlier calendar day. */
-    fun needsAutoRefresh(savedAt: Long, now: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Boolean {
+    fun needsAutoRefresh(savedAt: Long, now: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault(), newPlays: Int = 0): Boolean {
         if (savedAt <= 0L) return true
         if (now - savedAt > 2L * 3_600_000L) return true
+        // New listening should reach the picks sooner than the 2 h timer: 20 or more plays since they were made, and at least 15 min old.
+        if (newPlays >= NEW_PLAYS_REFRESH && now - savedAt > 15L * 60_000L) return true
         return !sameDay(savedAt, now, zone)
     }
 

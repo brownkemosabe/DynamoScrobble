@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -80,6 +81,7 @@ class DiscoveryEngine(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS) // a server that trickles bytes can no longer hold a lane open past this
         .build(),
 ) {
 
@@ -460,7 +462,7 @@ class DiscoveryEngine(
             val discogsCollection = if (discogsToken.isNotBlank() && discogsUser.isNotBlank()) {
                 runCatching { discogsClient.fetchOwned(discogsToken, discogsUser, wantlist = false, maxPages = 1) }.getOrDefault(emptyList())
             } else emptyList()
-            (trends30d.topArtists.take(4).map { it.name } +
+            (trends30d.topArtists.map { it.name }.filterNot { TrackNormalizer.isPlaceholderArtist(it) }.take(4) +
                 discogsCollection.map { it.artist }.distinct().shuffled().take(2) +
                 seedProfile.entries.filter { "SPOTIFY" in it.sourceMask || "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }
                     .shuffled().take(5).map { it.displayArtist }).distinct().take(10)
@@ -549,11 +551,18 @@ class DiscoveryEngine(
                     } else emptyList()
                 }
                 if (discogsToken.isNotBlank()) {
-                    val albumStyles = (trends30d.styles.take(2).map { it.name } + seedProfile.topStyles.take(2) + listOf(frontierTag))
+                    // The last week's style leads, so new listening reaches this row quickly; each style reads a different page each day.
+                    val albumStyles = (trends7d.styles.take(1).map { it.name } + trends30d.styles.take(2).map { it.name } + seedProfile.topStyles.take(2) + listOf(frontierTag))
                         .distinct().take(3)
                     val albums = mutableListOf<DiscoveryPick>()
-                    for (st in albumStyles) {
-                        discogsClient.searchLandmarkReleasesByStyle(discogsToken, st, limit = 10).forEach { rel ->
+                    val todayEpoch = java.time.LocalDate.now().toEpochDay().toInt()
+                    val dayOfYear = java.time.LocalDate.now().dayOfYear
+                    for ((styleIdx, st) in albumStyles.withIndex()) {
+                        // A style with few albums has no deep pages: an empty page falls back to the first, so the row is never left short.
+                        val rotatedPage = AlbumRotation.page(dayOfYear, styleIdx)
+                        val found = discogsClient.searchLandmarkReleasesByStyle(discogsToken, st, limit = 10, page = rotatedPage)
+                            .ifEmpty { if (rotatedPage > 1) discogsClient.searchLandmarkReleasesByStyle(discogsToken, st, limit = 10, page = 1) else emptyList() }
+                        found.forEach { rel ->
                             val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                             val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
                             albums.add(
@@ -575,7 +584,16 @@ class DiscoveryEngine(
                             )
                         }
                     }
-                    out.addAll(enrichWithAlbumNotes(albums, discogsToken, max = 3))
+                    val shownAlbums = AlbumRotation.decode(runCatching { db.getAppState(AlbumRotation.STATE_KEY) }.getOrNull())
+                    val ordered = AlbumRotation.preferUnseen(albums.distinctBy { TrackNormalizer.buildKey(it.artist, it.title) }, shownAlbums, todayEpoch) { TrackNormalizer.buildKey(it.artist, it.title) }
+                    runCatching {
+                        db.putAppState(
+                            AlbumRotation.STATE_KEY,
+                            AlbumRotation.encode(AlbumRotation.remember(shownAlbums, ordered.take(10).map { TrackNormalizer.buildKey(it.artist, it.title) }, todayEpoch)),
+                            System.currentTimeMillis() / 1000L,
+                        )
+                    }
+                    out.addAll(enrichWithAlbumNotes(ordered, discogsToken, max = 3))
                     // Era & Scene crate (e.g. 1958-1968 or 1970-1979)
                     val eraStyle = trends30d.styles.firstOrNull()?.name ?: topGenreHint ?: "Modal"
                     val eraWindow = if ("jazz" in eraStyle.lowercase() || "blues" in eraStyle.lowercase() || "soul" in eraStyle.lowercase()) {
@@ -1286,41 +1304,54 @@ class DiscoveryEngine(
             seedProfile.topGenres.map { it.lowercase(java.util.Locale.US) } +
             taste.topGenres.map { it.lowercase(java.util.Locale.US) } + taste.topStyles).toSet()
 
-        // Tier 1: the date feed (concerts, releases, awards, anecdotes, births and deaths)
-        val wikiReq = Request.Builder()
-            .url("https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/$mm/$dd")
-            .header("User-Agent", AppMeta.USER_AGENT)
-            .get().build()
-        val wikiBody = runCatching {
-            executeCancellable(wikiReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
-        }.getOrDefault("")
+        // Both day lists are fetched at the same time (Wikipedia: concerts, releases, anecdotes, births and deaths; the music-only
+        // day list: every entry is music, so it fills the days Wikipedia leaves empty of music events).
+        val (wikiBody, otdEvents) = kotlinx.coroutines.coroutineScope {
+            val wiki = async {
+                runCatching {
+                    val req = Request.Builder().url("https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/$mm/$dd")
+                        .header("User-Agent", AppMeta.USER_AGENT).get().build()
+                    executeCancellable(req) { r -> HttpLimits.textOrEmpty(r) }
+                }.getOrDefault("")
+            }
+            val otd = async {
+                runCatching {
+                    val req = Request.Builder().url(OnThisDayMusic.url(mm, dd)).header("User-Agent", AppMeta.USER_AGENT).get().build()
+                    val html = executeCancellable(req) { r -> HttpLimits.textOrEmpty(r) }
+                    if (html.isBlank()) emptyList() else OnThisDayMusic.parse(html, mm, dd, curYear, nowSec, limit = 8)
+                }.getOrDefault(emptyList())
+            }
+            wiki.await() to otd.await()
+        }
         if (wikiBody.isNotBlank()) {
             events.addAll(filterWikipediaOnThisDayMusicJson(wikiBody, mmDd, artistNamesLower, genreHints, nowSec, curYear = curYear, limit = 10, topArtists = top10, userPlays = plays100))
         }
-
-        // Tier 1b: a music-only day list (every entry is music, so it fills the days Wikipedia leaves empty of music events).
-        val otdEvents = runCatching {
-            val req = Request.Builder().url(OnThisDayMusic.url(mm, dd)).header("User-Agent", AppMeta.USER_AGENT).get().build()
-            val html = executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
-            if (html.isBlank()) emptyList() else OnThisDayMusic.parse(html, mm, dd, curYear, nowSec, limit = 8)
-        }.getOrDefault(emptyList())
 
         // Nothing here is made up to fill the lane: entries not tied to today's date (curated "milestones", release years
         // without a day) are never shown under Today in Music History. A quiet day is a short lane.
 
         // Music-site events lead (they are music by construction); Wikipedia events and people follow.
         val dedupedRaw = (otdEvents + events).distinctBy { "${it.artist.lowercase(java.util.Locale.US)}|${it.title.lowercase(java.util.Locale.US)}" }.take(16)
-        // A musician with no genre yet gets one from their public tags (at most 8 lookups, one per second, saved with the entry).
-        var looked = 0
-        val deduped = dedupedRaw.map { ev ->
-            val person = ev.cacheKey.contains("births_") || ev.cacheKey.contains("deaths_")
-            if (ev.genre.isBlank() && person && looked < 8) {
-                looked++
-                ev.copy(genre = runCatching { musicBrainzGenre(HistoryKinds.personName(ev.artist)) }.getOrDefault(""))
-            } else ev
-        }
+        // If one day list failed, the entries are kept for about an hour, not a day, so the next refresh tries the missing one again.
+        val bothSources = wikiBody.isNotBlank() && otdEvents.isNotEmpty()
+        val deduped = if (bothSources) dedupedRaw else dedupedRaw.map { it.copy(updatedAt = nowSec - 23L * 3_600L) }
         if (deduped.isNotEmpty()) {
             db.replaceMusicHistoryEvents(mmDd, deduped)
+        }
+        val shown = mixTodayHistory(personal + deduped)
+        // A musician with no genre yet gets one from their public tags. This runs in the background (one lookup a second, at most 8, one
+        // run at a time) and updates only those saved rows, so the lane appears at once and genres show from the next draw.
+        val savedKeys = deduped.map { it.cacheKey }.toSet()
+        val missing = shown.filter { it.genre.isBlank() && it.cacheKey in savedKeys && (it.cacheKey.contains("births_") || it.cacheKey.contains("deaths_")) }.take(8)
+        if (missing.isNotEmpty() && GENRE_JOB_RUNNING.compareAndSet(false, true)) {
+            BG_SCOPE.launch {
+                try {
+                    for (ev in missing) {
+                        val g = runCatching { musicBrainzGenre(HistoryKinds.personName(ev.artist)) }.getOrDefault("")
+                        if (g.isNotBlank()) runCatching { db.updateMusicHistoryGenre(mmDd, ev.cacheKey, g) }
+                    }
+                } finally { GENRE_JOB_RUNNING.set(false) }
+            }
         }
         return mixTodayHistory(personal + deduped).map { it.toPick() }
     }
@@ -1332,7 +1363,7 @@ class DiscoveryEngine(
         val req = Request.Builder()
             .url("https://musicbrainz.org/ws/2/artist/?query=" + java.net.URLEncoder.encode("artist:\"$name\"", "UTF-8") + "&limit=1&fmt=json")
             .header("User-Agent", AppMeta.USER_AGENT).get().build()
-        val body = executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+        val body = executeCancellable(req) { r -> HttpLimits.textOrEmpty(r) }
         val top = JSONObject(body).optJSONArray("artists")?.optJSONObject(0) ?: return ""
         if (top.optInt("score", 0) < 95 || !top.optString("name").equals(name, ignoreCase = true)) return ""
         val tags = top.optJSONArray("tags") ?: return ""
@@ -1380,6 +1411,10 @@ class DiscoveryEngine(
 
         /** Process-wide pacing, so concurrent lanes still respect each service's limit. */
         val MB_GATE = ServiceGates.MUSICBRAINZ
+
+        /** For work that must outlive one refresh (saving genres found after the lane is drawn). */
+        private val BG_SCOPE = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        private val GENRE_JOB_RUNNING = java.util.concurrent.atomic.AtomicBoolean(false)
         val MUSIC_MAP_GATE = ServiceGates.MUSIC_MAP
 
         fun parseDeezerRelatedJson(json: String, seedArtist: String, limit: Int = 5): List<DiscoveryPick> = runCatching {

@@ -221,11 +221,12 @@ class DiscogsClient(
         rawToken: String,
         style: String,
         limit: Int = 4,
+        page: Int = 1,
     ): List<DiscogsMasterRelease> {
         val token = rawToken.trim()
         if (token.isEmpty() || style.isBlank()) return emptyList()
         val url = "https://api.discogs.com/database/search?style=${URLEncoder.encode(style, "UTF-8")}" +
-            "&type=master&sort=have&sort_order=desc&per_page=${(limit * 6).coerceAtMost(30)}"
+            "&type=master&sort=have&sort_order=desc&per_page=${(limit * 6).coerceAtMost(30)}&page=${page.coerceAtLeast(1)}"
         return queryDiscogsMasters(token, url, styleFilter = style, defaultLabel = "", limit = limit)
     }
 

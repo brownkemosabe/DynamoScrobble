@@ -367,12 +367,13 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Today in Music History adds a music-only day list, with up to 12 entries a day.",
-        "Every entry shows its type, and every musician card names a genre.",
-        "\"Read the source\" opens the page behind each entry.",
+        "Albums Worth Hearing follows your latest listening and shows different albums each day.",
+        "Discover refreshes sooner after new listening.",
+        "Covers load faster.",
     )
     val bugFixes = listOf(
-        "None in this update.",
+        "Placeholder names such as \"Unknown artist\" are no longer picked or used for recommendations.",
+        "Today in Music History loads faster.",
     )
 }
 

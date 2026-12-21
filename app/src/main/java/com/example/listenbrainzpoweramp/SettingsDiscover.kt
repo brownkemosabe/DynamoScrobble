@@ -556,7 +556,8 @@ internal fun SettingsActivity.onDiscoverTabOpened() {
     }
     val dayStale = discoverRenderedDayKey.isNotEmpty() && discoverRenderedDayKey != DailyPicksStore.todayKey()
     if (discoverCardsContainer.childCount == 0 || discoverSignature() != lastDiscoverSig || dayStale) renderDiscoverCards()
-    if (!discoverRefreshing && !discoverCustomPicks && PickText.needsAutoRefresh(discoverPicksAt, now)) {
+    val newPlays = if (discoverPicksAt > 0L && now - discoverLastAttemptAt > 15L * 60_000L) runCatching { db.historyCountSince(discoverPicksAt / 1000L) }.getOrDefault(0) else 0
+    if (!discoverRefreshing && !discoverCustomPicks && PickText.needsAutoRefresh(discoverPicksAt, now, newPlays = newPlays)) {
         refreshDiscoverPicks(forceNetwork = false)
     }
 }
@@ -591,6 +592,7 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
     val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
     val dgToken = SecurePrefs.getSecret(this, "discogs_token")
 
+    discoverLastAttemptAt = System.currentTimeMillis()
     val deepCutsOnly = (selectedDiscoverFilter == "Deep Cuts")
     val hadPicks = cachedDiscoveryPicks.isNotEmpty()
     val startNow = System.currentTimeMillis()
@@ -897,7 +899,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 sec.findViewById<TextView>(R.id.tv_crate_section_sub).text = subtitle
                 sec.findViewById<TextView>(R.id.tv_crate_section_count).text = "${items.size}"
                 val rv = sec.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel)
-                items.take(20).forEach { p ->
+                items.take(6).forEach { p -> // the first screenful loads at once; the rest load as the row is scrolled
                     artRepo.prefetch(
                         scope = lifecycleScope,
                         entityType = if (p.entityType == "artist") "artist" else "album",

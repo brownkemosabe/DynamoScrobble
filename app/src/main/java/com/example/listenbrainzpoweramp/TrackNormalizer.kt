@@ -5,6 +5,18 @@ import java.util.Locale
 
 object TrackNormalizer {
 
+    private val PLACEHOLDER_ARTIST = Regex(
+        "^(?:<\\s*unknown\\s*>|\\[\\s*unknown\\s*\\]|\\(\\s*unknown\\s*\\)|unknown(?:\\s+artists?)?|artist\\s+unknown|no\\s+artist|<\\s*no\\s+artist\\s*>|" +
+            "various(?:\\s+artists?)?|va|n/?a|none|null|untitled|-+|\\?+)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * True for names a player writes when a file has no artist tag ("Unknown artist", "<unknown>", "Various Artists"). They are
+     * not people or bands, so they must never be picked, recommended from or shown as a favourite.
+     */
+    fun isPlaceholderArtist(raw: String?): Boolean = raw == null || raw.isBlank() || PLACEHOLDER_ARTIST.matches(raw.trim())
+
     private val EDITION_SUFFIX = Regex(
         "\\s*[\\(\\[]\\s*(remaster(?:ed)?(?:\\s+\\d{4})?|\\d{4}\\s+remaster(?:ed)?|deluxe(?:\\s+edition)?|expanded(?:\\s+edition)?|special\\s+edition|explicit|clean|single|apple\\s+music\\s+edition|bonus\\s+track(?:s)?|mono|stereo|from\\s+\"[^\"]+\")\\s*[\\)\\]]",
         RegexOption.IGNORE_CASE,

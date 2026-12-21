@@ -71,6 +71,7 @@ class ArtworkRepository private constructor(context: Context) {
         .cache(Cache(httpCacheDir, OKHTTP_CACHE_MAX_BYTES))
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
         .build()
 
     fun getCacheCeilingMb(): Int {
@@ -549,7 +550,7 @@ class ArtworkRepository private constructor(context: Context) {
             }
             if (!candidateMatches(artist, album, creditName, g.optString("title", ""))) continue
             val id = g.optString("id", "")
-            if (id.isNotBlank()) return ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release-group/$id/front-500")
+            if (id.isNotBlank()) return ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release-group/$id/front-250")
         }
         return null
     }
@@ -590,7 +591,7 @@ class ArtworkRepository private constructor(context: Context) {
             if (relMbid.isNotBlank() && candidateMatches(artist, "", o.optString("artist_credit_name", ""), "") &&
                 TrackNormalizer.normalizeTitle(o.optString("recording_name", "")).let { it.isNotBlank() && it == TrackNormalizer.normalizeTitle(album) }
             ) {
-                return ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/$relMbid/front-500", year = o.optInt("year", 0))
+                return ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/$relMbid/front-250", year = o.optInt("year", 0))
             }
         }
         return null
@@ -603,8 +604,8 @@ class ArtworkRepository private constructor(context: Context) {
         if (!candidateMatches(wantArtist, "", rel.optString("album_artist_name", wantArtist), "")) return null
         val yr = rel.optInt("year", 0)
         return when {
-            caaRelease.isNotBlank() && caaId > 0L -> ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/$caaRelease/$caaId-500.jpg", year = yr)
-            rel.optString("mbid", "").isNotBlank() -> ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/${rel.optString("mbid")}/front-500", year = yr)
+            caaRelease.isNotBlank() && caaId > 0L -> ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/$caaRelease/$caaId-250.jpg", year = yr)
+            rel.optString("mbid", "").isNotBlank() -> ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/${rel.optString("mbid")}/front-250", year = yr)
             else -> null
         }
     }

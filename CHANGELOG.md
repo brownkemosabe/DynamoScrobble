@@ -2,6 +2,16 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.441] - 2026-12-21
+### What's New
+- Albums Worth Hearing now follows your latest listening and shows different albums each day.
+- Discover refreshes sooner after new listening.
+- Covers load faster, with smaller images and fewer requests at once.
+
+### Bug Fixes
+- Placeholder names such as "Unknown artist" are no longer chosen as Artist of the Day or used to find recommendations.
+- Today in Music History loads faster.
+
 ## [0.440] - 2026-12-20
 ### What's New
 - Today in Music History now draws on a music-only day list as well as Wikipedia, so quiet days still show releases, premieres, concerts and events. Up to 12 entries a day.
