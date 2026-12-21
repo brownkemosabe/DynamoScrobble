@@ -326,7 +326,7 @@ class TrendsAndImportTest {
             seed = "Bill Evans", exclude = setOf(TrackNormalizer.normalizeArtist("Already Known")),
         )
         assertEquals(listOf("Agreed Pick", "Solo Pick"), merged.map { it.name })
-        assertEquals(listOf("Last.fm", "ListenBrainz", "Music Map"), merged.first().sources)
+        assertEquals(listOf("Last.fm", "ListenBrainz"), merged.first().sources) // Music Map is off until its operator confirms
     }
 
     @Test
