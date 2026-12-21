@@ -263,6 +263,9 @@ class DiscogsClient(
         defaultLabel: String,
         limit: Int,
     ): List<DiscogsMasterRelease> {
+        val cacheKey = "m|$url|$styleFilter|$defaultLabel|$limit"
+        @Suppress("UNCHECKED_CAST")
+        (ResponseMemo.get(cacheKey) as? List<DiscogsMasterRelease>)?.let { return it }
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Discogs token=$token")
@@ -333,15 +336,17 @@ class DiscogsClient(
                 }
                 out.take(limit)
             }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) ResponseMemo.put(cacheKey, it) }
     }
 
     private suspend fun getJson(token: String, url: String): String {
+        (ResponseMemo.get("j|$url") as? String)?.let { return it }
         val req = Request.Builder().url(url)
             .header("Authorization", "Discogs token=${token.trim()}")
             .header("User-Agent", AppMeta.USER_AGENT).get().build()
         DISCOGS_GATE.await()
         return runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
+            .also { if (it.isNotBlank()) ResponseMemo.put("j|$url", it) }
     }
 
     /** Discogs master id for an exact artist + album match, or 0. One call. */
@@ -534,4 +539,20 @@ class DiscogsClient(
                 }
             })
         }
+}
+
+
+/** Short-lived memory of Discogs answers, so repeat refreshes in one session skip the shared 1 request/s gate. */
+internal object ResponseMemo {
+    private const val TTL_MS = 6L * 3600 * 1000
+    private const val MAX = 300
+    private val map = object : LinkedHashMap<String, Pair<Long, Any>>(64, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Long, Any>>?) = size > MAX
+    }
+    @Synchronized fun get(key: String): Any? {
+        val e = map[key] ?: return null
+        if (System.currentTimeMillis() - e.first > TTL_MS) { map.remove(key); return null }
+        return e.second
+    }
+    @Synchronized fun put(key: String, v: Any) { map[key] = System.currentTimeMillis() to v }
 }

@@ -174,22 +174,26 @@ class DiscoveryEngine(
         val paletteArtists = (recentTopArtists + longTailArtists).distinct()
         val tagsMap = db.getAllArtistTagsMap()
         if (lbToken.isNotBlank()) {
-            for (archiveArtist in paletteArtists.take(4)) {
-                val primary = TrackNormalizer.primaryArtist(archiveArtist)
-                if (primary.isBlank()) continue
-                delay(200L)
-                picks.addAll(
-                    fetchLbRadioPrompt(
-                        prompt = "artist:($primary)",
-                        reason = "Deep cut in the vein of $archiveArtist",
-                        lane = "Deep Cuts",
-                        mode = "hard",
-                        token = lbToken,
-                        excludeKeys = allPlayedKeys,
-                        limit = 5,
-                    )
-                )
+            // The four radio prompts are independent, so they run side by side rather than one after another.
+            val perArtist: List<List<DiscoveryPick>> = kotlinx.coroutines.coroutineScope {
+                paletteArtists.take(4).mapNotNull<String, kotlinx.coroutines.Deferred<List<DiscoveryPick>>> { archiveArtist ->
+                    val primary = TrackNormalizer.primaryArtist(archiveArtist)
+                    if (primary.isBlank()) null else async {
+                        runCatching {
+                            fetchLbRadioPrompt(
+                                prompt = "artist:($primary)",
+                                reason = "Deep cut in the vein of $archiveArtist",
+                                lane = "Deep Cuts",
+                                mode = "hard",
+                                token = lbToken,
+                                excludeKeys = allPlayedKeys,
+                                limit = 5,
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                }.awaitAll()
             }
+            perArtist.forEach { picks.addAll(it) }
         }
 
         // 2. Pair with landmark catalog & iconic label releases matching the user's taste palette
@@ -780,7 +784,11 @@ class DiscoveryEngine(
         val collabLane = lane("listeners-like-you") { if (lbUsername.isNotBlank()) fetchCollaborativePicks(lbUsername, allPlayedKeys) else emptyList() }
 
         // 6. DEEP CUTS (own lane, never replaces main picks)
-        val deepLane = lane("deep-cuts") { enrichWithAlbumNotes(generateDeepCutPicks(lbToken, discogsToken).take(20), discogsToken, max = 3) }
+        val deepLane = lane("deep-cuts") {
+            val base = generateDeepCutPicks(lbToken, discogsToken).take(20)
+            // Album notes are decoration and each costs two requests on the shared Discogs gate; never let them hold the lane open.
+            kotlinx.coroutines.withTimeoutOrNull(NOTES_BUDGET_MS) { enrichWithAlbumNotes(base, discogsToken, max = 3) } ?: base
+        }
 
         // 7. Your Discogs wantlist
         val wantLane = lane("wantlist") {
@@ -988,8 +996,11 @@ class DiscoveryEngine(
             .header("Authorization", "Token $token")
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
+        // Radio is built on ListenBrainz's side and can take many seconds; one slow prompt must not hold a lane open.
         val body = runCatching {
-            executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            kotlinx.coroutines.withTimeoutOrNull(RADIO_BUDGET_MS) {
+                executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            }.orEmpty()
         }.getOrDefault("")
         if (body.isBlank()) return emptyList()
 
@@ -1061,6 +1072,10 @@ class DiscoveryEngine(
     // ---- Similar-artist sources (each returns closest-first names; SimilarArtistConsensus cross-references them) ----
 
     private val artistMbidCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val mbidStore = MbidStore(
+        read = { androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getString("mbid_store_v1", null) },
+        write = { androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().putString("mbid_store_v1", it).apply() },
+    )
     private val musicMapCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
 
     /** MusicBrainz artist id by exact name match only; a fuzzy "first hit" would seed the wrong artist. */
@@ -1068,6 +1083,11 @@ class DiscoveryEngine(
         val key = TrackNormalizer.normalizeArtist(name)
         if (key.isBlank()) return ""
         artistMbidCache[key]?.let { return it }
+        when (val hit = mbidStore.get(key)) {
+            is MbidStore.Hit.Found -> { artistMbidCache[key] = hit.id; return hit.id }
+            MbidStore.Hit.KnownNone -> return ""
+            MbidStore.Hit.Miss -> {}
+        }
         val enc = URLEncoder.encode("artist:\"$name\"", "UTF-8")
         val req = Request.Builder().url("https://musicbrainz.org/ws/2/artist?query=$enc&limit=5&fmt=json")
             .header("User-Agent", AppMeta.USER_AGENT).get().build()
@@ -1079,7 +1099,12 @@ class DiscoveryEngine(
                 .firstOrNull { TrackNormalizer.normalizeArtist(it.optString("name", "")) == key && it.optInt("score", 0) >= 90 }
                 ?.optString("id", "").orEmpty()
         }.getOrDefault("")
-        if (id.isNotBlank()) artistMbidCache[key] = id
+        if (id.isNotBlank()) {
+            artistMbidCache[key] = id
+            mbidStore.put(key, id)
+        } else if (body.isNotBlank()) {
+            mbidStore.put(key, "") // answered, no exact match: do not ask again on every refresh
+        }
         return id
     }
 
@@ -1181,18 +1206,7 @@ class DiscoveryEngine(
 
     private suspend fun fetchMusicBrainzCollaborators(seedArtist: String, limit: Int = 3): List<DiscoveryPick> {
         if (seedArtist.isBlank()) return emptyList()
-        val enc = URLEncoder.encode("artist:\"$seedArtist\"", "UTF-8")
-        val searchReq = Request.Builder()
-            .url("https://musicbrainz.org/ws/2/artist?query=$enc&limit=1&fmt=json")
-            .header("User-Agent", AppMeta.USER_AGENT)
-            .get().build()
-        MB_GATE.await()
-        val searchBody = runCatching {
-            executeCancellable(searchReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
-        }.getOrDefault("")
-        val mbid = runCatching {
-            JSONObject(searchBody).optJSONArray("artists")?.optJSONObject(0)?.optString("id", "").orEmpty()
-        }.getOrDefault("")
+        val mbid = lookupArtistMbid(seedArtist) // cached, so a seed already looked up for ListenBrainz costs no second search
         if (mbid.isBlank()) return emptyList()
 
         MB_GATE.await() // MusicBrainz: 1 request per second
@@ -1236,9 +1250,8 @@ class DiscoveryEngine(
         val out = mutableListOf<DiscoveryPick>()
         val seen = HashSet<String>().apply { add(TrackNormalizer.normalizeArtist(clean)) }
         runCatching {
-            similarFromListenBrainz(clean).take(8).forEach { n ->
-                if (seen.add(TrackNormalizer.normalizeArtist(n))) out.add(DiscoveryPick(
-                    artist = n, title = n, album = "", lane = "Builds On", reason = PickText.similarTo(clean), entityType = "artist"))
+            fetchMusicBrainzCollaborators(clean, limit = 6).forEach { p ->
+                if (seen.add(TrackNormalizer.normalizeArtist(p.artist))) out.add(p)
             }
         }
         if (SourcePolicy.allowed("Deezer")) runCatching {
@@ -1246,11 +1259,10 @@ class DiscoveryEngine(
                 if (seen.add(TrackNormalizer.normalizeArtist(p.artist))) out.add(p)
             }
         }
-        if (out.size < 6) {
-            runCatching {
-                fetchMusicBrainzCollaborators(clean, limit = 4).forEach { p ->
-                    if (seen.add(TrackNormalizer.normalizeArtist(p.artist))) out.add(p)
-                }
+        if (out.size < 8) runCatching {
+            similarFromListenBrainz(clean).take(8).forEach { n ->
+                if (seen.add(TrackNormalizer.normalizeArtist(n))) out.add(DiscoveryPick(
+                    artist = n, title = n, album = "", lane = "Builds On", reason = PickText.similarTo(clean), entityType = "artist"))
             }
         }
         return out.take(10)
@@ -1414,7 +1426,9 @@ class DiscoveryEngine(
 
     companion object {
         /** Lanes of a full refresh that may run at the same time. */
-        const val LANE_CONCURRENCY = 4
+        const val LANE_CONCURRENCY = 6
+        const val NOTES_BUDGET_MS = 6_000L
+        const val RADIO_BUDGET_MS = 15_000L
 
         /** Process-wide pacing, so concurrent lanes still respect each service's limit. */
         val MB_GATE = ServiceGates.MUSICBRAINZ

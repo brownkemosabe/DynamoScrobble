@@ -20,11 +20,11 @@ object SourcePolicy {
     data class Source(val name: String, val status: Status, val weight: Double, val note: String)
 
     val ALL = listOf(
-        Source("ListenBrainz", Status.VERIFIED, 1.0, "1 call/s per app, User-Agent with contact, 429 handled"),
-        Source("MusicBrainz", Status.VERIFIED, 0.85, "about 1 call/s per IP, User-Agent with contact"),
-        Source("Wikipedia", Status.VERIFIED, 0.7, "descriptive User-Agent, 3 or fewer concurrent calls, cache"),
-        Source("Last.fm", Status.USER_KEY, 0.9, "terms page could not be read in review"),
-        Source("Discogs", Status.USER_KEY, 0.8, "terms page could not be read in review"),
+        Source("ListenBrainz", Status.VERIFIED, 0.6, "1 call/s per app, User-Agent with contact, 429 handled"),
+        Source("MusicBrainz", Status.VERIFIED, 0.95, "about 1 call/s per IP, User-Agent with contact"),
+        Source("Wikipedia", Status.VERIFIED, 0.8, "descriptive User-Agent, 3 or fewer concurrent calls, cache"),
+        Source("Last.fm", Status.USER_KEY, 1.0, "terms page could not be read in review"),
+        Source("Discogs", Status.USER_KEY, 0.85, "terms page could not be read in review"),
         Source("Music Map", Status.NOT_STATED, 0.8, "no terms published; needs the operator's written OK"),
         Source("Deezer", Status.RESTRICTED, 0.6, "terms bar local copies of metadata and need approved access"),
     )
