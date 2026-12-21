@@ -1382,6 +1382,14 @@ class DynamoDbHelper private constructor(context: Context) :
         return out
     }
 
+    /** Records ids found for a track on every history row of it that has none; rows that already have ids are left alone. */
+    fun writeBackMbids(artist: String, title: String, recordingMbid: String, releaseMbid: String): Int {
+        if (recordingMbid.isBlank()) return 0
+        val na = TrackNormalizer.normalizeArtist(artist); val nt = TrackNormalizer.normalizeTitle(title)
+        val cv = ContentValues().apply { put("recording_mbid", recordingMbid); if (releaseMbid.isNotBlank()) put("release_mbid", releaseMbid) }
+        return writableDatabase.update("scrobble_history", cv, "norm_artist = ? AND norm_title = ? AND recording_mbid = ''", arrayOf(na, nt))
+    }
+
     fun getDismissedPickKeys(): Set<String> {
         val out = HashSet<String>()
         readableDatabase.rawQuery("SELECT norm_key FROM dismissed_picks", null).use { c ->

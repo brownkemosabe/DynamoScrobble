@@ -156,7 +156,7 @@ class DiscoveryEngine(
     suspend fun generateDeepCutPicks(
         lbToken: String,
         discogsToken: String,
-    ): List<DiscoveryPick> {
+    ): List<DiscoveryPick> = kotlinx.coroutines.coroutineScope {
         val picks = mutableListOf<DiscoveryPick>()
         val now = System.currentTimeMillis() / 1000L
         val recentRows = db.queryHistorySince(now - 30L * 86_400L, limit = 5_000)
@@ -173,9 +173,9 @@ class DiscoveryEngine(
         val longTailArtists = db.queryLongTailArtists(excludeAfterTs = now - 14L * 86_400L, limit = 6)
         val paletteArtists = (recentTopArtists + longTailArtists).distinct()
         val tagsMap = db.getAllArtistTagsMap()
-        if (lbToken.isNotBlank()) {
-            // The four radio prompts are independent, so they run side by side rather than one after another.
-            val perArtist: List<List<DiscoveryPick>> = kotlinx.coroutines.coroutineScope {
+        // The radio prompts and the Discogs calls are independent, so they all run side by side.
+        val perArtistJob: kotlinx.coroutines.Deferred<List<List<DiscoveryPick>>>? = if (lbToken.isNotBlank()) async {
+            kotlinx.coroutines.coroutineScope {
                 paletteArtists.take(4).mapNotNull<String, kotlinx.coroutines.Deferred<List<DiscoveryPick>>> { archiveArtist ->
                     val primary = TrackNormalizer.primaryArtist(archiveArtist)
                     if (primary.isBlank()) null else async {
@@ -193,8 +193,7 @@ class DiscoveryEngine(
                     }
                 }.awaitAll()
             }
-            perArtist.forEach { picks.addAll(it) }
-        }
+        } else null
 
         // 2. Pair with landmark catalog & iconic label releases matching the user's taste palette
         val userPaletteStyle = paletteArtists.firstNotNullOfOrNull { a ->
@@ -210,6 +209,19 @@ class DiscoveryEngine(
         val chosenStyle = userPaletteStyle ?: crateStyles.random()
         val chosenLabel = iconicLabels.random()
 
+        val tagJob: kotlinx.coroutines.Deferred<List<DiscoveryPick>>? = if (lbToken.isNotBlank()) async {
+            runCatching {
+                fetchLbRadioPrompt(
+                    prompt = "tag:(${chosenStyle.lowercase(java.util.Locale.US)})",
+                    reason = "Rare $chosenStyle cuts most listeners miss",
+                    lane = "Deep Cuts",
+                    mode = "hard",
+                    token = lbToken,
+                    excludeKeys = allPlayedKeys + recentRows.map { "${it.normArtist}|${it.normTitle}" }.toSet(),
+                    limit = 14,
+                )
+            }.getOrDefault(emptyList())
+        } else null
         if (discogsToken.isNotBlank()) {
             discogsClient.searchLandmarkReleasesByStyle(discogsToken, chosenStyle, limit = 10).forEach { rel ->
                 val meta = listOf(rel.year, rel.label).filter { it.isNotBlank() }.joinToString(" • ")
@@ -258,28 +270,16 @@ class DiscoveryEngine(
                 )
             }
         }
-        if (lbToken.isNotBlank()) {
-            picks.addAll(
-                fetchLbRadioPrompt(
-                    prompt = "tag:(${chosenStyle.lowercase(java.util.Locale.US)})",
-                    reason = "Rare $chosenStyle cuts most listeners miss",
-                    lane = "Deep Cuts",
-                    mode = "hard",
-                    token = lbToken,
-                    excludeKeys = allPlayedKeys + recentRows.map { "${it.normArtist}|${it.normTitle}" }.toSet(),
-                    limit = 14,
-                )
-            )
-        }
+        val ordered = (perArtistJob?.await()?.flatten() ?: emptyList()) + picks + (tagJob?.await() ?: emptyList())
         val dismissedKeys = db.getDismissedPickKeys()
-        val filtered = picks.filter { p ->
+        val filtered = ordered.filter { p ->
             val key = TrackNormalizer.buildKey(p.artist, p.title)
             val normAlb = "${TrackNormalizer.normalizeArtist(p.artist)}|${TrackNormalizer.normalizeTitle(p.album.ifBlank { p.title })}"
             val alreadyHeardTrack = p.entityType == "track" && key in allPlayedKeys
             key !in dismissedKeys && !alreadyHeardTrack && normAlb !in scrobbledAlbumKeys
         }
         val (verified, _) = DynamoQaGate.verifyRecommendations(filtered, allPlayedKeys)
-        return verified
+        verified
     }
 
     /**

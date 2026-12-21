@@ -367,15 +367,14 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Discover refreshes faster: repeat lookups are remembered and sections load side by side.",
-        "Scrobbles from files without music IDs are matched to the nearest MusicBrainz recording before they are sent.",
-        "A weekly check counts local tracks that still lack an ID.",
-        "Covers for tracks with a known release load directly.",
-        "Recommendations lean on MusicBrainz, Last.fm, Discogs and Wikipedia; ListenBrainz stays your sync home.",
-        "The Genre Drift row has a general subtitle.",
+        "Track matching recognises tags such as \"(CSN)\" and credits shared by a group and its members.",
+        "IDs found at send time or by the weekly check are saved to your history.",
+        "The weekly check samples across artists.",
+        "The Deep Cuts section loads sooner.",
+        "Direct cover downloads have a short time limit before the next source is tried.",
     )
     val bugFixes = listOf(
-        "Album and release IDs are attached to a scrobble only when they match the album being played.",
+        "Looser matches never attach a release ID.",
     )
 }
 

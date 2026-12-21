@@ -390,10 +390,11 @@ class ArtworkRepository private constructor(context: Context) {
 
             var meta: ResolvedArtworkMeta? = null
             var bmp: Bitmap? = null
-            for ((_, lookup) in sources) {
+            for ((name, lookup) in sources) {
                 val m = runCatching { lookup() }.getOrNull()
                 if (m == null || m.imageUrl.isBlank()) continue
-                val b = downloadBitmap(m.imageUrl)
+                // The Cover Art Archive hands off to archive.org, which can be slow: give the direct path a short budget, then move on.
+                val b = downloadBitmap(m.imageUrl, if (name == "release-id") DIRECT_COVER_BUDGET_MS else 0L)
                 if (b != null) { meta = m; bmp = b; break }
             }
             if (meta != null && bmp != null) {
@@ -727,12 +728,13 @@ class ArtworkRepository private constructor(context: Context) {
         }
     }
 
-    private fun downloadBitmap(url: String): Bitmap? = runCatching {
+    private fun downloadBitmap(url: String, budgetMs: Long = 0L): Bitmap? = runCatching {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
-        httpClient.newCall(req).execute().use { resp ->
+        val callClient = if (budgetMs > 0L) httpClient.newBuilder().callTimeout(budgetMs, TimeUnit.MILLISECONDS).build() else httpClient
+        callClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 // 404 means "this source has no image"; anything else may be temporary.
                 if (resp.code == 403 || resp.code == 429 || resp.code >= 500) lookupHadError.set(true)
@@ -836,6 +838,7 @@ class ArtworkRepository private constructor(context: Context) {
         const val MAX_CACHE_CEILING_MB = 256
 
         /** OkHttp's disk cache size is fixed; raising the user ceiling only changes how much we keep. */
+        const val DIRECT_COVER_BUDGET_MS = 7_000L
         const val OKHTTP_CACHE_MAX_BYTES = 256L * 1024L * 1024L
 
         /** Values offered in Settings (Agent A owns the picker). */

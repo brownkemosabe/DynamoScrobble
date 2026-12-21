@@ -2,6 +2,14 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.445] - 2026-12-21
+### What's New
+- Track matching also recognises tracks tagged with a trailing note such as "(CSN)" and credits shared between a group and its members. These looser matches carry only the recording and artist IDs.
+- IDs found at send time or by the weekly check are saved to your history.
+- The weekly check samples across artists, and 11 of its first 40 tracks were matched.
+- Discover's Deep Cuts section loads sooner (about 30 s to 19 s on the test phone).
+- Direct cover downloads have a short time limit, then the next source is tried.
+
 ## [0.444] - 2026-12-21
 ### What's New
 - Discover refreshes faster: MusicBrainz artist IDs are remembered across restarts, Discogs answers are kept for six hours, sections run six at a time, and ListenBrainz radio and album notes have time limits.

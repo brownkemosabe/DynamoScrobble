@@ -704,9 +704,12 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                                         val token = getToken()
                                         val sendPayload = if (p.recordingMbid.isBlank()) {
                                             val m = runCatching { mbidMatcher.resolve(token, p.artistName, p.trackName) }.getOrNull()
+                                            ServiceStatusStore.log("ID match (" + (if (m?.found == true) (if (m.partial) "partial" else "found") else "none") + "): $trackLabel")
+                                            if (m != null && m.found) runCatching { db.writeBackMbids(p.artistName, p.trackName, m.recordingMbid, "") }
                                             if (m != null && m.found) p.copy(
                                                 recordingMbid = m.recordingMbid,
                                                 releaseMbid = p.releaseMbid.ifBlank {
+                                                    if (m.partial) return@ifBlank ""
                                                     // Take the release only when it is the album being played, not a compilation or single.
                                                     if (p.releaseName.isNotBlank() && TrackNormalizer.normalizeTitle(m.releaseName) == TrackNormalizer.normalizeTitle(p.releaseName)) m.releaseMbid else ""
                                                 },

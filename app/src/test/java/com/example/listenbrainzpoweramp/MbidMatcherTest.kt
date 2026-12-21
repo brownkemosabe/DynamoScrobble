@@ -29,6 +29,45 @@ class MbidMatcherTest {
     }
 }
 
+class MbidPartialMatchTest {
+    private fun lb(artist: String, title: String) = """{"recording_mbid":"r9","release_mbid":"lX","artist_mbids":["a1"],"recording_name":"$title","artist_credit_name":"$artist"}"""
+    @Test fun trailingGroupTagIsStripped() {
+        assertEquals("Find The Cost Of Freedom", MbidMatcher.cleanTitle("Find The Cost Of Freedom (CSN)", "Crosby, Stills, Nash, & Young"))
+        assertEquals("50/50", MbidMatcher.cleanTitle("50/50 (Stills)", "Crosby, Stills, Nash, & Young"))
+        assertEquals("Drive My Car", MbidMatcher.cleanTitle("Drive My Car (Crosby)", "Crosby, Stills, Nash, & Young"))
+    }
+    @Test fun realQualifiersStay() {
+        assertEquals("Woodstock (Live)", MbidMatcher.cleanTitle("Woodstock (Live)", "Crosby, Stills, Nash & Young"))
+        assertEquals("Song (Demo)", MbidMatcher.cleanTitle("Song (Demo)", "Neil Young"))
+    }
+    @Test fun artistCreditsSplit() {
+        assertEquals(listOf("crosby", "stills", "nash", "young"), MbidMatcher.artistParts("Crosby, Stills, Nash, & Young"))
+        assertEquals(listOf("crosby", "nash"), MbidMatcher.artistParts("Crosby / Nash"))
+    }
+    @Test fun csnTrackUnderCsnyCreditIsFoundButPartial() {
+        val m = MbidMatcher.parseLoose(lb("Crosby, Stills & Nash", "Delta"), "Crosby, Stills, Nash, & Young", "Delta (CSN)")!!
+        org.junit.Assert.assertTrue(m.partial); assertEquals("", m.releaseMbid); assertEquals("r9", m.recordingMbid)
+    }
+    @Test fun memberCreditMatchesGroupCredit() {
+        assertNotNull(MbidMatcher.parseLoose(lb("Stephen Stills", "Treetop Flyer"), "Stills-Young Band / Stills", "Treetop Flyer"))
+        assertNotNull(MbidMatcher.parseLoose(lb("Buffalo Springfield", "Kind Woman"), "Stills, Young", "Kind Woman"))
+    }
+    @Test fun differentTitleOrUnrelatedArtistStaysRejected() {
+        assertNull(MbidMatcher.parseLoose(lb("Crosby, Stills & Nash", "After the Dolphin"), "Crosby, Stills, Nash, & Young", "Haven't We Lost Enough (CSN)"))
+        assertNull(MbidMatcher.parseLoose(lb("Taylor Swift", "Delta"), "Crosby, Stills, Nash, & Young", "Delta (CSN)"))
+    }
+    @Test fun partialFlagSurvivesCache() {
+        val m = MbidMatch("r", "", listOf("a"), "", partial = true)
+        assertEquals(m, MbidMatcher.decode(MbidMatcher.encode(m)))
+        assertEquals(false, MbidMatcher.decode("r|l|a|Album")!!.partial)
+    }
+    @Test fun auditSampleIsSpreadAcrossArtists() {
+        val pairs = (1..30).map { "CSNY" to "t$it" } + listOf("Other" to "x", "Another" to "y")
+        val s = MbidAudit.spread(pairs, perArtist = 3, limit = 40)
+        assertEquals(5, s.size)
+    }
+}
+
 class MbidAuditTest {
     @org.junit.Test fun dueOnlyAfterAWeek() {
         val week = MbidAudit.INTERVAL_MS
