@@ -154,7 +154,7 @@ class V0430FixesTest {
         assertEquals(0 to 0, PickText.monthDayOf("13-40"))
         assertEquals("Born 1903", PickText.historySubtitle("1903 • Birthday: X, bandleader", "1903", 0, 0))
         assertEquals("Born 17 December 1903", PickText.historySubtitle("1903 • Birthday: X, bandleader", "1903", 12, 17))
-        val ev = MusicHistoryEvent("12-17", "wiki8_births_1903|X", "X", "1903 • Birthday: X, bandleader", "history", "X", year = 1903)
+        val ev = MusicHistoryEvent("12-17", "wiki9_births_1903|X", "X", "1903 • Birthday: X, bandleader", "history", "X", year = 1903)
         assertEquals("12-17", ev.toPick().eventDate)
     }
 
@@ -165,10 +165,10 @@ class V0430FixesTest {
         assertFalse(src.contains("curatedMonthlyMilestones"))
         assertFalse(src.contains("ms_miles_1959"))
         assertFalse(src.contains("Album Milestone"))
-        assertEquals("wiki8_", HistoryKinds.CURRENT_PREFIX)
-        // Entries saved by the older filter (v0.438 and earlier) must be rebuilt, not shown.
-        assertFalse(HistoryKinds.isCurrent("wiki7_events_1957|Boeing 707"))
-        assertTrue(HistoryKinds.isCurrent("wiki8_events_1967|The Doors"))
+        assertEquals("wiki9_", HistoryKinds.CURRENT_PREFIX)
+        // Entries saved by older filters must be rebuilt, not shown.
+        assertFalse(HistoryKinds.isCurrent("wiki8_events_1957|Boeing 707"))
+        assertTrue(HistoryKinds.isCurrent("wiki9_events_1967|The Doors"))
     }
 
     // ---- D5: genre line fallback ----
@@ -313,13 +313,15 @@ class V0430FixesTest {
         val json = feed(
             ev(1822, "The first performance of Schubert's Unfinished symphony", "Symphony No. 8", "Symphony by Franz Schubert"),
             ev(1955, "A famous concert is held in Memphis", "Concert", "live music concert"),
+            ev(1973, "Pink Floyd released the album The Dark Side of the Moon", "The Dark Side of the Moon", "1973 studio album by Pink Floyd"),
             ev(1940, "Billboard publishes its first chart of the year", "Billboard", "American music magazine"),
         )
         val out = DiscoveryEngine.filterWikipediaOnThisDayMusicJson(json, "12-17", emptySet(), emptySet(), 0L, limit = 8, curYear = 2026)
         fun label(title: String) = Regex("^\\d{4} • ([^:]+):").find(out.first { it.title == title }.subtitle)!!.groupValues[1]
-        assertEquals("Premiere", label("Symphony No. 8"))
+        assertTrue(out.none { it.title == "Symphony No. 8" })
+        assertTrue(out.none { it.title == "Billboard" })
         assertEquals("Live Concert", label("Concert"))
-        assertEquals("Event", label("Billboard"))
+        assertEquals("Released 53 years ago", label("The Dark Side of the Moon"))
         out.forEach {
             assertFalse(it.subtitle, it.subtitle.contains("Historic Moment") || it.subtitle.contains("On This Day") || Regex("\\d+y Album").containsMatchIn(it.subtitle))
             assertFalse(it.subtitle, it.subtitle.contains("…") || it.subtitle.endsWith("...."))

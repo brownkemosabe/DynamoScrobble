@@ -148,6 +148,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.449 | Today in Music History restricted to concerts, album releases, and artist milestones | Removes generic stage/Broadway events that had no artist or image, fixing cover sourcing at the root (`wiki9_`, `otd3_`). |
 | 0.448 | Cover-art mismatch fix, `Find Similar` reliability, `<1%` shares, privacy/credits parity, Hue Sound removed | Fix root causes seen on real hardware and tighten source/privacy claims. |
 | 0.446 | Terms review: Last.fm send-only, Discogs credit and limits | Be compliant with the terms of the services we use. |
 | 0.445 | Partial ID matching, history write-back, faster Deep Cuts | Exact-only matching missed tagged and group-credit tracks. |

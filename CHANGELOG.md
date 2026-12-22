@@ -2,6 +2,13 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.449] - 2026-12-22
+### What's New
+- Today in Music History focuses on concerts, album releases, and artist milestones (birthdays and deaths), with clearer subtitle wording.
+
+### Bug Fixes
+- Generic stage openings/closings, Broadway runs, and non-release events are filtered out so history cards map to real music entries and covers (`wiki9_`, `otd3_` cache keys).
+
 ## [0.448] - 2026-12-22
 ### What's New
 - About, Credits & Licences, and Privacy Policy now match active data sources and clarify that listening analysis stays on-device with no analytical data used for advertising, tracking, or profiling.

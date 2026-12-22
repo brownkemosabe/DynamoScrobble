@@ -1093,7 +1093,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
             }
 
             val byLane = cachedDiscoveryPicks.groupBy { it.lane }
-            addCarousel("Today in Music History", "Birthdays, anniversaries, premieres, concerts and events", byLane["Today History"].orEmpty())
+            addCarousel("Today in Music History", "Concerts, album releases and artist milestones", byLane["Today History"].orEmpty())
             addCarousel("Recommended Artists", "Based on your recent listens", byLane["Recommended Artists"].orEmpty())
             addCarousel("Albums Worth Hearing", "Recommended albums you haven't scrobbled yet", byLane["Albums Worth Hearing"].orEmpty())
             addCarousel("Because You Listen", seedSubtitle(byLane["Builds On"].orEmpty(), "Because you played %s lately", "Artists and tracks like what you played lately"), byLane["Builds On"].orEmpty())

@@ -77,7 +77,7 @@ object HistoryKinds {
      * Bump this number whenever the relevance rules in MusicRelevance change. Saved entries built by older rules then fail
      * [isCurrent], are rebuilt and never shown (v0.439: entries saved by the old filter stayed on screen after the fix).
      */
-    const val CURRENT_PREFIX = "wiki8_"
+    const val CURRENT_PREFIX = "wiki9_"
     /**
      * Name used to look up a cover. Events from the music day list carry no artist of their own (the title stands in), so guessing a cover
      * from it can show the wrong record. Without a real image or a person, the card keeps its plain placeholder.
@@ -89,7 +89,7 @@ object HistoryKinds {
     fun personName(title: String): String = title.replace(Regex("\\s*\\([^)]*\\)\\s*$"), "").trim()
 
     /** Entries from the music-only day source (onthisday.com/music). Bump the number when its parsing rules change. */
-    const val OTD_PREFIX = "otd2_"
+    const val OTD_PREFIX = "otd3_"
     fun isCurrent(cacheKey: String): Boolean = cacheKey.startsWith(CURRENT_PREFIX) || cacheKey.startsWith(OTD_PREFIX)
 
     /** Page that an entry came from, so a card can open its source: the day page for music-site entries, the article for Wikipedia. */
@@ -171,14 +171,18 @@ object OnThisDayMusic {
     private fun decode(s: String): String = s.replace("&quot;", "\"").replace("&#039;", "'").replace("&amp;", "&")
         .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&#8217;", "\u2019")
 
+    private val THEATER_NOISE = Regex("\\b(broadway|theat(?:er|re)|musical|closes|closed|opens|opened|opera house|curtain|stage production|revival)\\b", RegexOption.IGNORE_CASE)
+
     private fun label(text: String, yearsAgo: Int): String = when {
-        Regex("\\b(premier(?:e|es|ed)|first performance|debut(?:s|ed)? at|opens|opened)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Premiere"
-        Regex("\\b(releases?|released|album|single|ep)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) && yearsAgo > 0 -> "Released ${PickText.yearsAgoText(yearsAgo)}"
+        Regex("\\b(releases?|released|album|lp|single|ep)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) && yearsAgo > 0 -> "Released ${PickText.yearsAgoText(yearsAgo)}"
         Regex("\\b(concert|performs?|performed|festival|tour|gig)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Live Concert"
-        else -> "Event"
+        else -> ""
     }
 
-    /** Entries for the day, newest first. Returns an empty list for a page that does not look like the expected list. */
+    /**
+     * Concerts and album/single releases only, newest first. Generic trivia, awards and stage openings/closings are dropped
+     * so every card represents a real music release or performance.
+     */
     fun parse(html: String, mm: Int, dd: Int, curYear: Int, nowSec: Long, limit: Int = 8): List<MusicHistoryEvent> {
         val mmDd = String.format(java.util.Locale.US, "%02d-%02d", mm, dd)
         return ITEM.findAll(html).mapNotNull { m ->
@@ -186,10 +190,10 @@ object OnThisDayMusic {
             val year = YEAR.find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
             val text = decode(raw.replace(YEAR, "").replace(REF, "").replace(Regex("<[^>]+>"), " ")).replace(Regex("\\s+"), " ").trim()
             if (text.length < 12) return@mapNotNull null
+            if (THEATER_NOISE.containsMatchIn(text)) return@mapNotNull null
             val yearsAgo = if (year > 1900 && curYear > year) curYear - year else 0
             val kindLabel = label(text, yearsAgo)
-            // Award and hall-of-fame items are not part of this lane.
-            if (kindLabel == "Event" && Regex("\\b(grammy|awards?|inducted|hall of fame)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)) return@mapNotNull null
+            if (kindLabel.isEmpty()) return@mapNotNull null
             val title = QUOTED.find(text)?.groupValues?.get(1) ?: text.take(60).substringBeforeLast(' ', text.take(60))
             MusicHistoryEvent(
                 eventDate = mmDd,

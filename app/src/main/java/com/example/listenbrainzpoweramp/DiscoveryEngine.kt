@@ -1557,14 +1557,13 @@ class DiscoveryEngine(
                         yearsAgo % 5 == 0 && yearsAgo <= 100 -> 3
                         else -> 0
                     }
-                    val isPremiere = MusicRelevance.has(combined, "premiere", "premiered", "first performance")
-                    val isPerformance = isPremiere || MusicRelevance.has(combined, "concert", "festival", "live aid", "woodstock")
-                    // Award and hall-of-fame stories are not part of Today in Music History (0.440).
-                    if (!isPersonBucket && !isPremiere && !isPerformance && MusicRelevance.has(combined, "grammy", "grammys", "award", "awards", "hall of fame", "mercury prize")) continue
+                    val isRelease = !isPersonBucket && yearsAgo > 0 && MusicRelevance.has(combined, "album", "albums", "released", "lp", "single")
+                    val isPerformance = !isPersonBucket && MusicRelevance.has(combined, "concert", "festival", "live aid", "woodstock", "tour")
+                    // Restrict Today in Music History to artist milestones (births/deaths), album releases, and concerts.
+                    if (!isPersonBucket && !isRelease && !isPerformance) continue
                     val eventLabel = when {
-                        isPremiere -> "Premiere"
                         isPerformance -> "Live Concert"
-                        !isPersonBucket && yearsAgo > 0 && MusicRelevance.has(combined, "album", "albums", "released") -> "Released ${PickText.yearsAgoText(yearsAgo)}"
+                        isRelease -> "Released ${PickText.yearsAgoText(yearsAgo)}"
                         else -> tagLabel
                     }
                     // Rank: your own artists first (births, deaths, releases), then performances and other events, then the rest.

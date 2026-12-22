@@ -91,7 +91,7 @@ class HistoryAndGenreTest {
         val json = """{"births":[$births,
             {"year":1950,"text":"Pat Actor, American actor and singer","pages":[{"normalizedtitle":"Pat Actor","description":"American actor and singer"}]}],
             "deaths":[{"year":1999,"text":"Old Bluesman, American blues singer","pages":[{"normalizedtitle":"Old Bluesman","description":"American blues singer"}]}],
-            "events":[{"year":1822,"text":"The first performance of Schubert's Unfinished symphony","pages":[{"normalizedtitle":"Symphony No. 8","description":"Symphony by Franz Schubert"}]},
+            "events":[{"year":1822,"text":"First concert performance of Schubert's Unfinished symphony","pages":[{"normalizedtitle":"Symphony No. 8","description":"Symphony by Franz Schubert"}]},
                       {"year":1971,"text":"The band releases the album Hunky","pages":[{"normalizedtitle":"Hunky Dory","description":"1971 album by David Bowie"}]}]}"""
         val out = DiscoveryEngine.filterWikipediaOnThisDayMusicJson(json, "12-17", emptySet(), emptySet(), 0L, limit = 8, curYear = 2026)
         val people = out.filter { HistoryKinds.isPerson(it.cacheKey) }
@@ -136,7 +136,7 @@ class HistoryAndGenreTest {
 
     @Test fun personalReleasesComeFirstInTheMix() {
         val personal = PersonalReleases.toEvent(PersonalReleases.Hit("A", "B", "1971-12-17", "Rock", 55, 3), "12-17", 0L)
-        val birth = MusicHistoryEvent("12-17", "wiki8_births_1903|X", "X", "1903 • Birthday: X, bandleader", "history", "X", year = 1903)
+        val birth = MusicHistoryEvent("12-17", "wiki9_births_1903|X", "X", "1903 • Birthday: X, bandleader", "history", "X", year = 1903)
         val mixed = mixTodayHistory(listOf(personal, birth))
         assertEquals(personal, mixed.first())
     }

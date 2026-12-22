@@ -16,12 +16,11 @@ class OnThisDayMusicTest {
 <li class="event"><a href="/music/events/date/1981" class="date">1981</a> Harry Krieger and Tom Eyen&#039;s musical &quot;Dreamgirls&quot; opens at the Imperial Theater, NYC; runs for 1522 performances, wins 6 Tony Awards, 5 Drama Desk Awards, and 2 Grammy Awards</li>
 </ul>"""
 
-    @Test fun parsesEveryEntryWithYearTextAndType() {
+    @Test fun keepsOnlyConcertsAndReleases() {
         val ev = OnThisDayMusic.parse(html, 12, 20, 2026, 0L, limit = 20)
-        assertEquals(7, ev.size)
-        assertTrue(ev.first().year >= ev.last().year) // newest first
-        val sorrow = ev.first { it.year == 1968 }
-        assertTrue(sorrow.title.contains("S. F. Sorrow"))
+        assertEquals(1, ev.size)
+        val sorrow = ev.single()
+        assertTrue(sorrow.year == 1968 && sorrow.title.contains("S. F. Sorrow"))
         assertEquals("Anniversary", HistoryKinds.typeLabel(sorrow.sourceLabel))
         assertTrue(sorrow.cacheKey.startsWith(HistoryKinds.OTD_PREFIX))
         assertTrue(HistoryKinds.isCurrent(sorrow.cacheKey))
@@ -30,7 +29,7 @@ class OnThisDayMusicTest {
     @Test fun cardsLinkToTheirSource() {
         val ev = OnThisDayMusic.parse(html, 12, 20, 2026, 0L).first()
         assertEquals("https://www.onthisday.com/music/events/december/20", ev.toPick().sourceUrl)
-        assertTrue(HistoryKinds.sourceUrl("wiki8_births_1956|Anita Ward", "12-20", "Anita Ward").endsWith("/wiki/Anita_Ward"))
+        assertTrue(HistoryKinds.sourceUrl("wiki9_births_1956|Anita Ward", "12-20", "Anita Ward").endsWith("/wiki/Anita_Ward"))
     }
 
     @Test fun anUnexpectedPageGivesNothing() {
@@ -48,11 +47,20 @@ class PersonNameTest {
 }
 
 class OnThisDayLabelTest {
-    @Test fun stageOpeningsArePremieres() {
+    @Test fun stageOpeningsAreDropped() {
         val html = "<ul><li class=\"event\"><a href=\"/music/events/date/1981\" class=\"date\">1981</a> Harry Krieger and Tom Eyen's musical &quot;Dreamgirls&quot; opens at the Imperial Theater, NYC; wins Tony Awards</li></ul>"
-        val ev = OnThisDayMusic.parse(html, 12, 20, 2026, 0L).single()
-        assertEquals("Premiere", HistoryKinds.typeLabel(ev.sourceLabel))
-        assertEquals("Dreamgirls", ev.title)
+        assertTrue(OnThisDayMusic.parse(html, 12, 20, 2026, 0L).isEmpty())
+    }
+
+    @Test fun concertsAndReleasesAreKept() {
+        val html = "<ul>" +
+            "<li class=\"event\"><a href=\"/music/events/date/1991\" class=\"date\">1991</a> Nirvana performs a live concert in Seattle</li>" +
+            "<li class=\"event\"><a href=\"/music/events/date/1973\" class=\"date\">1973</a> Pink Floyd releases album &quot;The Dark Side of the Moon&quot;</li>" +
+            "</ul>"
+        val parsed = OnThisDayMusic.parse(html, 12, 20, 2026, 0L)
+        assertEquals(2, parsed.size)
+        assertEquals("Concert", HistoryKinds.typeLabel(parsed[0].sourceLabel))
+        assertEquals("Anniversary", HistoryKinds.typeLabel(parsed[1].sourceLabel))
     }
 }
 
