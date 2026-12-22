@@ -29,6 +29,10 @@ class MbidMatcher(
     /** Last outcome in words (status and a short body head), for diagnostics. Never holds the token. */
     @Volatile var lastDiag: String = ""
 
+    /** Lookups the server has answered since start-up; tells the weekly check whether it was online. */
+    @Volatile var answers: Int = 0
+        private set
+
     suspend fun resolve(token: String, artist: String, title: String): MbidMatch? {
         if (token.isBlank() || artist.isBlank() || title.isBlank()) return null
         val key = "rec|" + TrackNormalizer.normalizeArtist(artist) + "|" + TrackNormalizer.normalizeTitle(title)
@@ -50,11 +54,14 @@ class MbidMatcher(
         }
         var match: MbidMatch? = null
         var answered = false
+        var unanswered = false
         var completed = false
         withTimeoutOrNull(TOTAL_BUDGET_MS) {
             for ((a, t, loose) in tries) {
-                val body = fetch(token, a, t) ?: continue
+                val body = fetch(token, a, t)
+                if (body == null) { unanswered = true; continue }
                 answered = true
+                answers++
                 match = if (loose) parseLoose(body, artist, cleaned) else parse(body, artist, title)
                 if (match != null) break
             }
@@ -63,7 +70,7 @@ class MbidMatcher(
         // Nothing answered (network error or rate limit): not proof of "no match", so nothing is cached.
         if (!answered) return null
         // A found match is kept; "no match" is kept only when every try finished, not when the time budget cut them short.
-        if (match != null) store.put(key, encode(match!!)) else if (completed) store.put(key, "")
+        if (match != null) store.put(key, encode(match!!)) else if (completed && !unanswered) store.put(key, "")
         return match
     }
 

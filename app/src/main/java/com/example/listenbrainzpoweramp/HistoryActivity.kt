@@ -76,6 +76,7 @@ class HistoryActivity : AppCompatActivity() {
         theme.applyStyle(accentStyleFor(accentKey), true)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_history)
+        ArtworkRepository.get(this).warmConnections()
 
         db = DynamoDbHelper.get(this)
 

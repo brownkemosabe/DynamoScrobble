@@ -2,6 +2,19 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.447] - 2026-12-22
+### What's New
+- Trends shows music by decade, genres through the day and artist evolution from your ListenBrainz account, with the dates they cover.
+- Genre Drift has genre radio buttons and cover colours that open matching albums.
+- Trends figures pass a quality check before they are shown, say how many plays have a known genre, and load faster.
+- Recommended Artists reads "Based on your recent listens".
+
+### Bug Fixes
+- Genres follow an artist's top-voted tag.
+- Rediscover and throwbacks show older favourites again.
+- Failed tag and track lookups are retried later instead of being remembered as empty.
+- Covers have more time on slow connections.
+
 ## [0.446] - 2026-12-21
 ### What's New
 - Last.fm is now send-only: it receives your scrobbles and nothing is read back. Similar artists, Last.fm tags and Last.fm history sync are gone.

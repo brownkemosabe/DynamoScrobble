@@ -226,6 +226,7 @@ class SourceCache(
             if (generation != fence.generation) return NetworkOutcome.Discarded
             return when (response) {
                 is HttpOutcome.Ok -> {
+                    if (response.body.isBlank() && !stale?.body.isNullOrBlank()) return NetworkOutcome.Failed("Nothing returned")
                     store.put(
                         SourceCacheEntry(
                             key = key,

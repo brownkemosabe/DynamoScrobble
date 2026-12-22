@@ -90,7 +90,7 @@ class DiscoveryEngine(
         val now = System.currentTimeMillis() / 1000L
         fun addIfNew(pick: DiscoveryPick) {
             val k = TrackNormalizer.buildKey(pick.artist, pick.title)
-            if (k !in seenKeys && pick.artist.isNotBlank() && pick.title.isNotBlank()) {
+            if (k !in seenKeys && TrendsQa.realTrack(pick.artist, pick.title)) {
                 seenKeys.add(k)
                 picks.add(pick)
             }
@@ -98,17 +98,20 @@ class DiscoveryEngine(
 
         val ninetyDaysAgo = now - 90L * 24L * 3600L
         // Whole library, not just recent rows: an old favourite from years ago is exactly what this lane is for.
-        db.queryThrowbacks(ninetyDaysAgo)
-            .let { ThrowbackPicker.pick(it, shuffleSeed) }
+        // A different set each day (and on Shuffle) from the 600 most played, one song per artist.
+        val daySeed = now / 86_400L + shuffleSeed * 31L
+        val old = db.queryThrowbacks(ninetyDaysAgo, limit = 600).shuffled(kotlin.random.Random(daySeed))
+        Diversify.byBucket(old, { TrackNormalizer.normalizeArtist(it.sample.artist) }, limit = 5, maxPerBucket = 1)
             .forEach { tb ->
                 val sample = tb.sample
+                val year = java.util.Calendar.getInstance().apply { timeInMillis = sample.listenedAt * 1000L }.get(java.util.Calendar.YEAR)
                 addIfNew(
                     DiscoveryPick(
                         artist = sample.artist,
                         title = sample.title,
                         album = sample.album,
                         lane = "Rediscover",
-                        reason = "Played ${tb.plays}x before • untouched 90+ days",
+                        reason = "Played ${tb.plays}x • last in $year",
                         recordingMbid = sample.recordingMbid,
                         spotifyUri = sample.spotifyUri,
                     )
@@ -118,7 +121,7 @@ class DiscoveryEngine(
         // Whole library, decided in SQL: a track heard on radio and also played from any other source is not a "radio catch",
         // however old that other play is (a 30,000-row cap used to hide older plays and mislabel them).
         db.queryRadioOnlyCatches()
-            .let { ThrowbackPicker.pick(it, shuffleSeed) }
+            .let { ThrowbackPicker.pick(it, daySeed) }
             .forEach { r ->
                 addIfNew(
                     DiscoveryPick(
@@ -936,6 +939,23 @@ class DiscoveryEngine(
         return out
     }
 
+    /** A playable list for one genre from ListenBrainz Radio. Empty without a token or when the radio is slow. */
+    suspend fun generateTagRadio(tag: String, token: String): List<DiscoveryPick> =
+        if (token.isBlank() || tag.isBlank()) emptyList()
+        else fetchLbRadioPrompt("tag:(${tag.lowercase(java.util.Locale.US)})", "From ${tag} radio", "Genre Drift", "easy", token, emptySet(), limit = 20, budgetMs = 40_000L)
+            .also { android.util.Log.i("DiscoveryEngine", "tag radio '$tag': ${it.size} tracks") }
+
+    /** Albums whose cover is close to [hex] (ListenBrainz Hue Sound). The server is slow, so the call gets its own limit. */
+    suspend fun generateColourPicks(hex: String): List<DiscoveryPick> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val slow = httpClient.newBuilder().readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+        val req = Request.Builder().url("https://api.listenbrainz.org/1/explore/color/$hex?count=24")
+            .header("User-Agent", AppMeta.USER_AGENT).get().build()
+        runCatching {
+            slow.newCall(req).execute().use { r -> if (r.isSuccessful) parseColourReleases(r.body?.string().orEmpty()) else emptyList() }
+        }.getOrDefault(emptyList())
+    }
+
     private suspend fun fetchLbRadioPrompt(
         prompt: String,
         reason: String,
@@ -944,6 +964,7 @@ class DiscoveryEngine(
         token: String,
         excludeKeys: Set<String>,
         limit: Int = 3,
+        budgetMs: Long = RADIO_BUDGET_MS,
     ): List<DiscoveryPick> {
         val encoded = URLEncoder.encode(prompt, "UTF-8")
         val url = "https://api.listenbrainz.org/1/explore/lb-radio?prompt=$encoded&mode=$mode"
@@ -954,8 +975,11 @@ class DiscoveryEngine(
         // Radio is built on ListenBrainz's side and can take many seconds; one slow prompt must not hold a lane open.
         val body = runCatching {
             radioPermits.withPermit {
-                kotlinx.coroutines.withTimeoutOrNull(RADIO_BUDGET_MS) {
-                    executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+                kotlinx.coroutines.withTimeoutOrNull(budgetMs) {
+                    executeCancellable(req) { r ->
+                        if (!r.isSuccessful) android.util.Log.w("DiscoveryEngine", "radio answered HTTP ${r.code}")
+                        if (r.isSuccessful) r.body?.string().orEmpty() else ""
+                    }
                 }.orEmpty()
             }
         }.getOrDefault("")
@@ -1381,6 +1405,23 @@ class DiscoveryEngine(
         const val LANE_CONCURRENCY = 6
         const val NOTES_BUDGET_MS = 6_000L
         const val RADIO_BUDGET_MS = 15_000L
+
+        fun parseColourReleases(body: String): List<DiscoveryPick> = runCatching {
+            val arr = JSONObject(body).getJSONObject("payload").getJSONArray("releases")
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val artist = o.optString("artist_name").trim()
+                val album = o.optString("release_name").trim()
+                if (artist.isEmpty() || album.isEmpty()) return@mapNotNull null
+                val mbid = o.optString("release_mbid")
+                val caa = o.optLong("caa_id", 0L)
+                DiscoveryPick(
+                    artist = artist, title = album, album = album, lane = "Genre Drift", reason = "Cover in your chosen colour",
+                    entityType = "album",
+                    imageUrl = if (mbid.isNotBlank() && caa > 0L) "https://coverartarchive.org/release/$mbid/$caa-250.jpg" else "",
+                )
+            }.distinctBy { it.artist + "|" + it.album }
+        }.getOrDefault(emptyList())
 
         /** Process-wide pacing, so concurrent lanes still respect each service's limit. */
         val MB_GATE = ServiceGates.MUSICBRAINZ

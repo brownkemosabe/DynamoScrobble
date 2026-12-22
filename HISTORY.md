@@ -94,6 +94,17 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.16 Check the figure, not just the code (v0.447)
+- **Wrong genres.** The first genre group in a fixed order won, so artists were filed away from their top-voted tag. The vote order now decides, on whole words.
+- **A query that never returned rows.** Android binds query arguments as text, so comparing `COUNT(*)` with one is always false. Use `CAST(? AS INTEGER)`.
+- **Tags that are not genres.** MusicBrainz tags include notes such as a year plus an event. Filter them.
+- **Server ranges are not ours.** ListenBrainz "month" and "year" are calendar periods and may not be computed at all: show their dates, or say there is nothing yet.
+- **Buttons that depended on perishable data.** The six-hour Discogs rule cleared the genre a button was built from. Keep what the app chose itself.
+- **One timeout for two jobs.** A background radio lane can give up after 15 s; a tapped button cannot.
+- **Lesson.** Independent review plus a look at real figures on a phone found what passing tests did not.
+- **A guess is not a cause.** Missing radio buttons were first blamed on a locked token. The real cause was in the saved data. Read the data before naming a cause.
+- **Silent failures.** A button that fails far below the status line looks dead. Say "loading" and "nothing found" where the tap happened.
+
 ### 1.15 Where Discover's time went (v0.444)
 - **Measured on the phone.** A refresh took 35-46 s. Frame rendering was fine; the time was queueing on two shared limits: MusicBrainz (1 request/s) and Discogs (1 request/s), used by several sections and by cover lookups. Artist-ID lookups were forgotten at each restart, so the "recommended" section took 13 s; with them remembered it takes about 2 s.
 - **Changes.** Persistent MusicBrainz ID store (own preferences file, excluded from backup); Discogs response memo (6 h); six sections at once; ListenBrainz radio side by side (two at a time, 15 s cap); album notes capped at 6 s. A warm refresh went from about 46 s to about 28 s. The slowest section is still deep-cuts.
@@ -168,3 +179,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 8. Raise limits in steps and measure refresh time and external call counts.
 9. Guard every automated tap with a foreground check. Stop helpers that show no output.
 10. Keep personal data, paths and device ids out of git. Keep this file honest: record mistakes as plainly as wins.
+11. Trends figures pass a quality check before they reach any screen, and an independent reviewer checks changes to them before release.
+12. Read a service's terms before saying anything about compliance. Last.fm is send-only; Discogs data follows the six-hour rule.
+13. Listing text is short and uniform, and true for the period it names.
+14. Release notes describe what is new and fixed, without reference to past errors. Commits carry no AI or tool trailer.

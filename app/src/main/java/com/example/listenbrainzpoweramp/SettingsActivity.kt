@@ -73,6 +73,7 @@ class SettingsActivity : AppCompatActivity() {
     internal var cachedThrowbacks: List<DiscoveryPick> = emptyList()
     internal var cachedThrowbacksSeed: Long = Long.MIN_VALUE
     internal var cachedThrowbacksCount: Int = -1
+    internal var cachedThrowbacksDay = 0L
     /** Recently read local play count, so repeated summary refreshes do not re-query the database. */
     internal var lastKnownPlayCount: Long = -1L
     internal var lastKnownPlayCountAt: Long = 0L
@@ -491,6 +492,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         bottomNav.setOnItemSelectedListener { item ->
+            ArtworkRepository.get(this).warmConnections()
             val prevIdx = contentTabIndex(lastContentTabId)
             val nextIdx = contentTabIndex(item.itemId)
             val slideDir = if (isSettingsOpen) 0 else (nextIdx - prevIdx).coerceIn(-1, 1)

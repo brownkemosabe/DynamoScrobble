@@ -1,12 +1,4 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
-    <PreferenceCategory app:title="Recommendations">
-        <SwitchPreferenceCompat
-            app:key="use_music_map"
-            app:title="Use Music Map for similar artists"
-            app:summary="Adds Music Map to ListenBrainz, Last.fm and Deezer when ranking recommendations. Sends only an artist name; results are cached for 30 days."
-            app:defaultValue="true" />
-    </PreferenceCategory>
-
     <PreferenceCategory app:title="Destinations &amp; Accounts">
         <SwitchPreferenceCompat
             app:key="enable_listenbrainz"

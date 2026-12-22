@@ -63,12 +63,35 @@ class ArtworkRepository private constructor(context: Context) {
     // Image downloads and metadata lookups use separate gates so a slow lookup chain never blocks cached covers.
     private val downloadGate = Semaphore(8)
     private val lookupGate = Semaphore(5)
+    /** Covers that failed for a passing reason, and when to try them again. */
+    private val retryAfter = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    @Volatile
+    private var warmedAt = 0L
+
+    /** Opens the connections to the cover servers ahead of the first cover, at most once every four minutes. */
+    fun warmConnections() {
+        val now = System.currentTimeMillis()
+        if (now - warmedAt < 4 * 60_000L) return
+        warmedAt = now
+        for (url in listOf("https://coverartarchive.org/", "https://api.listenbrainz.org/")) {
+            val req = Request.Builder().url(url).head().header("User-Agent", AppMeta.USER_AGENT).build()
+            httpClient.newCall(req).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { warmedAt = 0L }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
+            })
+        }
+    }
+
     private val thumbDir = File(appContext.cacheDir, "art_thumbs").apply { mkdirs() }
     private val httpCacheDir = File(appContext.cacheDir, "art_http")
     private val sourceCache by lazy { SourceCache.get(appContext) }
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         // Fixed at 256 MB: the user ceiling is enforced by eviction, never by resizing a live disk cache.
         .cache(Cache(httpCacheDir, OKHTTP_CACHE_MAX_BYTES))
+        // Opening a connection to the cover servers can take many seconds, so keep opened ones alive and reuse them.
+        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .pingInterval(30, TimeUnit.SECONDS)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
@@ -363,8 +386,15 @@ class ArtworkRepository private constructor(context: Context) {
         // Principle: open, identifier-based sources first (ListenBrainz / MusicBrainz / Cover Art Archive), then any
         // streamer catalogue that needs no account, then keyed services. Every candidate passes `candidateMatches`,
         // and a candidate whose image will not download does not end the search: the next source is tried.
-        return lookupGate.withPermit {
+        retryAfter[cacheKey]?.let { if (System.currentTimeMillis() < it) return null }
+        // Lookups hold a lookup slot and downloads a download slot, so a slow image never stops other covers being found.
+        // The error flag is per thread, and each step may resume on another one, so it is collected after every step.
+        var hadError = false
+        fun <T> step(block: () -> T): T {
             lookupHadError.set(false)
+            return try { block() } finally { if (lookupHadError.get() == true) hadError = true }
+        }
+        return run {
             val primary = TrackNormalizer.primaryArtist(artist)
             val sources: List<Pair<String, () -> ResolvedArtworkMeta?>> = if (entityType == "artist") {
                 listOf(
@@ -390,10 +420,10 @@ class ArtworkRepository private constructor(context: Context) {
             var meta: ResolvedArtworkMeta? = null
             var bmp: Bitmap? = null
             for ((name, lookup) in sources) {
-                val m = runCatching { lookup() }.getOrNull()
+                val m = lookupGate.withPermit { step { runCatching { lookup() }.getOrNull() } }
                 if (m == null || m.imageUrl.isBlank()) continue
                 // The Cover Art Archive hands off to archive.org, which can be slow: give the direct path a short budget, then move on.
-                val b = downloadBitmap(m.imageUrl, if (name == "release-id") DIRECT_COVER_BUDGET_MS else 0L)
+                val b = downloadGate.withPermit { step { downloadBitmap(m.imageUrl, if (name == "release-id") DIRECT_COVER_BUDGET_MS else 0L) } }
                 if (b != null) { meta = m; bmp = b; break }
             }
             if (meta != null && bmp != null) {
@@ -413,7 +443,10 @@ class ArtworkRepository private constructor(context: Context) {
                 bmp
             } else {
                 // A network error, rate limit or failed download is not proof that no cover exists: retry next time.
-                if (lookupHadError.get() != true) {
+                if (hadError) {
+                    // Not proof there is no cover, but do not run the whole chain again on the very next redraw.
+                    retryAfter[cacheKey] = System.currentTimeMillis() + RETRY_AFTER_MS
+                } else {
                     db.upsertArtworkCache(
                         ArtworkCacheEntry(
                             cacheKey = cacheKey,
@@ -709,7 +742,8 @@ class ArtworkRepository private constructor(context: Context) {
             .url(url)
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
-        val callClient = if (budgetMs > 0L) httpClient.newBuilder().callTimeout(budgetMs, TimeUnit.MILLISECONDS).build() else httpClient
+        // The budget applies to waiting for data: cutting off a connection that is still opening throws it away, and the next cover pays again.
+        val callClient = if (budgetMs > 0L) httpClient.newBuilder().readTimeout(budgetMs, TimeUnit.MILLISECONDS).build() else httpClient
         callClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 // 404 means "this source has no image"; anything else may be temporary.
@@ -814,7 +848,8 @@ class ArtworkRepository private constructor(context: Context) {
         const val MAX_CACHE_CEILING_MB = 256
 
         /** OkHttp's disk cache size is fixed; raising the user ceiling only changes how much we keep. */
-        const val DIRECT_COVER_BUDGET_MS = 7_000L
+        const val DIRECT_COVER_BUDGET_MS = 10_000L
+        const val RETRY_AFTER_MS = 5 * 60_000L
         const val OKHTTP_CACHE_MAX_BYTES = 256L * 1024L * 1024L
 
         /** Values offered in Settings (Agent A owns the picker). */

@@ -828,7 +828,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         val wl = runCatching {
             powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag).apply {
                 setReferenceCounted(false)
-                acquire(12_000L)
+                acquire(40_000L) // covers ID matching (6 s) plus the send
             }
         }.getOrNull()
         try {

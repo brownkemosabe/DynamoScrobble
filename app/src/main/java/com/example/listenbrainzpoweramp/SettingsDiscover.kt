@@ -474,7 +474,6 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     bottomNav.selectedItemId = R.id.nav_discover
     // No account needed: similar artists come from public sources; ListenBrainz Radio adds tracks when connected.
     tvDiscoverStatus.text = getString(R.string.ui_diving_deeper_from, artist)
-    val lfmKey = SecurePrefs.getSecret(this, "lfm_api_key")
     discoverFocusJob?.cancel()
     discoverFocusJob = lifecycleScope.launch {
         val picks = withContext(Dispatchers.IO) {
@@ -486,6 +485,59 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
             enterDiscoverFocus("Similar to $artist", picks)
         } else {
             Toast.makeText(this@diveDeeperOnArtist, getString(R.string.ui_no_additional_matches_for, artist), Toast.LENGTH_SHORT).show()
+            tvDiscoverStatus.text = discoverStatusText(0)
+        }
+    }
+}
+
+/** Under Genre Drift: a radio button for each drift genre, and cover colours that open matching albums (Hue Sound). */
+internal fun SettingsActivity.addDriftExtras(drift: List<DiscoveryPick>) {
+    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(8))
+    }
+    // The token is read on tap: the saved screen can be drawn before it is unlocked, which would hide the buttons.
+    drift.mapNotNull { it.genres.firstOrNull() }.distinct().take(3).forEach { genre ->
+        row.addView(com.google.android.material.chip.Chip(this).apply {
+            text = "▶ $genre radio"
+            setOnClickListener {
+                val token = getEffectiveLbToken()
+                if (token.isBlank()) tvDiscoverStatus.text = "Add your ListenBrainz token in Settings to play genre radio."
+                else openDriftFocus("$genre radio") { discoveryEngine.generateTagRadio(genre, token) }
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+    }
+    for ((name, hex) in HUES) {
+        row.addView(View(this).apply {
+            contentDescription = "Albums with $name covers"
+            background = android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(android.graphics.Color.parseColor("#$hex"))
+            }, dp(10))
+            setOnClickListener { openDriftFocus("$name covers") { discoveryEngine.generateColourPicks(hex) } }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+    }
+    discoverCardsContainer.addView(android.widget.HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(row)
+    })
+}
+
+private val HUES = listOf("Red" to "D32F2F", "Orange" to "F57C00", "Yellow" to "FBC02D", "Green" to "388E3C", "Blue" to "1976D2", "Purple" to "7B1FA2")
+
+private fun SettingsActivity.openDriftFocus(label: String, load: suspend () -> List<DiscoveryPick>) {
+    tvDiscoverStatus.text = "Loading $label…"
+    // The status line is far above these buttons, so say it where the tap happened too.
+    Toast.makeText(this, "Loading $label. This can take half a minute.", Toast.LENGTH_SHORT).show()
+    discoverFocusJob?.cancel()
+    discoverFocusJob = lifecycleScope.launch {
+        val picks = withContext(Dispatchers.IO) { load() }
+        if (isFinishing || isDestroyed) return@launch
+        if (picks.isNotEmpty()) enterDiscoverFocus(label, picks)
+        else {
+            Toast.makeText(this@openDriftFocus, getString(R.string.ui_no_matches_for_right_now, label), Toast.LENGTH_SHORT).show()
             tvDiscoverStatus.text = discoverStatusText(0)
         }
     }
@@ -736,6 +788,21 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
             if (deepCutsOnly && discoverPicksAt <= 0L) discoverPicksAt = System.currentTimeMillis()
             setDiscoverBusy(false)
             renderDiscoverCards()
+            // Then give genre-less picks a real genre (MusicBrainz tags, cached 30 days) and redraw if any arrived.
+            val filled = withContext(Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                    runCatching {
+                        val tagsNow = db.getAllArtistTagsMap()
+                        val canon = DailyPicksStore.canon(this@refreshDiscoverPicks).first.associate { DailyPicker.artistKey(it.name) to it.genre }
+                        val isPerson = { p: DiscoveryPick -> p.entityType == "history" && (p.kind == "Birthday" || p.kind == "Death") }
+                        val need = picks.filter { (it.entityType != "history" || isPerson(it)) && it.genres.isEmpty() &&
+                            ArtistGenre.resolve(if (isPerson(it)) HistoryKinds.personName(it.artist) else it.artist, { k -> tagsNow[k]?.tags }, canon).isBlank() }
+                            .map { if (isPerson(it)) HistoryKinds.personName(it.artist) else it.artist }.distinct().take(30)
+                        need.isNotEmpty() && tagEngine.enrichTopArtists(artists = need, maxToFetch = 30) > 0
+                    }.getOrDefault(false)
+                } ?: true // cut short by the time limit: some tags may have landed
+            }
+            if (filled) renderDiscoverCards()
         } finally {
             if (!isDestroyed && discoverRefreshing) setDiscoverBusy(false)
             // An unexpected failure must not leave the loading placeholder pulsing under a stale status.
@@ -1036,11 +1103,12 @@ internal fun SettingsActivity.renderDiscoverCards() {
 
             val byLane = cachedDiscoveryPicks.groupBy { it.lane }
             addCarousel("Today in Music History", "Birthdays, anniversaries, premieres, concerts and events", byLane["Today History"].orEmpty())
-            addCarousel("Recommended Artists", seedSubtitle(byLane["Recommended Artists"].orEmpty(), "New artists close to %s", "New artists close to your favourites"), byLane["Recommended Artists"].orEmpty())
+            addCarousel("Recommended Artists", "Based on your recent listens", byLane["Recommended Artists"].orEmpty())
             addCarousel("Albums Worth Hearing", "Recommended albums you haven't scrobbled yet", byLane["Albums Worth Hearing"].orEmpty())
             addCarousel("Because You Listen", seedSubtitle(byLane["Builds On"].orEmpty(), "Because you played %s lately", "Artists and tracks like what you played lately"), byLane["Builds On"].orEmpty())
             addCarousel("New Releases", "New releases from artists you play or follow", byLane["Fresh"].orEmpty())
             addCarousel("Genre Drift", driftSubtitle(byLane["Genre Drift"].orEmpty()), byLane["Genre Drift"].orEmpty())
+            addDriftExtras(byLane["Genre Drift"].orEmpty())
             addCarousel("Styles, Bridges & Eras", "Nearby styles and decades to explore", byLane["Pathbreaking"].orEmpty())
             addCarousel(
                 "Listeners Like You",

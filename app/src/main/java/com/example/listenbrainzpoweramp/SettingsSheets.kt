@@ -367,13 +367,16 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Last.fm now only receives your scrobbles. Nothing is read back from it.",
-        "Discogs data follows its terms: a credit link on detail sheets, no Discogs images, and a six-hour limit on stored genres and styles.",
-        "Stored artist tags come from MusicBrainz; older tags refill over the next refreshes.",
-        "The Builds On row uses MusicBrainz, ListenBrainz and Wikipedia.",
+        "Trends shows music by decade, genres through the day and artist evolution from your ListenBrainz account, with the dates they cover.",
+        "Genre Drift has genre radio buttons and cover colours that open matching albums.",
+        "Trends figures pass a quality check before they are shown, say how many plays have a known genre, and load faster.",
+        "Recommended Artists reads \"Based on your recent listens\".",
     )
     val bugFixes = listOf(
-        "Looser track matches need a whole shared artist name and send the recording ID only.",
+        "Genres follow an artist's top-voted tag.",
+        "Rediscover and throwbacks show older favourites again.",
+        "Failed tag and track lookups are retried later instead of being remembered as empty.",
+        "Covers have more time on slow connections.",
     )
 }
 

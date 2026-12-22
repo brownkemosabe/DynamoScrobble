@@ -39,8 +39,9 @@ class TagEnrichmentEngine(
         artists: List<String>,
         maxToFetch: Int = 25,
     ): Int {
-        purgeLegacyTagsOnce()
+        purgeLegacyTags()
         var fetched = 0
+        var failures = 0
         val now = System.currentTimeMillis() / 1000L
         val ttl = 30L * 24L * 3600L
 
@@ -60,6 +61,11 @@ class TagEnrichmentEngine(
             fetched += 1
             ServiceGates.MUSICBRAINZ.await() // shared MusicBrainz pacing (1 request per 1.1 s across the app)
             val rawTags = fetchMusicBrainzArtistTags(primary)
+            if (rawTags == null) { // MusicBrainz did not answer: store nothing, and stop after three in a row
+                if (++failures >= 3) break
+                continue
+            }
+            failures = 0
             val cleaned = cleanFolksonomyTags(rawTags)
                         val mergedTags = if (existing != null && existing.tags.isNotEmpty()) {
                 (cleaned + existing.tags).distinct()
@@ -86,35 +92,25 @@ class TagEnrichmentEngine(
     }
 
     /** Tags stored before v0.446 may hold Discogs or Last.fm data, which may not be kept. Clear them once; they refill from MusicBrainz. */
-    private fun purgeLegacyTagsOnce() {
+    fun purgeLegacyTags() {
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
-        if (prefs.getBoolean("tags_open_only_v1", false)) return
-        runCatching { db.clearArtistTags() }.onSuccess { prefs.edit().putBoolean("tags_open_only_v1", true).apply() }
+        if (prefs.getBoolean("tags_open_only_v2", false)) return
+        runCatching { db.clearArtistTags() }.onSuccess { prefs.edit().putBoolean("tags_open_only_v2", true).apply() }
     }
 
-    private fun fetchMusicBrainzArtistTags(artist: String): List<String> {
+    /** The artist's MusicBrainz tags; empty when MusicBrainz has none, null when it did not answer. */
+    private fun fetchMusicBrainzArtistTags(artist: String): List<String>? {
         if (artist.isBlank()) return emptyList()
         val encoded = URLEncoder.encode("artist:\"$artist\"", "UTF-8")
-        val url = "https://musicbrainz.org/ws/2/artist?query=$encoded&limit=1&fmt=json"
+        val url = "https://musicbrainz.org/ws/2/artist?query=$encoded&limit=5&fmt=json"
         val req = Request.Builder().url(url)
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         return runCatching {
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList()
-                val artists = JSONObject(resp.body?.string().orEmpty()).optJSONArray("artists") ?: return@use emptyList()
-                val first = artists.optJSONObject(0) ?: return@use emptyList()
-                val tags = first.optJSONArray("tags") ?: return@use emptyList()
-                val scored = mutableListOf<Pair<String, Int>>()
-                for (i in 0 until tags.length()) {
-                    val t = tags.optJSONObject(i) ?: continue
-                    val name = t.optString("name", "").trim()
-                    val count = t.optInt("count", 0)
-                    if (name.isNotBlank() && count > 0) scored.add(name to count)
-                }
-                scored.sortedByDescending { it.second }.take(8).map { it.first }
+                if (!resp.isSuccessful) null else parseArtistTags(resp.body?.string().orEmpty(), artist)
             }
-        }.getOrDefault(emptyList())
+        }.getOrNull()
     }
 
     fun findEnaoCoord(tags: List<String>): EnaoCoord? {
@@ -167,6 +163,21 @@ class TagEnrichmentEngine(
     }
 
     companion object {
+        /** Tags of the first hit that is really this artist (same name, search score 90 or more). Throws on a bad body. */
+        fun parseArtistTags(body: String, artist: String): List<String> {
+            val artists = JSONObject(body).getJSONArray("artists")
+            val key = TrackNormalizer.normalizeArtist(artist)
+            val hit = (0 until artists.length()).mapNotNull { artists.optJSONObject(it) }
+                .firstOrNull { TrackNormalizer.normalizeArtist(it.optString("name", "")) == key && it.optInt("score", 0) >= 90 }
+            val tags = hit?.optJSONArray("tags") ?: return emptyList()
+            return (0 until tags.length()).mapNotNull { tags.optJSONObject(it) }
+                .map { it.optString("name", "").trim() to it.optInt("count", 0) }
+                .filter { it.first.isNotBlank() && it.second > 0 }
+                .sortedByDescending { it.second }
+                // One vote is noise when other tags for the artist have three or more.
+                .let { list -> if (list.firstOrNull()?.second ?: 0 >= 3) list.filter { it.second >= 2 } else list }
+                .take(8).map { it.first }
+        }
         private val BLOCKLIST = setOf(
             "seen live", "favorites", "favourite", "favourites", "albums i own", "my music",
             "spotify", "awesome", "love", "check out", "under 2000 listeners", "female vocalists",
@@ -175,6 +186,8 @@ class TagEnrichmentEngine(
             "cd", "vinyl", "lp", "album", "compilation", "reissue", "remastered", "mono", "stereo",
             "live", "english", "instrumental",
         )
+
+        private val YEAR_IN_TAG = Regex("\\b(19|20)\\d\\d(s)?\\b")
 
         private val ALIASES = mapOf(
             "synth-pop" to "synthpop",
@@ -272,7 +285,8 @@ class TagEnrichmentEngine(
                     tag.length >= 2 &&
                         tag !in BLOCKLIST &&
                         !tag.startsWith("under ") &&
-                        !tag.matches(Regex("^\\d{4}s?$"))
+                        // Any year, or a note about the artist, is a MusicBrainz label and not a genre.
+                        !tag.contains(YEAR_IN_TAG) && "victim" !in tag
                 }
                 .distinct()
 
@@ -293,6 +307,25 @@ class TagEnrichmentEngine(
             }
         }
 
+        // One-word forms the group keywords would otherwise miss.
+        private val COMPOUND_TAGS = mapOf(
+            "electropop" to "electronic pop", "synth-pop" to "synth pop", "metalcore" to "heavy metal", "deathcore" to "death metal",
+            "rockabilly" to "rock", "hardrock" to "hard rock", "softrock" to "soft rock", "britrock" to "rock",
+            "hindustani classical" to "hindustani", "carnatic classical" to "carnatic", "indian classical" to "indian",
+        )
+
+        private fun wholeWordIndex(text: String, word: String): Int {
+            if (word.isBlank()) return -1
+            var i = text.lastIndexOf(word)
+            while (i >= 0) {
+                val before = i == 0 || !text[i - 1].isLetterOrDigit()
+                val end = i + word.length
+                if (before && (end == text.length || !text[end].isLetterOrDigit())) return i
+                i = if (i == 0) -1 else text.lastIndexOf(word, i - 1)
+            }
+            return -1
+        }
+
         fun derivePillar(
             tags: List<String>,
             localGenres: List<String>,
@@ -301,10 +334,19 @@ class TagEnrichmentEngine(
             source: String,
         ): String {
             val pool = (localGenres + tags).map { it.lowercase(Locale.US) }
-            for (p in pillars) {
-                if (p.keywords.any { kw -> pool.any { t -> t.contains(kw) } }) {
-                    return p.name
+            // Tags arrive most-voted first, so the first tag that names a group decides. Within one tag the keyword that
+            // ends last wins, then the longer one: "alternative r&b" is r&b, "alternative rock" is alternative.
+            for (raw in pool) {
+                val t = COMPOUND_TAGS[raw] ?: raw
+                var best: Triple<Int, Int, String>? = null
+                for (p in pillars) for (kw in p.keywords) {
+                    val at = wholeWordIndex(t, kw)
+                    if (at < 0) continue
+                    val cand = Triple(at + kw.length, kw.length, p.name)
+                    val b = best
+                    if (b == null || cand.first > b.first || (cand.first == b.first && cand.second > b.second)) best = cand
                 }
+                best?.let { return it.third }
             }
             if (enao != null && enao.cluster.isNotBlank()) return enao.cluster
             if (source.contains("TuneIn", ignoreCase = true)) return "Radio & Discovery"

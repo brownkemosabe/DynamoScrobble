@@ -36,12 +36,15 @@ object MbidAudit {
         if (token.isBlank() || !due(prefs.getLong("mbid_audit_last", 0L), nowMs)) return
         val pairs = spread(db.queryUnmatchedRecent(nowMs / 1000L - 30L * 86_400L, BATCH * 10), perArtist = 3, limit = BATCH)
         var matched = 0
+        val answeredBefore = matcher.answers
         for ((artist, title) in pairs) {
             val m = runCatching { matcher.resolve(token, artist, title) }.getOrNull()
             if (m?.found == true) { matched++; if (!m.partial) runCatching { db.writeBackMbids(artist, title, m.recordingMbid, "") } }
             delay(1_200L)
         }
         if (pairs.isNotEmpty()) ServiceStatusStore.log("Match check sample: ${pairs.first().first} - ${pairs.first().second} -> ${matcher.lastDiag}")
+        // Offline for the whole run: leave it due, so it is tried again rather than recorded as done.
+        if (pairs.isNotEmpty() && matched == 0 && matcher.answers == answeredBefore) return
         prefs.edit()
             .putLong("mbid_audit_last", nowMs)
             .putInt("mbid_audit_checked", pairs.size)

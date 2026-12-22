@@ -40,9 +40,11 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -61,42 +63,63 @@ internal fun SettingsActivity.renderTrends() {
         val (triple, throwbacks) = withContext(Dispatchers.IO) {
             ensureActive()
             val now = System.currentTimeMillis() / 1000L
+            tagEngine.purgeLegacyTags() // before reading, so old tags are never drawn and then taken away
             val tagsMap = db.getAllArtistTagsMap()
             val pillars = db.getUserPillars()
             val histCount = db.historyCount()
+            // Buckets and reuse follow the phone's clock, so yesterday's window is not kept past local midnight.
+            val localNow = now + java.util.TimeZone.getDefault().getOffset(now * 1000L) / 1000L
+            val today = Math.floorDiv(localNow, 86_400L)
             val key = TrendsCacheKey(
                 rangeDays = rangeDays,
                 historyCount = histCount,
                 newestListenedAt = db.latestHistoryTs(),
                 tagCount = tagsMap.size,
                 pillarsHash = pillars.hashCode(),
-                hourBucket = TrendsCacheKey.hourBucketFor(rangeDays, now),
+                hourBucket = TrendsCacheKey.hourBucketFor(rangeDays, localNow),
             )
+            // Throwbacks are a whole-history pick: reuse them unless the shuffle seed or the history changed.
+            // Worked out alongside the report, so the screen does not wait for one and then the other.
+            val picksD = async {
+                if (throwbackSeed == cachedThrowbacksSeed && histCount == cachedThrowbacksCount && today == cachedThrowbacksDay) {
+                    cachedThrowbacks
+                } else {
+                    discoveryEngine.generateLocalPicks(throwbackSeed).also {
+                        cachedThrowbacks = it
+                        cachedThrowbacksSeed = throwbackSeed
+                        cachedThrowbacksCount = histCount
+                        cachedThrowbacksDay = today
+                    }
+                }
+            }
             // Same range, same data: draw from memory. Changes after a sync, a range change or edited pillars.
             val computed = trendsCache.get(key) ?: run {
-                val since = if (rangeDays > 0) now - (rangeDays.toLong() * 86_400L) else 0L
-                // Streamed with no row cap: every listen in the range counts, however large the history.
+                // Whole local days, the same window the activity strip draws.
+                val tz = java.util.TimeZone.getDefault()
+                val offset = tz.getOffset(now * 1000L) / 1000L
+                fun startOfDays(days: Int) = (now + offset) - Math.floorMod(now + offset, 86_400L) - (days - 1L) * 86_400L - offset
+                val since = if (rangeDays > 0) startOfDays(rangeDays) else 0L
                 val enao: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
-                val comp = db.withHistorySince(since) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                val job = coroutineContext
+                fun report(from: Long) = db.withHistorySince(from) { rows -> TrendsCalculator.computeStream(rows.onEach { job.ensureActive() }, tagsMap, pillars, enao) }
+                // Streamed with no row cap: every listen in the range counts, however large the history.
+                val started = android.os.SystemClock.elapsedRealtime()
+                // The three windows are independent reads, so they are worked out side by side.
+                val fullD = async { report(since) }
+                val weekD = if (rangeDays == 7) fullD else async { report(startOfDays(7)) }
+                val monthD = if (rangeDays == 30) fullD else async { report(startOfDays(30)) }
+                val comp = fullD.await()
                 ensureActive()
-                val rep7 = if (rangeDays == 7) comp else db.withHistorySince(now - 7L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                val rep7 = weekD.await()
                 ensureActive()
-                val rep30 = if (rangeDays == 30) comp else db.withHistorySince(now - 30L * 86_400L) { TrendsCalculator.computeStream(it, tagsMap, pillars, enao) }
+                val rep30 = monthD.await()
+                android.util.Log.i("Trends", "report for $rangeDays days in ${android.os.SystemClock.elapsedRealtime() - started} ms")
                 ensureActive()
                 val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (rangeDays > 0) "the last $rangeDays days" else "your whole history", pillars.map { it.name }.toSet())
                 Triple(comp, histCount, evo).also { trendsCache.put(key, it) }
             }
             ensureActive()
-            // Throwbacks are a whole-history pick: reuse them unless the shuffle seed or the history changed.
-            val picks = if (throwbackSeed == cachedThrowbacksSeed && computed.second == cachedThrowbacksCount) {
-                cachedThrowbacks
-            } else {
-                discoveryEngine.generateLocalPicks(throwbackSeed).also {
-                    cachedThrowbacks = it
-                    cachedThrowbacksSeed = throwbackSeed
-                    cachedThrowbacksCount = computed.second
-                }
-            }
+            val picks = picksD.await()
             computed to picks
         }
         ensureActive()
@@ -191,6 +214,13 @@ internal fun SettingsActivity.renderTrends() {
         // 2. Standard Genres (canonical broad genres only, never blended with specific styles)
         trendsPillarsContainer.removeAllViews()
         tvTrendsPillars.visibility = View.GONE
+        if (report.taggedListens < report.totalListens) {
+            trendsPillarsContainer.addView(TextView(this@renderTrends).apply {
+                text = "Genres are known for ${formatPlayCount(report.taggedListens)} of ${formatPlayCount(report.totalListens)} plays"
+                setTextColor(getColor(R.color.app_text_secondary))
+                textSize = 11f
+            })
+        }
         val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt(), 0xFFF2C94C.toInt())
         val genreGroups = db.getUserPillars().map { it.name }.toSet()
         val mixItems = TrendsCalculator.headlineGenres(report, genreGroups).take(8)
@@ -219,12 +249,11 @@ internal fun SettingsActivity.renderTrends() {
         }
 
         // Auto-classify untagged active-range artists once per session
-        if (!autoEnrichedTrendsOnce && report.topArtists.isNotEmpty()) {
+        if (!autoEnrichedTrendsOnce && report.artistsByPlays.isNotEmpty()) {
             autoEnrichedTrendsOnce = true
             lifecycleScope.launch {
                 val didEnrich = withContext(Dispatchers.IO) {
-                    val topNames = report.topArtists.take(15).map { it.name }
-                    tagEngine.enrichTopArtists(topNames, maxToFetch = 12) > 0
+                    tagEngine.enrichTopArtists(report.artistsByPlays, maxToFetch = 40) > 0
                 }
                 if (didEnrich && !isFinishing && !isDestroyed) renderTrends()
             }
@@ -370,7 +399,10 @@ internal fun SettingsActivity.renderTrends() {
                 }
             )
         } else {
-            throwbacks.take(6).forEach { tb ->
+            val radio = throwbacks.filter { it.lane == "Radio Catch" }
+            val old = throwbacks.filter { it.lane != "Radio Catch" }
+            val shownOld = old.take(maxOf(3, 6 - radio.size))
+            (shownOld + radio.take(6 - shownOld.size)).forEach { tb ->
                 val row = LinearLayout(this@renderTrends).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = android.view.Gravity.CENTER_VERTICAL
@@ -431,6 +463,12 @@ internal fun SettingsActivity.showTrendsLoadingPlaceholders() {
     tvTrendsSyncStatus.text = getString(R.string.trends_loading)
     // Palette and evolution lines describe the old range; clear them rather than show stale wording.
     tvTrendsEvolution.text = ""
+    // The previous range's charts and lists must not sit under the newly chosen chip.
+    listOf(trendsClockBars, trendsPillarsContainer, trendsGenresChips, trendsPlayersBar, trendsPlayersLegend,
+        trendsTopArtistsContainer, trendsTopTracksContainer, trendsThrowbacksContainer).forEach { it.removeAllViews() }
+    findViewById<LinearLayout>(R.id.trends_activity_bars)?.removeAllViews()
+    findViewById<TextView>(R.id.trends_activity_caption)?.text = ""
+    findViewById<LinearLayout>(R.id.lb_stats_container)?.removeAllViews()
     trendsPillarsContainer.removeAllViews()
     tvTrendsPillars.visibility = View.GONE
 }
@@ -663,7 +701,14 @@ internal fun SettingsActivity.renderActivityStrip(daily: List<Pair<Long, Int>>, 
     val max = buckets.maxOf { it.second }.coerceAtLeast(1)
     val peakIdx = buckets.indices.maxByOrNull { buckets[it].second } ?: 0
     val fmt = java.text.SimpleDateFormat("d MMM yyyy", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-    fun label(i: Int): String = "${fmt.format(java.util.Date(buckets[i].first * 1000L))} \u2022 ${formatPlayCount(buckets[i].second)} plays"
+    fun day(sec: Long) = fmt.format(java.util.Date(sec * 1000L))
+    // A bar can stand for many days: name both ends.
+    fun label(i: Int): String {
+        val start = buckets[i].first
+        val end = (if (i + 1 < buckets.size) buckets[i + 1].first else padded.last().first + 86_400L) - 86_400L
+        val span = if (end > start) "${day(start)} to ${day(end)}" else day(start)
+        return "$span \u2022 ${formatPlayCount(buckets[i].second)} plays"
+    }
     buckets.forEachIndexed { i, b ->
         val hDp = if (b.second == 0) 2 else 6 + (48 * b.second / max)
         bars.addView(View(this).apply {

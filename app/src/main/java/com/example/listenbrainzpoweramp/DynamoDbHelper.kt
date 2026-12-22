@@ -717,7 +717,7 @@ class DynamoDbHelper private constructor(context: Context) :
                    MAX(listened_at), recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved, COUNT(DISTINCT listened_at / 180) AS plays
             FROM scrobble_history
             GROUP BY norm_artist, norm_title
-            HAVING plays >= ? AND MAX(listened_at) < ?
+            HAVING plays >= CAST(? AS INTEGER) AND MAX(listened_at) < CAST(? AS INTEGER)
             ORDER BY plays DESC
             LIMIT ?
             """.trimIndent(),
@@ -744,18 +744,31 @@ class DynamoDbHelper private constructor(context: Context) :
         ).use { c -> return readHistoryRows(c) }
     }
 
-    /** Every listen since [sinceTs], newest first, streamed from the cursor (no row cap, no full list in memory). */
-    fun <T> withHistorySince(sinceTs: Long, block: (Sequence<HistoryListenRow>) -> T): T =
-        readableDatabase.rawQuery(
-            """
-            SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
-                   listened_at, recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved
-            FROM scrobble_history
-            WHERE listened_at >= ?
-            ORDER BY listened_at DESC
-            """.trimIndent(),
-            arrayOf(sinceTs.toString()),
-        ).use { c -> block(generateSequence { if (c.moveToNext()) readHistoryRow(c) else null }) }
+    /**
+     * Every listen since [sinceTs], newest first, with no row cap. Read in pages keyed on (time, id): one long cursor is
+     * re-run from the start each time its 2 MB window fills, which is slow on a large history.
+     */
+    fun <T> withHistorySince(sinceTs: Long, block: (Sequence<HistoryListenRow>) -> T): T = block(sequence {
+        var lastTs = Long.MAX_VALUE
+        var lastId = Long.MAX_VALUE
+        while (true) {
+            val page = readableDatabase.rawQuery(
+                """
+                SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
+                       listened_at, recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved
+                FROM scrobble_history
+                WHERE listened_at >= ? AND listened_at <= ? AND (listened_at < ? OR id < ?)
+                ORDER BY listened_at DESC, id DESC
+                LIMIT 3000
+                """.trimIndent(),
+                arrayOf(sinceTs.toString(), lastTs.toString(), lastTs.toString(), lastId.toString()),
+            ).use { c -> readHistoryRows(c) }
+            if (page.isEmpty()) break
+            yieldAll(page)
+            lastTs = page.last().listenedAt
+            lastId = page.last().id
+        }
+    })
 
     fun historyCountSince(sinceTs: Long): Int {
         readableDatabase.rawQuery(
@@ -820,7 +833,7 @@ class DynamoDbHelper private constructor(context: Context) :
             SELECT MIN(artist), COUNT(*) AS c, MAX(listened_at) AS last_ts
             FROM scrobble_history
             GROUP BY norm_artist
-            HAVING c BETWEEN 1 AND 3 AND last_ts < ?
+            HAVING c BETWEEN 1 AND 3 AND last_ts < CAST(? AS INTEGER)
             ORDER BY RANDOM()
             LIMIT ?
             """.trimIndent(),

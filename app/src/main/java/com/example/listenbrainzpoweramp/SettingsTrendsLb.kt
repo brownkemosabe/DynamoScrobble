@@ -33,7 +33,7 @@ internal object LbCardText {
     }
 
     fun topArtists(artists: List<LbTopArtist>): String =
-        artists.take(3).joinToString(" · ") { it.name }
+        artists.filter { TrendsQa.realName(it.name) }.take(3).joinToString(" · ") { it.name }
 
     fun age(seconds: Long): String = when {
         seconds < 60L -> "just now"
@@ -121,6 +121,7 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
     card.addView(onlineRow)
     card.addView(topArtists)
     host.addView(card)
+    addLbCharts(host, PreferenceManager.getDefaultSharedPreferences(this).getString("verified_username", "").orEmpty())
 
     val db = DynamoDbHelper.get(this)
     val username = PreferenceManager.getDefaultSharedPreferences(this)
@@ -131,7 +132,7 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
         phoneValue.text = LbCardText.plays(localPlays.toLong())
 
         onlineValue.text = "Loading…"
-        val result = withContext(Dispatchers.IO) { ListenBrainzStats.fetch(username) }
+        val result = withContext(Dispatchers.IO) { ListenBrainzStats.fetchCard(username) }
         onlineValue.text = LbCardText.online(result)
         val artists = LbCardText.topArtists(result.topArtists)
         if (artists.isNotBlank()) {

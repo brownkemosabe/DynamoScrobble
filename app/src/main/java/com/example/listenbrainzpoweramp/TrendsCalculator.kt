@@ -35,6 +35,8 @@ data class TrendsReport(
     val avgEnaoY: Double? = null,
     /** Plays per local day: (local midnight written as epoch seconds, count), sorted by day. Drives the activity strip. */
     val dailyCounts: List<Pair<Long, Int>> = emptyList(),
+    val taggedListens: Int = 0,
+    val artistsByPlays: List<String> = emptyList(),
 )
 
 data class EvolutionSnapshot(
@@ -101,6 +103,8 @@ object TrendsCalculator {
         val artistEnaoMemo = HashMap<String, EnaoCoord?>(256)
         val artistPillarMemo = HashMap<String, String>(256)
         val artistThemeMemo = HashMap<String, String>(256)
+        val splitMemo = HashMap<String, Pair<List<String>, List<String>>>(256)
+        var tagged = 0
 
         for (r in rows) {
             total += 1
@@ -128,13 +132,15 @@ object TrendsCalculator {
             val combinedTags = ((cached?.tags ?: emptyList()) + r.genres).distinct()
             val memoKey = "${r.normArtist}|$src|${r.genres.joinToString(",")}"
             val enaoMemoKey = "${r.normArtist}|${r.genres.joinToString(",")}"
-            val enao = artistEnaoMemo.getOrPut(enaoMemoKey) {
-                if (cached?.enaoX != null && cached.enaoY != null) {
+            // containsKey, not getOrPut: "no coordinate" is an answer worth remembering too.
+            if (!artistEnaoMemo.containsKey(enaoMemoKey)) {
+                artistEnaoMemo[enaoMemoKey] = if (cached?.enaoX != null && cached.enaoY != null) {
                     EnaoCoord(cached.enaoX, cached.enaoY, cached.enaoCluster.removeSuffix("|dg"))
                 } else {
                     enaoLookup(combinedTags)
                 }
             }
+            val enao = artistEnaoMemo[enaoMemoKey]
             if (enao != null) {
                 sumEnaoX += enao.x
                 sumEnaoY += enao.y
@@ -151,7 +157,8 @@ object TrendsCalculator {
             }
             themeCounts[theme] = (themeCounts[theme] ?: 0) + 1
 
-            val (broadGenres, specificStyles) = TagEnrichmentEngine.splitGenresAndStyles(combinedTags)
+            if (combinedTags.isNotEmpty()) tagged += 1
+            val (broadGenres, specificStyles) = splitMemo.getOrPut(enaoMemoKey) { TagEnrichmentEngine.splitGenresAndStyles(combinedTags) }
             for (g in broadGenres.take(3)) {
                 genreCounts[g] = (genreCounts[g] ?: 0) + 1
             }
@@ -173,11 +180,11 @@ object TrendsCalculator {
                 CountShare(k, v, pctOf(v, total))
             }
 
-        val topArtists = artistCounts.entries.sortedByDescending { it.value }.take(8).map { (k, v) ->
+        val topArtists = artistCounts.entries.filter { TrendsQa.realName(artistDisplay[it.key] ?: it.key) }.sortedByDescending { it.value }.take(8).map { (k, v) ->
             CountShare(artistDisplay[k] ?: k, v, pctOf(v, total))
         }
 
-        val topTracks = trackCounts.entries.sortedByDescending { it.value }.take(10).mapNotNull { (k, v) ->
+        val topTracks = trackCounts.entries.filter { e -> trackSample[e.key]?.let { TrendsQa.realTrack(it.artist, it.title) } == true }.sortedByDescending { it.value }.take(10).mapNotNull { (k, v) ->
             val s = trackSample[k] ?: return@mapNotNull null
             TopTrackSummary(s.artist, s.title, v, s.spotifyUri, s.recordingMbid)
         }
@@ -204,6 +211,8 @@ object TrendsCalculator {
             avgEnaoX = if (enaoSamples > 0) sumEnaoX / enaoSamples else null,
             avgEnaoY = if (enaoSamples > 0) sumEnaoY / enaoSamples else null,
             dailyCounts = dayCounts.entries.map { it.key to it.value },
+            taggedListens = tagged,
+            artistsByPlays = artistCounts.entries.sortedByDescending { it.value }.take(60).mapNotNull { artistDisplay[it.key] }.filter { TrendsQa.realName(it) },
         )
     }
 
@@ -221,14 +230,14 @@ object TrendsCalculator {
         fun canonicalGenres(rep: TrendsReport): List<CountShare> = headlineGenres(rep, genreGroups)
         val baseGenrePct = canonicalGenres(baseline30d).associate { it.name to it.percent }
         val risingGenres = canonicalGenres(recent7d)
-            .filter { it.percent > (baseGenrePct[it.name] ?: 0) }
+            .filter { it.count >= 3 && it.percent > (baseGenrePct[it.name] ?: 0) }
             .take(3)
             .map { it.name }
         val baseArtistMap = baseline30d.topArtists.associate { it.name to it.count }
         val surgingArtists = recent7d.topArtists
             .filter { a ->
                 val b = baseArtistMap[a.name]
-                (b == null && a.count >= 3) || (b != null && b > 0 && a.count >= (b * 0.4))
+                a.count >= 3 && (b == null || a.count >= (b * 0.4))
             }
             .take(3)
             .map { it.name }
@@ -236,15 +245,18 @@ object TrendsCalculator {
         val parts = mutableListOf<String>()
 
         // 1. The palette itself: dominant genres coloured by specific styles (aligned with Genres card).
-        val topGenres = canonicalGenres(overall).take(2).map { it.name }
+        val topGenres = if (overall.totalListens < 10) emptyList() else canonicalGenres(overall).take(2).map { it.name }
         val topStyles = overall.styles.filter { !it.name.equals("Unclassified", true) }.take(2).map { it.name }
         if (topGenres.isNotEmpty()) {
-            val base = "Across $rangeLabel: mostly ${topGenres.joinToString(" and ")}"
+            // With genres known for under half the plays, "mostly" would claim more than is known.
+            val lead = if (overall.taggedListens * 2 < overall.totalListens) "of the plays with a known genre, mostly" else "mostly"
+            val base = "Across $rangeLabel: $lead ${topGenres.joinToString(" and ")}"
             parts.add(if (topStyles.isNotEmpty()) "$base, with notes of ${topStyles.joinToString(" and ")}." else "$base.")
         }
 
         // 2. This week against your usual: texture and mood, in plain words.
-        if (hasCoords) {
+        val enoughThisWeek = recent7d.totalListens >= 15
+        if (hasCoords && enoughThisWeek && baseline30d.totalListens >= 40) {
             val texture = when {
                 dx >= 0.02 -> "more electronic"
                 dx <= -0.02 -> "more acoustic"
@@ -264,32 +276,25 @@ object TrendsCalculator {
             }
             parts.add(
                 if (lean.isNotEmpty()) "This week sounds ${lean.joinToString(" and ")} than usual: $scale."
-                else "This week sounds much like your usual: $scale."
+                else "This week sounds much like your usual."
             )
         }
 
-        // 3. Breadth: are you exploring or digging in?
-        if (recent7d.totalListens >= 15 && baseline30d.totalListens >= 40) {
-            val r7 = recent7d.uniqueArtists.toDouble() / recent7d.totalListens
-            val r30 = baseline30d.uniqueArtists.toDouble() / baseline30d.totalListens
-            when {
-                r7 >= r30 * 1.15 -> parts.add("You are sampling more artists than usual.")
-                r7 <= r30 * 0.85 -> parts.add("You are going deeper on fewer artists than usual.")
-            }
-        }
-
-        if (risingGenres.isNotEmpty()) parts.add("Gaining ground: ${risingGenres.joinToString(", ")}.")
-        if (surgingArtists.isNotEmpty()) parts.add("On repeat this week: ${surgingArtists.joinToString(", ")}.")
+        if (enoughThisWeek && risingGenres.isNotEmpty()) parts.add("Gaining ground: ${risingGenres.joinToString(", ")}.")
+        if (enoughThisWeek && surgingArtists.isNotEmpty()) parts.add("On repeat this week: ${surgingArtists.joinToString(", ")}.")
 
         // 4. When the palette gets used.
-        overall.peakHour?.takeIf { overall.totalListens > 0 }?.let { h ->
-            val part = when (h) {
-                in 5..11 -> "mornings"
-                in 12..16 -> "afternoons"
-                in 17..21 -> "evenings"
-                else -> "late nights"
-            }
-            parts.add("Most of your listening happens in the $part.")
+        // Hours are summed per part of the day: one busy hour does not make a part "most" of the listening.
+        val byPart = linkedMapOf("mornings" to 5..11, "afternoons" to 12..16, "evenings" to 17..21)
+            .mapValues { (_, hours) -> hours.sumOf { overall.hourlyCounts.getOrElse(it) { 0 } } }.toMutableMap()
+        val dated = overall.hourlyCounts.sum()
+        byPart["late nights"] = dated - byPart.values.sum()
+        val busiest = byPart.maxByOrNull { it.value }
+        if (dated >= 20 && busiest != null) {
+            parts.add(
+                if (busiest.value * 2 > dated) "Most of your listening happens in the ${busiest.key}."
+                else "You listen more in the ${busiest.key} than at other times."
+            )
         }
         val summary = if (parts.isNotEmpty()) parts.joinToString("\n\n") else "Not enough listening yet to describe your palette. Play a little more and check back."
         return EvolutionSnapshot(dx, dy, risingGenres, surgingArtists, summary)
@@ -336,6 +341,7 @@ object TrendsCalculator {
             "tidal" in low -> "Tidal"
             "apple" in low -> "Apple Music"
             "netflix" in low -> "Other Media"
+            "import" in low -> null
             // ListenBrainz and Last.fm are scrobble stores/caches, not playback apps.
             low.isBlank() || "listenbrainz" in low || "last.fm" in low || "lastfm" in low -> null
             else -> row.source.trim()

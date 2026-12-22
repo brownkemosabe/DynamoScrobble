@@ -22,6 +22,6 @@ object DiscogsTerms {
      * and image once its data is older than six hours; the next refresh brings them back fresh.
      */
     fun applyFreshness(pick: DiscoveryPick, ageMs: Long): DiscoveryPick =
-        if (pick.discogsMasterId > 0L && ageMs > MAX_AGE_MS) pick.copy(genres = emptyList(), styles = emptyList(), formatInfo = "", imageUrl = "")
+        if (pick.discogsMasterId > 0L && ageMs > MAX_AGE_MS) pick.copy(genres = pick.genres.filter { pick.lane == "Genre Drift" && pick.reason.startsWith(it) }, styles = emptyList(), formatInfo = "", imageUrl = "", editorialDetail = "")
         else pick
 }
