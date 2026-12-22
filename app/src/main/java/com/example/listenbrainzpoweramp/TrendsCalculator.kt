@@ -157,8 +157,8 @@ object TrendsCalculator {
             }
             themeCounts[theme] = (themeCounts[theme] ?: 0) + 1
 
-            if (combinedTags.isNotEmpty()) tagged += 1
             val (broadGenres, specificStyles) = splitMemo.getOrPut(enaoMemoKey) { TagEnrichmentEngine.splitGenresAndStyles(combinedTags) }
+            if (broadGenres.isNotEmpty()) tagged += 1
             for (g in broadGenres.take(3)) {
                 genreCounts[g] = (genreCounts[g] ?: 0) + 1
             }
@@ -212,7 +212,7 @@ object TrendsCalculator {
             avgEnaoY = if (enaoSamples > 0) sumEnaoY / enaoSamples else null,
             dailyCounts = dayCounts.entries.map { it.key to it.value },
             taggedListens = tagged,
-            artistsByPlays = artistCounts.entries.sortedByDescending { it.value }.take(60).mapNotNull { artistDisplay[it.key] }.filter { TrendsQa.realName(it) },
+            artistsByPlays = artistCounts.entries.filter { TrendsQa.realName(artistDisplay[it.key] ?: it.key) }.sortedByDescending { it.value }.take(60).mapNotNull { artistDisplay[it.key] },
         )
     }
 
@@ -313,6 +313,14 @@ object TrendsCalculator {
     /** Rounded share, never 0% for a non-zero count. */
     internal fun pctOf(count: Int, total: Int): Int =
         if (count <= 0 || total <= 0) 0 else kotlin.math.round((count * 100.0) / total).toInt().coerceIn(1, 100)
+
+    /** Human-readable share: distinguishes tiny non-zero shares (<1%) from 1%. */
+    internal fun formatShare(count: Int, total: Int): String =
+        when {
+            count <= 0 || total <= 0 -> "0%"
+            count.toLong() * 100L < total.toLong() -> "<1%"
+            else -> "${pctOf(count, total)}%"
+        }
 
     fun formatPlayerDisplay(rawSource: String, spotifyUri: String = ""): String {
         val low = rawSource.trim().lowercase(Locale.US)

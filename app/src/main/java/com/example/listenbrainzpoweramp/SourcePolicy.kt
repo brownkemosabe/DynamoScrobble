@@ -27,6 +27,10 @@ object SourcePolicy {
         Source("Discogs", Status.USER_KEY, 0.85, "API terms read 21 Dec 2026: credit and link, no images, restricted data shown for six hours at most"),
         Source("Music Map", Status.NOT_STATED, 0.8, "no terms published; needs the operator's written OK"),
         Source("Deezer", Status.RESTRICTED, 0.6, "terms bar local copies of metadata and need approved access"),
+        Source("iTunes Search", Status.NOT_STATED, 0.0, "used for cover thumbnails only; Apple terms not yet reviewed"),
+        Source("Cover Art Archive", Status.NOT_STATED, 0.0, "used for album covers; terms not yet reviewed"),
+        Source("ListenBrainz Labs", Status.NOT_STATED, 0.0, "used for similar artists; terms not yet reviewed"),
+        Source("Spotify oEmbed", Status.NOT_STATED, 0.0, "used for public cover thumbnails on Spotify listens; terms not yet reviewed"),
     )
 
     private val byName = ALL.associateBy { it.name }

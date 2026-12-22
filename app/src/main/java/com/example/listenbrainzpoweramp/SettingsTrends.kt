@@ -225,7 +225,7 @@ internal fun SettingsActivity.renderTrends() {
         val genreGroups = db.getUserPillars().map { it.name }.toSet()
         val mixItems = TrendsCalculator.headlineGenres(report, genreGroups).take(8)
         mixItems.forEachIndexed { idx, item ->
-            trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size]) {
+            trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size], totalCount = report.totalListens) {
                 val tag = item.name.lowercase(Locale.US)
                 exploreTagInDiscover(tag, item.name)
             })
@@ -295,7 +295,7 @@ internal fun SettingsActivity.renderTrends() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val valTxt = TextView(this@renderTrends).apply {
-                text = "${pl.percent}% (${formatPlayCount(pl.count)})"
+                text = "${TrendsCalculator.formatShare(pl.count, report.players.sumOf { it.count })} (${formatPlayCount(pl.count)})"
                 setTextColor(getColor(R.color.app_text_secondary))
                 textSize = 12f
             }
@@ -479,6 +479,7 @@ internal fun SettingsActivity.buildProportionRow(
     count: Int,
     barColor: Int,
     showPercent: Boolean = true,
+    totalCount: Int = 0,
     onClick: (() -> Unit)? = null,
 ): LinearLayout {
     val container = LinearLayout(this).apply {
@@ -503,7 +504,8 @@ internal fun SettingsActivity.buildProportionRow(
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
     val right = TextView(this).apply {
-        text = if (showPercent) "$percent% (${formatPlayCount(count)})" else getString(R.string.ui_plays_2, formatPlayCount(count))
+        val shareText = if (totalCount > 0) TrendsCalculator.formatShare(count, totalCount) else "$percent%"
+        text = if (showPercent) "$shareText (${formatPlayCount(count)})" else getString(R.string.ui_plays_2, formatPlayCount(count))
         setTextColor(getColor(R.color.app_text_secondary))
         textSize = 12f
     }

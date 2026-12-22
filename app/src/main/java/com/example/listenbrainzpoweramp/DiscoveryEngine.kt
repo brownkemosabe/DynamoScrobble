@@ -302,27 +302,31 @@ class DiscoveryEngine(
         }
         val radio = async {
             if (lbToken.isBlank()) emptyList()
-            else {
+            else kotlinx.coroutines.withTimeoutOrNull(10_000L) {
                 var got = emptyList<DiscoveryPick>()
                 for (mode in listOf("easy", "medium", "hard")) {
                     got = runCatching {
                         fetchLbRadioPrompt(
                             prompt = "artist:($primary)", reason = PickText.similarTo(primary), lane = "Builds On",
                             mode = mode, token = lbToken, excludeKeys = emptySet(), limit = 12,
+                            budgetMs = 9_000L,
                         )
                     }.getOrDefault(emptyList())
                     if (got.isNotEmpty()) break
                 }
                 got
-            }
+            }.orEmpty()
         }
-        val artists = DeepDiveOrder.newFirst(similar.await(), knownArtistKeys).take(10).map { sim ->
+        val simList = similar.await()
+        val radioList = radio.await()
+        android.util.Log.i("DiscoveryEngine", "find-similar '$primary': similar=${simList.size} radio=${radioList.size}")
+        val artists = DeepDiveOrder.newFirst(simList, knownArtistKeys).take(10).map { sim ->
             DiscoveryPick(
                 artist = sim.name, title = sim.name, album = "", lane = "Builds On",
                 reason = PickText.similarTo(primary), entityType = "artist",
             )
         }
-        val (verified, _) = DynamoQaGate.verifyRecommendations(artists + radio.await(), emptySet())
+        val (verified, _) = DynamoQaGate.verifyRecommendations(artists + radioList, emptySet())
         verified
     }
 
@@ -727,14 +731,16 @@ class DiscoveryEngine(
             val playedArtists = db.getArtistPlayCounts().keys
             val known = artistTagsMap.filterKeys { it in playedArtists }.values.flatMap { e -> e.tags.map { it.lowercase(java.util.Locale.US) } }.toSet() +
                 seedProfile.topGenres.map { it.lowercase(java.util.Locale.US) }
-            val out = mutableListOf<DiscoveryPick>()
-            for (sg in GenreDrift.suggest(weights, tagEngine.enaoCoords(), known, max = 3)) {
-                val reason = sg.reason()
-                generateIndependentGenrePicks(sg.genre, lbToken, discogsToken).take(6).forEach {
-                    out.add(it.copy(lane = "Genre Drift", reason = reason, genres = listOf(DriftSuggestion.display(sg.genre))))
-                }
+            coroutineScope {
+                GenreDrift.suggest(weights, tagEngine.enaoCoords(), known, max = 3).map { sg ->
+                    async {
+                        val reason = sg.reason()
+                        val picks = generateIndependentGenrePicks(sg.genre, lbToken, discogsToken)
+                        Diversify.byBucket(picks, { TrackNormalizer.normalizeArtist(it.artist) }, limit = 6, maxPerBucket = 1)
+                            .map { it.copy(lane = "Genre Drift", reason = reason, genres = listOf(DriftSuggestion.display(sg.genre))) }
+                    }
+                }.awaitAll().flatten()
             }
-            out
         }
 
         // 4. WEEKLY GEMS, 5. LISTENERS LIKE YOU (never-played tracks only)
@@ -945,17 +951,6 @@ class DiscoveryEngine(
         else fetchLbRadioPrompt("tag:(${tag.lowercase(java.util.Locale.US)})", "From ${tag} radio", "Genre Drift", "easy", token, emptySet(), limit = 20, budgetMs = 40_000L)
             .also { android.util.Log.i("DiscoveryEngine", "tag radio '$tag': ${it.size} tracks") }
 
-    /** Albums whose cover is close to [hex] (ListenBrainz Hue Sound). The server is slow, so the call gets its own limit. */
-    suspend fun generateColourPicks(hex: String): List<DiscoveryPick> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val slow = httpClient.newBuilder().readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-            .callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
-        val req = Request.Builder().url("https://api.listenbrainz.org/1/explore/color/$hex?count=24")
-            .header("User-Agent", AppMeta.USER_AGENT).get().build()
-        runCatching {
-            slow.newCall(req).execute().use { r -> if (r.isSuccessful) parseColourReleases(r.body?.string().orEmpty()) else emptyList() }
-        }.getOrDefault(emptyList())
-    }
-
     private suspend fun fetchLbRadioPrompt(
         prompt: String,
         reason: String,
@@ -1056,8 +1051,8 @@ class DiscoveryEngine(
     private val radioPermits = Semaphore(2)
     private val artistMbidCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val mbidStore = MbidStore(
-        read = { context.getSharedPreferences("dynamo_mbid_stores", Context.MODE_PRIVATE).getString("mbid_store_v1", null) },
-        write = { context.getSharedPreferences("dynamo_mbid_stores", Context.MODE_PRIVATE).edit().putString("mbid_store_v1", it).apply() },
+        read = { context.getSharedPreferences("dynamo_mbid_stores", Context.MODE_PRIVATE).getString("mbid_store_v2", null) },
+        write = { context.getSharedPreferences("dynamo_mbid_stores", Context.MODE_PRIVATE).edit().putString("mbid_store_v2", it).apply() },
     )
     private val musicMapCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
 
@@ -1076,8 +1071,9 @@ class DiscoveryEngine(
             .header("User-Agent", AppMeta.USER_AGENT).get().build()
         MB_GATE.await() // MusicBrainz: at most one request per second, shared by every lane
         val body = runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
+        val parsed = runCatching { JSONObject(body) }.getOrNull()
         val id = runCatching {
-            val arr = JSONObject(body).optJSONArray("artists")
+            val arr = parsed?.optJSONArray("artists")
             (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }
                 .firstOrNull { TrackNormalizer.normalizeArtist(it.optString("name", "")) == key && it.optInt("score", 0) >= 90 }
                 ?.optString("id", "").orEmpty()
@@ -1085,8 +1081,8 @@ class DiscoveryEngine(
         if (id.isNotBlank()) {
             artistMbidCache[key] = id
             mbidStore.put(key, id)
-        } else if (body.isNotBlank()) {
-            mbidStore.put(key, "") // answered, no exact match: do not ask again on every refresh
+        } else if (parsed != null && parsed.has("artists")) {
+            mbidStore.put(key, "") // verified MusicBrainz answer with no exact match: do not ask again on every refresh
         }
         return id
     }
@@ -1405,23 +1401,6 @@ class DiscoveryEngine(
         const val LANE_CONCURRENCY = 6
         const val NOTES_BUDGET_MS = 6_000L
         const val RADIO_BUDGET_MS = 15_000L
-
-        fun parseColourReleases(body: String): List<DiscoveryPick> = runCatching {
-            val arr = JSONObject(body).getJSONObject("payload").getJSONArray("releases")
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val artist = o.optString("artist_name").trim()
-                val album = o.optString("release_name").trim()
-                if (artist.isEmpty() || album.isEmpty()) return@mapNotNull null
-                val mbid = o.optString("release_mbid")
-                val caa = o.optLong("caa_id", 0L)
-                DiscoveryPick(
-                    artist = artist, title = album, album = album, lane = "Genre Drift", reason = "Cover in your chosen colour",
-                    entityType = "album",
-                    imageUrl = if (mbid.isNotBlank() && caa > 0L) "https://coverartarchive.org/release/$mbid/$caa-250.jpg" else "",
-                )
-            }.distinctBy { it.artist + "|" + it.album }
-        }.getOrDefault(emptyList())
 
         /** Process-wide pacing, so concurrent lanes still respect each service's limit. */
         val MB_GATE = ServiceGates.MUSICBRAINZ

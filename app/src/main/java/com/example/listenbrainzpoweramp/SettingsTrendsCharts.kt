@@ -77,8 +77,8 @@ private fun SettingsActivity.drawLbCharts(area: LinearLayout, charts: ListenBrai
         val decades = TrendsQa.decades(charts.decades, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR))
         if (decades.isNotEmpty()) {
             val c = card("Music by decade")
-            val max = decades.maxOf { it.second }
             val shown = decades.takeLast(8)
+            val max = shown.maxOf { it.second }
             c.addView(columns(shown.map { it.second }, max, 64, CHART_COLOURS[0]),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)))
             c.addView(LinearLayout(this@drawLbCharts).apply {
@@ -106,7 +106,7 @@ private fun SettingsActivity.drawLbCharts(area: LinearLayout, charts: ListenBrai
         val (units, trends) = LbCharts.artistTrends(charts.artistPoints)
         if (units.size > 1 && trends.isNotEmpty()) {
             val c = card("Artist evolution")
-            val max = trends.maxOf { it.perUnit.max() }
+            val max = trends.maxOf { it.perUnit.takeLast(31).max() }
             val shortUnit = { u: String -> if (u.toIntOrNull() != null) u else u.take(3) }
             c.addView(text("${shortUnit(units.first())} to ${shortUnit(units.last())}", 11f, true))
             trends.forEachIndexed { i, t ->

@@ -129,10 +129,12 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
 
     lifecycleScope.launch {
         val localPlays = withContext(Dispatchers.IO) { db.historyCount() }
+        if (isFinishing || isDestroyed || card.parent == null) return@launch
         phoneValue.text = LbCardText.plays(localPlays.toLong())
 
         onlineValue.text = "Loading…"
         val result = withContext(Dispatchers.IO) { ListenBrainzStats.fetchCard(username) }
+        if (isFinishing || isDestroyed || card.parent == null) return@launch
         onlineValue.text = LbCardText.online(result)
         val artists = LbCardText.topArtists(result.topArtists)
         if (artists.isNotBlank()) {

@@ -2,6 +2,20 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.448] - 2026-12-22
+### What's New
+- About, Credits & Licences, and Privacy Policy now match active data sources and clarify that listening analysis stays on-device with no analytical data used for advertising, tracking, or profiling.
+- Genre Drift runs all three drift genres concurrently with one pick per artist, keeping the genre radio chips and removing the cover-colour picker.
+- `ArtworkRepository.bindArtwork` cancels superseded cover loads on recycled cards so visible cards load first.
+- `Find Similar` shows an immediate toast at the tap site and caps radio fallback at 10 s so similar artists appear promptly even if ListenBrainz Radio returns `HTTP 500`.
+- `Trends` displays `<1%` for tiny non-zero shares and formats listening hours with thousands separators (`10,339.0h`).
+
+### Bug Fixes
+- Album cover lookups no longer feed album titles into ListenBrainz's recording lookup endpoint, and reject compilation releases for non-compilation albums.
+- `lookupArtistMbid` caches `KnownNone` only on valid MusicBrainz search responses containing an `"artists"` array; `mbid_store_v1` bumped to `mbid_store_v2` to clear previously poisoned entries.
+- `taggedListens` now counts plays with a resolved broad genre instead of any raw tag; `artistsByPlays` filters placeholders before `take(60)`.
+- `ListenBrainzStats.samePeriod` matches both `from_ts` and `to_ts`; `SettingsTrendsCharts` scales bars to the visible slice; `SettingsTrendsLb` guards against detached/destroyed views.
+
 ## [0.447] - 2026-12-22
 ### What's New
 - Trends shows music by decade, genres through the day and artist evolution from your ListenBrainz account, with the dates they cover.

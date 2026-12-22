@@ -367,16 +367,17 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Trends shows music by decade, genres through the day and artist evolution from your ListenBrainz account, with the dates they cover.",
-        "Genre Drift has genre radio buttons and cover colours that open matching albums.",
-        "Trends figures pass a quality check before they are shown, say how many plays have a known genre, and load faster.",
-        "Recommended Artists reads \"Based on your recent listens\".",
+        "About, Credits & Licences, and Privacy Policy match active data sources and clarify that listening analysis stays on-device.",
+        "Genre Drift runs all three drift genres side by side with one pick per artist; cover-colour picker removed.",
+        "Cover loading cancels work for cards that scroll off-screen so visible covers load first.",
+        "Find Similar shows a loading message on tap and caps radio fallback at 10 s.",
+        "Trends shows <1% for tiny non-zero shares and formats listening hours with thousands separators.",
     )
     val bugFixes = listOf(
-        "Genres follow an artist's top-voted tag.",
-        "Rediscover and throwbacks show older favourites again.",
-        "Failed tag and track lookups are retried later instead of being remembered as empty.",
-        "Covers have more time on slow connections.",
+        "Album cover lookups skip the recording-lookup endpoint and reject compilation releases for non-compilation albums.",
+        "Artist ID lookups cache empty results only on valid MusicBrainz responses (old cache cleared).",
+        "Trends genre coverage counts resolved broad genres; placeholders are filtered before the top-60 artist list.",
+        "Online charts require matching start and end dates and scale to the visible slice.",
     )
 }
 

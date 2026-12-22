@@ -94,6 +94,18 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.17 Root-cause fixes from real-device QA (v0.448)
+- **Album art mismatch.** `lookupListenBrainzCover` passed album titles into ListenBrainz's `/1/metadata/lookup/?recording_name=...` endpoint, which matched a single or greatest-hits track instead of the album (*Superfly (O.S.T.)* showed *The Very Best of Curtis Mayfield*). Album lookups now skip the recording endpoint entirely, and both `/1/metadata/lookup/` and `coverFromLbRelease` reject compilation release names (`greatest hits`, `very best`, `best of`, `anthology`) for non-compilation albums.
+- **Poisoned empty artist IDs in `Find Similar`.** `lookupArtistMbid` cached `KnownNone` (`""`) whenever `body.isNotBlank()`, including error or non-search JSON bodies. It now caches `KnownNone` only when the parsed JSON contains an `"artists"` array, and `mbid_store_v1` was bumped to `mbid_store_v2` so poisoned entries clear automatically.
+- **Slow/failing radio blocking `Find Similar`.** When ListenBrainz `/1/explore/lb-radio` answered `HTTP 500`, the `easy`/`medium`/`hard` loop blocked `radio.await()` for up to 3 × 40 s before showing similar artists that had already returned from `labs.api.listenbrainz.org`. The loop is now capped at `10 s` total, with an immediate `"Finding artists like…"` toast at the tap site.
+- **Misleading percentage floor & formatting.** Non-zero shares rounded up to `1%`, making `1` play of `151,517` look identical to `1,829`. `TrendsCalculator.formatShare` now prints `<1%` when `count * 100 < total`; `ui_1fh` uses `%,.1fh` (`10,339.0h`).
+- **Trends genre coverage overcount.** `taggedListens` counted any raw non-empty tag instead of a resolved broad genre (`broadGenres.isNotEmpty()`). Fixed, and `artistsByPlays` filters placeholders before `take(60)`.
+- **Recycled cover cancellation & Genre Drift.** `ArtworkRepository.bindArtwork` now cancels the previous coroutine `Job` per `ImageView` on rebind (`WeakHashMap`), freeing `lookupGate`/`downloadGate` for visible cards. `Genre Drift` runs all 3 drift genres concurrently and caps each at `1` pick per artist (`Diversify.byBucket`).
+- **Hue Sound removed.** The cover-colour picker was removed from Genre Drift (`SettingsDiscover.kt`), `DiscoveryEngine.kt`, `HueSoundTest.kt`, `PRIVACY.md`, and `strings.xml`.
+- **Policy & privacy parity.** Removed stale `Deezer`, `Music Map`, `"cover-colour lookups"`, and `"zero analytics"` claims from `PRIVACY.md`, `strings.xml`, `CreditsData.kt`, and `README.md`; added `iTunes Search`, `Cover Art Archive`, `ListenBrainz Labs`, and `Spotify oEmbed` to `SourcePolicy.kt` as `NOT_STATED` without gating live features.
+- **Measured on release APK (`A142P`, 151,517 plays).** Trends: 7 Days `36 ms`, 30 Days `40 ms`, 1 Year `217 ms`, All Time `1.9 s`. Discover refresh wall time: `7.8 s` across 9 active lanes (`fresh` 0.8 s, `listeners-like-you` 0.9 s, `recommended` 1.5 s, `weekly-gems` 2.2 s, `genre-drift` 6.2 s, `deep-cuts` 7.8 s, `builds-on` 7.8 s). `gfxinfo` over `8,860` frames: `0.77%` janky, median `8 ms`, p90 `15 ms`.
+- **Lesson.** Do not run blind `monkey` on a personal phone: a tap on a link or Back gesture leaves the app. Use `topResumedActivity`-guarded `uiautomator` checks instead.
+
 ### 1.16 Check the figure, not just the code (v0.447)
 - **Wrong genres.** The first genre group in a fixed order won, so artists were filed away from their top-voted tag. The vote order now decides, on whole words.
 - **A query that never returned rows.** Android binds query arguments as text, so comparing `COUNT(*)` with one is always false. Use `CAST(? AS INTEGER)`.
@@ -136,6 +148,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.448 | Cover-art mismatch fix, `Find Similar` reliability, `<1%` shares, privacy/credits parity, Hue Sound removed | Fix root causes seen on real hardware and tighten source/privacy claims. |
 | 0.446 | Terms review: Last.fm send-only, Discogs credit and limits | Be compliant with the terms of the services we use. |
 | 0.445 | Partial ID matching, history write-back, faster Deep Cuts | Exact-only matching missed tagged and group-credit tracks. |
 | 0.444 | Faster Discover, ID matching at send, direct covers, source re-ranking | Measured the slow part and fixed it; matched local scrobbles. |

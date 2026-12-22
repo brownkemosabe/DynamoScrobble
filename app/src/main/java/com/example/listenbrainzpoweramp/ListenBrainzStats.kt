@@ -121,9 +121,9 @@ object ListenBrainzStats {
         // The newest dates win; anything older is stale.
         val latest = listOfNotNull(eras, genres, artists).maxByOrNull { it.second } ?: return charts
         return Charts(
-            if (eras?.first == latest.first) charts.decades else emptyList(),
-            if (genres?.first == latest.first) charts.genreHours else emptyList(),
-            if (artists?.first == latest.first) charts.artistPoints else emptyList(),
+            if (eras == latest) charts.decades else emptyList(),
+            if (genres == latest) charts.genreHours else emptyList(),
+            if (artists == latest) charts.artistPoints else emptyList(),
             latest,
         )
     }

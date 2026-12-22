@@ -54,4 +54,12 @@ class TrendsQaTest {
     @Test fun labelsThatAreNotGenresAreDropped() {
         assertEquals(listOf("soul"), TagEnrichmentEngine.cleanFolksonomyTags(listOf("soul", "2008 universal fire victim", "1970s")))
     }
+
+    @Test fun tinyNonZeroSharesReadLessThanOnePercent() {
+        assertEquals("0%", TrendsCalculator.formatShare(0, 1000))
+        assertEquals("<1%", TrendsCalculator.formatShare(1, 151517))
+        assertEquals("<1%", TrendsCalculator.formatShare(123, 151517))
+        assertEquals("1%", TrendsCalculator.formatShare(1829, 151517))
+        assertEquals("34%", TrendsCalculator.formatShare(86, 252))
+    }
 }

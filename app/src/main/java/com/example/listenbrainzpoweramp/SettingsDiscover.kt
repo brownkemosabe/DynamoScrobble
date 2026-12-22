@@ -474,6 +474,7 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     bottomNav.selectedItemId = R.id.nav_discover
     // No account needed: similar artists come from public sources; ListenBrainz Radio adds tracks when connected.
     tvDiscoverStatus.text = getString(R.string.ui_diving_deeper_from, artist)
+    Toast.makeText(this, "Finding artists like $artist…", Toast.LENGTH_SHORT).show()
     discoverFocusJob?.cancel()
     discoverFocusJob = lifecycleScope.launch {
         val picks = withContext(Dispatchers.IO) {
@@ -490,17 +491,19 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     }
 }
 
-/** Under Genre Drift: a radio button for each drift genre, and cover colours that open matching albums (Hue Sound). */
+/** Under Genre Drift: a radio button for each drift genre. */
 internal fun SettingsActivity.addDriftExtras(drift: List<DiscoveryPick>) {
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    val row = LinearLayout(this).apply {
+    val genres = drift.mapNotNull { it.genres.firstOrNull() }.distinct().take(3)
+    if (genres.isEmpty()) return
+    val radioRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
         setPadding(dp(16), dp(4), dp(16), dp(8))
     }
     // The token is read on tap: the saved screen can be drawn before it is unlocked, which would hide the buttons.
-    drift.mapNotNull { it.genres.firstOrNull() }.distinct().take(3).forEach { genre ->
-        row.addView(com.google.android.material.chip.Chip(this).apply {
+    genres.forEach { genre ->
+        radioRow.addView(com.google.android.material.chip.Chip(this).apply {
             text = "▶ $genre radio"
             setOnClickListener {
                 val token = getEffectiveLbToken()
@@ -509,23 +512,11 @@ internal fun SettingsActivity.addDriftExtras(drift: List<DiscoveryPick>) {
             }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
     }
-    for ((name, hex) in HUES) {
-        row.addView(View(this).apply {
-            contentDescription = "Albums with $name covers"
-            background = android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(android.graphics.Color.parseColor("#$hex"))
-            }, dp(10))
-            setOnClickListener { openDriftFocus("$name covers") { discoveryEngine.generateColourPicks(hex) } }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-    }
     discoverCardsContainer.addView(android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
-        addView(row)
+        addView(radioRow)
     })
 }
-
-private val HUES = listOf("Red" to "D32F2F", "Orange" to "F57C00", "Yellow" to "FBC02D", "Green" to "388E3C", "Blue" to "1976D2", "Purple" to "7B1FA2")
 
 private fun SettingsActivity.openDriftFocus(label: String, load: suspend () -> List<DiscoveryPick>) {
     tvDiscoverStatus.text = "Loading $label…"
