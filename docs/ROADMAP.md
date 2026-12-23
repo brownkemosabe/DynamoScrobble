@@ -2,7 +2,7 @@
 
 Planned work, in priority order, with the reasoning. Nothing here is promised. Items move to [CHANGELOG.md](../CHANGELOG.md) when they ship, and abandoned ideas go to [HISTORY.md](../HISTORY.md) with the reason.
 
-Principles that every item must respect: open data only (MusicBrainz, Discogs, Last.fm, ListenBrainz, bundled files), no account of our own, no run-time generated blurbs, no inferring identity from names or photos, and a refresh that stays near a minute and within each service's rate limits.
+Principles that every item must respect: open data only (MusicBrainz, Discogs, ListenBrainz, bundled files; Last.fm is send-only), no account of our own, no run-time generated blurbs, no inferring identity from names or photos, and a refresh that stays near a minute and within each service's rate limits.
 
 ## How we decided this
 Recommendation ideas were reviewed by three independent, Claude-based reviewers written in the style of well-known music critics (a record-collector interviewer, a critic focused on who is centred and who is missing, and a writer focused on the recording and the act of listening). They are style emulations, not the real people. Reviews found real gaps, and a separate blind code review found real bugs. See HISTORY.md, section 1.8.
@@ -43,5 +43,7 @@ We also compared our Discover rows with another service's "recommended for today
 16. **Canon audit script**: counts of the bundled lists by country and decade, for auditing only.
 
 ## Other ideas on hold
+- Share cards, milestones, ratings and tags, editing a play, regex clean-up rules, tablet layouts, more sources.
+- Playlists: covers built from the songs, and sorting by era or genre.
 - A third scrobble destination (dropped for now; see HISTORY.md, section 3).
 - A real release signing key (needs a one-time uninstall; only before 1.0, with a backup path).

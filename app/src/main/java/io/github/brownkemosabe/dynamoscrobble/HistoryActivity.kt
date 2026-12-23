@@ -1,0 +1,542 @@
+package io.github.brownkemosabe.dynamoscrobble
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.ChipGroup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class HistoryActivity : AppCompatActivity() {
+
+    private lateinit var db: DynamoDbHelper
+    private lateinit var rv: RecyclerView
+    private lateinit var tvCount: TextView
+    private lateinit var etSearch: EditText
+    private lateinit var scrubRail: View
+    private lateinit var tvScrubPill: TextView
+    private lateinit var adapter: HistoryPageAdapter
+
+    private val loadedRows = mutableListOf<HistoryListenRow>()
+    private val shownEntries = ArrayList<HistoryEntry>()
+    private var countKnown = false
+    private val zone = java.time.ZoneId.systemDefault()
+    private var totalMatching = 0
+    private var minTs = 0L
+    private var maxTs = 0L
+    private var lastCursorTs: Long? = null
+    private var lastCursorId: Long? = null
+    private var hasMore = true
+    private var isLoading = false
+
+    private var activeSourceFilter: String? = null
+    private var activeSearch: String = ""
+    private var currentJumpBeforeTs: Long? = null
+    private var searchDebounceJob: Job? = null
+    private var loadGeneration = 0
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        currentJumpBeforeTs?.let { outState.putLong("jump_before_ts", it) }
+        outState.putString("active_search", activeSearch)
+        activeSourceFilter?.let { outState.putString("active_source", it) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+        val accentKey = PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber").orEmpty()
+        setTheme(R.style.Theme_DynamoScrobble)
+        theme.applyStyle(accentStyleFor(accentKey), true)
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_history)
+        ArtworkRepository.get(this).warmConnections()
+
+        db = DynamoDbHelper.get(this)
+
+        val root = findViewById<View>(R.id.history_root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        tvCount = findViewById(R.id.tv_history_count)
+        etSearch = findViewById(R.id.et_history_search)
+        scrubRail = findViewById(R.id.view_history_scrub_rail)
+        tvScrubPill = findViewById(R.id.tv_history_scrub_pill)
+        rv = findViewById(R.id.rv_history_full)
+
+        findViewById<ImageButton>(R.id.btn_history_back).setOnClickListener { finish() }
+
+        val dgToken = SecurePrefs.getSecret(this, "discogs_token")
+        adapter = HistoryPageAdapter(
+            defaultAccentColor = accentColorFor(accentKey),
+            artRepo = ArtworkRepository.get(this),
+            scope = lifecycleScope,
+            discogsToken = dgToken,
+        ) { row ->
+            showSongSheet(SongRef(row)) { launchTrack(row) }
+        }
+        val lm = LinearLayoutManager(this)
+        rv.setHasFixedSize(true)
+        rv.setItemViewCacheSize(24)
+        rv.layoutManager = lm
+        rv.adapter = adapter
+        rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy <= 0 || isLoading || !hasMore) return
+                val lastVisible = lm.findLastVisibleItemPosition()
+                if (lastVisible >= adapter.itemCount - 40) {
+                    loadNextPage()
+                }
+            }
+        })
+
+        findViewById<ChipGroup>(R.id.chip_group_history_source).setOnCheckedStateChangeListener { _, checkedIds ->
+            activeSourceFilter = when (checkedIds.firstOrNull()) {
+                R.id.chip_hist_local -> DynamoDbHelper.LOCAL_FILTER
+                R.id.chip_hist_spotify -> "Spotify"
+                R.id.chip_hist_ytm -> "YouTube Music"
+                R.id.chip_hist_tunein -> "TuneIn"
+                R.id.chip_hist_lastfm -> "Last.fm"
+                R.id.chip_hist_apple -> "Apple Music"
+                else -> checkedIds.firstOrNull()?.let { findViewById<View>(it)?.tag as? String }
+            }
+            reloadFromStart(jumpBeforeTs = null)
+        }
+
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val next = s?.toString().orEmpty()
+                if (next == activeSearch) return
+                activeSearch = next
+                searchDebounceJob?.cancel()
+                searchDebounceJob = lifecycleScope.launch {
+                    delay(260L)
+                    reloadFromStart(jumpBeforeTs = null)
+                }
+            }
+        })
+
+        setupFastScrubber()
+        val restoredJumpTs = if (savedInstanceState?.containsKey("jump_before_ts") == true) {
+            savedInstanceState.getLong("jump_before_ts")
+        } else null
+        activeSearch = savedInstanceState?.getString("active_search").orEmpty()
+        activeSourceFilter = savedInstanceState?.getString("active_source") ?: intent.getStringExtra(EXTRA_PLAYER)
+        activeSourceFilter?.let { showPlayerChip(it) }
+        reloadFromStart(jumpBeforeTs = restoredJumpTs)
+    }
+
+    /** Marks the chip for [player], adding one when the fixed chips do not cover it, so the active filter is always visible. */
+    private fun showPlayerChip(player: String) {
+        val group = findViewById<ChipGroup>(R.id.chip_group_history_source)
+        val fixed = mapOf(DynamoDbHelper.LOCAL_FILTER to R.id.chip_hist_local, "Spotify" to R.id.chip_hist_spotify, "YouTube Music" to R.id.chip_hist_ytm,
+            "TuneIn" to R.id.chip_hist_tunein, "TuneIn Radio" to R.id.chip_hist_tunein, "Last.fm" to R.id.chip_hist_lastfm, "Apple Music" to R.id.chip_hist_apple)
+        val id = fixed[player] ?: com.google.android.material.chip.Chip(this, null, com.google.android.material.R.attr.chipStyle).run {
+            id = View.generateViewId()
+            text = player
+            isCheckable = true
+            tag = player
+            group.addView(this, 1)
+            id
+        }
+        if (group.checkedChipId != id) group.check(id)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupFastScrubber() {
+        val monthFmt = SimpleDateFormat("MMM yyyy", Locale.US)
+        var pendingFraction: Float
+        scrubRail.setOnTouchListener { v, ev ->
+            if (maxTs <= minTs || totalMatching <= 0) {
+                tvScrubPill.visibility = View.GONE // the list emptied mid-drag
+                return@setOnTouchListener false
+            }
+            val h = v.height.coerceAtLeast(1).toFloat()
+            val frac = (ev.y / h).coerceIn(0f, 1f)
+            pendingFraction = frac
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    val targetTs = maxTs - (frac * (maxTs - minTs)).toLong()
+                    tvScrubPill.text = monthFmt.format(Date(targetTs * 1000L))
+                    tvScrubPill.visibility = View.VISIBLE
+                    val maxTop = (h - tvScrubPill.height - dp(16)).coerceAtLeast(0f)
+                    tvScrubPill.translationY = (frac * maxTop).coerceIn(0f, maxTop)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    tvScrubPill.visibility = View.GONE
+                    val targetTs = maxTs - (pendingFraction * (maxTs - minTs)).toLong()
+                    if (pendingFraction <= 0.02f) {
+                        reloadFromStart(jumpBeforeTs = null)
+                    } else {
+                        reloadFromStart(jumpBeforeTs = targetTs + 1L)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    tvScrubPill.visibility = View.GONE
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun reloadFromStart(jumpBeforeTs: Long?) {
+        loadGeneration += 1
+        val gen = loadGeneration
+        currentJumpBeforeTs = jumpBeforeTs
+        lastCursorTs = jumpBeforeTs
+        lastCursorId = null
+        hasMore = true
+        isLoading = true
+        countKnown = false // the old total and dates stay in use until the new ones arrive, so the date rail keeps working
+        tvCount.text = getString(R.string.history_loading)
+        // A new search or filter keeps the old rows up until the new ones are ready, so typing does not blank the screen.
+        if (adapter.itemCount == 0) adapter.submitList(listOf(HistoryEntry.Footer(getString(R.string.history_loading))))
+
+        val source = activeSourceFilter
+        val query = activeSearch
+        lifecycleScope.launch {
+            // A small first page draws at once. The whole-history count is slower on a search, so it follows on its own.
+            val page = withContext(Dispatchers.IO) {
+                db.queryHistoryPageKeyset(beforeTs = jumpBeforeTs, beforeId = null, sourceFilter = source, searchQuery = query, limit = FIRST_PAGE_SIZE)
+            }
+            if (gen != loadGeneration || isFinishing || isDestroyed) return@launch
+            loadedRows.clear()
+            shownEntries.clear()
+            appendPage(page, FIRST_PAGE_SIZE, scrollToTop = true)
+        }
+        lifecycleScope.launch {
+            val bounds = withContext(Dispatchers.IO) { db.historyBounds(source, query) }
+            if (gen != loadGeneration || isFinishing || isDestroyed) return@launch
+            totalMatching = bounds.first
+            minTs = bounds.second
+            maxTs = bounds.third
+            countKnown = true
+            if (!isLoading) { showCount(); submitShown(scrollToTop = false) }
+        }
+    }
+
+    private fun loadNextPage() {
+        if (isLoading || !hasMore) return
+        val gen = loadGeneration
+        isLoading = true
+        val snapTs = lastCursorTs
+        val snapId = lastCursorId
+        lifecycleScope.launch {
+            val page = withContext(Dispatchers.IO) {
+                db.queryHistoryPageKeyset(
+                    beforeTs = snapTs,
+                    beforeId = snapId,
+                    sourceFilter = activeSourceFilter,
+                    searchQuery = activeSearch,
+                    limit = PAGE_SIZE,
+                )
+            }
+            if (gen != loadGeneration || isFinishing || isDestroyed) return@launch
+            appendPage(page, PAGE_SIZE, scrollToTop = false)
+        }
+    }
+
+    private suspend fun appendPage(page: List<HistoryListenRow>, asked: Int, scrollToTop: Boolean) {
+        val gen = loadGeneration
+        page.lastOrNull()?.let { lastCursorTs = it.listenedAt; lastCursorId = it.id }
+        hasMore = page.size >= asked
+        val before = loadedRows.takeLast(12)
+        // Clean-up of names and dates is done here, off the main thread, so a row only has to set text while scrolling.
+        val (fresh, entries) = withContext(Dispatchers.Default) { prepare(before, page) }
+        if (gen != loadGeneration || isFinishing || isDestroyed) return
+        loadedRows.addAll(fresh)
+        shownEntries.addAll(entries)
+        isLoading = false
+        showCount()
+        submitShown(scrollToTop)
+    }
+
+    private fun prepare(before: List<HistoryListenRow>, page: List<HistoryListenRow>): Pair<List<HistoryListenRow>, List<HistoryEntry>> {
+        val recent = ArrayDeque(before)
+        val fresh = ArrayList<HistoryListenRow>(page.size)
+        val out = ArrayList<HistoryEntry>(page.size + 16)
+        val today = java.time.LocalDate.now(zone)
+        val timeFmt = android.text.format.DateFormat.getTimeFormat(this)
+        var day = before.lastOrNull()?.let { HistoryDays.dayOf(it.listenedAt, zone) }
+        for (r in page) {
+            if (recent.any { ListenDedup.isDuplicate(it, r) }) continue
+            recent.addLast(r)
+            if (recent.size > 12) recent.removeFirst()
+            fresh.add(r)
+            val d = HistoryDays.dayOf(r.listenedAt, zone)
+            if (d != day) {
+                out.add(HistoryEntry.Day(HistoryDays.label(d, today, getString(R.string.history_today), getString(R.string.history_yesterday)), d.toEpochDay()))
+                day = d
+            }
+            val src = TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri)
+            out.add(HistoryEntry.Row(r, TextFix.line(r.title), TextFix.joinMeta(r.artist, r.album, src), timeFmt.format(Date(r.listenedAt * 1000L)), src))
+        }
+        return fresh to out
+    }
+
+    private fun showCount() {
+        val jumped = currentJumpBeforeTs != null
+        tvCount.text = when {
+            !countKnown -> getString(R.string.history_loading)
+            totalMatching == 0 -> getString(R.string.history_empty)
+            jumped && loadedRows.isNotEmpty() -> getString(R.string.history_count_from, formatPlayCount(totalMatching),
+                SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(loadedRows.first().listenedAt * 1000L)))
+            else -> getString(R.string.history_count_loaded, formatPlayCount(loadedRows.size), formatPlayCount(totalMatching))
+        }
+    }
+
+    private var scrollToTopPending = false
+
+    private fun submitShown(scrollToTop: Boolean) {
+        val footer = when {
+            loadedRows.isEmpty() -> getString(R.string.history_empty)
+            hasMore || !countKnown -> getString(R.string.history_loading_more)
+            else -> getString(R.string.history_end_reached, formatPlayCount(loadedRows.size), formatPlayCount(totalMatching))
+        }
+        // A list replaced before it is drawn never reports back, so the wish to go to the top is kept for the one that is.
+        if (scrollToTop) scrollToTopPending = true
+        adapter.submitList(ArrayList<HistoryEntry>(shownEntries.size + 1).apply { addAll(shownEntries); add(HistoryEntry.Footer(footer)) }) {
+            if (scrollToTopPending) { scrollToTopPending = false; rv.scrollToPosition(0) }
+        }
+    }
+
+    private fun launchTrack(row: HistoryListenRow) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val saved = prefs.getString("preferred_streamer_pkg", "").orEmpty()
+        if (saved.isNotBlank()) {
+            val pkg = if (saved == "WEB") null else saved
+            DiscoveryEngine.openInStreamerPackage(this, pkg, row.artist, row.title, row.album, row.spotifyUri)
+            return
+        }
+        val options = DiscoveryEngine.getInstalledStreamers(this)
+        val dialog = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(22))
+            setBackgroundColor(getColor(R.color.app_card))
+        }
+        root.addView(TextView(this).apply {
+            text = getString(R.string.ui_play, row.title)
+            setTextColor(getColor(R.color.app_text_primary))
+            textSize = 17f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        root.addView(TextView(this).apply {
+            text = row.artist
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 13f
+            setPadding(0, dp(2), 0, dp(12))
+        })
+        val rememberBox = CheckBox(this).apply {
+            text = getString(R.string.ui_remember_as_my_default_music_a)
+            setTextColor(getColor(R.color.app_text_secondary))
+            textSize = 13f
+        }
+        for (opt in options) {
+            val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = getString(R.string.ui_open_in, opt.label)
+                minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+                setOnClickListener {
+                    if (rememberBox.isChecked) {
+                        prefs.edit().putString("preferred_streamer_pkg", opt.packageName ?: "WEB").apply()
+                    }
+                    dialog.dismiss()
+                    DiscoveryEngine.openInStreamerPackage(
+                        this@HistoryActivity, opt.packageName, row.artist, row.title, row.album, row.spotifyUri
+                    )
+                }
+            }
+            root.addView(btn)
+        }
+        root.addView(rememberBox)
+        showScrollableSheet(dialog, root)
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun accentStyleFor(key: String): Int = when (key) {
+        "emerald" -> R.style.ThemeOverlay_Dynamo_Emerald
+        "cyan" -> R.style.ThemeOverlay_Dynamo_Cyan
+        "crimson" -> R.style.ThemeOverlay_Dynamo_Crimson
+        "violet" -> R.style.ThemeOverlay_Dynamo_Violet
+        else -> R.style.ThemeOverlay_Dynamo_Amber
+    }
+
+    private fun accentColorFor(key: String): Int = when (key) {
+        "emerald" -> 0xFF1DB954.toInt()
+        "cyan" -> 0xFF38BDF8.toInt()
+        "crimson" -> 0xFFFB7185.toInt()
+        "violet" -> 0xFFA78BFA.toInt()
+        else -> 0xFFF0834B.toInt()
+    }
+
+    companion object {
+        /** Opens the history showing one player only. */
+        const val EXTRA_PLAYER = "player"
+        private const val FIRST_PAGE_SIZE = 60
+        private const val PAGE_SIZE = 300
+    }
+}
+
+sealed class HistoryEntry {
+    /** A play with its text already prepared. */
+    data class Row(val item: HistoryListenRow, val title: String, val sub: String, val time: String, val source: String) : HistoryEntry()
+    data class Day(val label: String, val epochDay: Long) : HistoryEntry()
+    data class Footer(val label: String) : HistoryEntry()
+}
+
+private class HistoryPageAdapter(
+    private val defaultAccentColor: Int,
+    private val artRepo: ArtworkRepository,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val discogsToken: String,
+    private val onClick: (HistoryListenRow) -> Unit,
+) : ListAdapter<HistoryEntry, RecyclerView.ViewHolder>(DIFF) {
+
+    override fun getItemViewType(position: Int): Int = when (getItem(position)) {
+        is HistoryEntry.Row -> 0
+        is HistoryEntry.Footer -> 1
+        is HistoryEntry.Day -> 2
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inf = LayoutInflater.from(parent.context)
+        return if (viewType == 0) {
+            RowVH(inf.inflate(R.layout.item_history_row, parent, false))
+        } else if (viewType == 2) {
+            val d = parent.resources.displayMetrics.density
+            DayVH(TextView(parent.context).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setPadding(0, (18 * d).toInt(), 0, (6 * d).toInt())
+                textSize = 13f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                setTextColor(parent.context.getColor(R.color.app_text_secondary))
+                ViewCompat.setAccessibilityHeading(this, true)
+            })
+        } else {
+            val tv = TextView(parent.context).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setPadding(0, 32, 0, 48)
+                gravity = android.view.Gravity.CENTER
+                textSize = 12f
+                setTextColor(parent.context.getColor(R.color.app_text_secondary))
+            }
+            FooterVH(tv)
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val entry = getItem(position)) {
+            is HistoryEntry.Row -> {
+                (holder as RowVH).bind(entry)
+                // Have the cover a screen ahead in memory before its row arrives.
+                (position + AHEAD).takeIf { it < itemCount }?.let { getItem(it) as? HistoryEntry.Row }?.item?.let {
+                    artRepo.prefetchSaved(scope, it.artist, it.album.ifBlank { it.title })
+                }
+            }
+            is HistoryEntry.Day -> (holder as DayVH).tv.text = entry.label
+            is HistoryEntry.Footer -> (holder as FooterVH).tv.text = entry.label
+        }
+    }
+
+    private inner class RowVH(view: View) : RecyclerView.ViewHolder(view) {
+        private val art: android.widget.ImageView = view.findViewById(R.id.iv_hist_art)
+        private val dot: View = view.findViewById(R.id.view_hist_dot)
+        private val title: TextView = view.findViewById(R.id.tv_hist_title)
+        private val sub: TextView = view.findViewById(R.id.tv_hist_sub)
+        private val time: TextView = view.findViewById(R.id.tv_hist_time)
+
+        private val dotShape = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+
+        init { dot.background = dotShape; DesignMotion.pressFeedback(view) }
+
+        fun bind(e: HistoryEntry.Row) {
+            val r = e.item
+            artRepo.bindArtwork(
+                imageView = art,
+                scope = scope,
+                entityType = "album",
+                artist = r.artist,
+                albumOrTitle = r.album.ifBlank { r.title },
+                discogsToken = discogsToken,
+                cornerRadiusDp = 8,
+                hints = ArtHints(r.spotifyUri, r.recordingMbid, r.releaseMbid, albumKnown = r.album.isNotBlank(), track = r.title),
+            )
+            val badgeColor = when {
+                r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
+                LocalPlayers.isLocalLabel(r.source) -> 0xFFF0834B.toInt()
+                r.source.contains("YouTube", true) -> 0xFFFF4B4B.toInt()
+                r.source.contains("TuneIn", true) -> 0xFFA78BFA.toInt()
+                r.source.contains("Last", true) -> 0xFFEF4444.toInt()
+                r.source.contains("Apple", true) -> 0xFFFB7185.toInt()
+                else -> defaultAccentColor
+            }
+            dotShape.setColor(badgeColor)
+            title.text = e.title
+            // The dot is colour-coded; this gives it a non-colour cue for screen readers.
+            dot.contentDescription = itemView.context.getString(R.string.a11y_played_from, e.source)
+            sub.text = e.sub
+            time.text = e.time
+            itemView.setOnClickListener { onClick(r) }
+        }
+    }
+
+    private class DayVH(val tv: TextView) : RecyclerView.ViewHolder(tv)
+
+    private class FooterVH(val tv: TextView) : RecyclerView.ViewHolder(tv)
+
+    companion object {
+        private const val AHEAD = 10
+        private val DIFF = object : DiffUtil.ItemCallback<HistoryEntry>() {
+            override fun areItemsTheSame(oldItem: HistoryEntry, newItem: HistoryEntry): Boolean = when {
+                oldItem is HistoryEntry.Row && newItem is HistoryEntry.Row -> oldItem.item.id == newItem.item.id
+                oldItem is HistoryEntry.Day && newItem is HistoryEntry.Day -> oldItem.epochDay == newItem.epochDay
+                oldItem is HistoryEntry.Footer && newItem is HistoryEntry.Footer -> true
+                else -> false
+            }
+
+            override fun areContentsTheSame(oldItem: HistoryEntry, newItem: HistoryEntry): Boolean = oldItem == newItem
+        }
+    }
+}

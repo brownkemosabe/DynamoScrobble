@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Base.Theme.ListenBrainzPowerAmp" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Base.Theme.DynamoScrobble" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/lb_orange_light</item>
         <item name="colorOnPrimary">@color/lb_on_orange_light</item>
         <item name="colorPrimaryContainer">@color/lb_orange_container_light</item>
@@ -15,7 +15,7 @@
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
-    <style name="Theme.ListenBrainzPowerAmp" parent="Base.Theme.ListenBrainzPowerAmp" />
+    <style name="Theme.DynamoScrobble" parent="Base.Theme.DynamoScrobble" />
 
     <style name="ThemeOverlay.Dynamo.Amber" parent="" />
     <style name="ThemeOverlay.Dynamo.Emerald" parent="">

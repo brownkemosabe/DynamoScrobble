@@ -38,7 +38,8 @@ adb install -r -d app/build/outputs/apk/release/app-release.apk
 1. Commit with a plain message. No AI or tool trailer.
 2. Copy the exact tested release APK to `releases/DynamoScrobble-vX.Y.Z-debug-signed.apk` (release build signed with the debug key so it installs over existing data; non-debuggable and shrunk). Allow it in `.gitignore`. Keep only the latest APK in `releases/`.
 3. Push to `master`.
-4. Create the GitHub release with the changelog section as notes and **two** assets: the versioned APK and a copy named `DynamoScrobble.apk` (the README download link and the in-app update check use that name).
+4. Create the GitHub release, titled `DynamoScrobble vX.Y.Z (alpha)` until 1.0, with the changelog section as notes and **two** assets: the versioned APK and a copy named `DynamoScrobble.apk` (the README download link and the in-app update check use that name).
+   Do not tick "pre-release": `/releases/latest`, the README link and the update check skip those.
 5. Verify: the downloaded `DynamoScrobble.apk` has the same SHA-256 as the tested APK.
 
 ## 5. After

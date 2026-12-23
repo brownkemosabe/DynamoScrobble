@@ -1,5 +1,5 @@
 import re
-D='app/src/main/java/com/example/listenbrainzpoweramp/'
+D='app/src/main/java/io/github/brownkemosabe/dynamoscrobble/'
 J=D+'SettingsActivity.kt'
 L=open(J).read().split('\n')
 groups={
@@ -43,7 +43,7 @@ S=re.sub(r'^    private (val|var|lateinit var|fun|const val|class) ',r'    inter
 open(J,'w').write(S)
 hdr=S.split('\nclass SettingsActivity')[0]
 imports=[l for l in hdr.split('\n') if l.startswith('import ') or l.startswith('package ')]
-imports.append('import com.example.listenbrainzpoweramp.SettingsActivity.SettingsFragment')
+imports.append('import io.github.brownkemosabe.dynamoscrobble.SettingsActivity.SettingsFragment')
 for fn,out in out_files.items():
     extra='internal enum class Tone { OK, WARN, IDLE }\n\n' if fn=='SettingsNow.kt' else ''
     open(D+fn,'w').write('\n'.join(imports)+'\n\n'+extra+'\n\n'.join(out)+'\n')

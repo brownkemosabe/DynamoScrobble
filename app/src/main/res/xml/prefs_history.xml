@@ -26,6 +26,13 @@
             app:summary="Load a listening-history export from another app into Trends" />
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="Your Full History">
+        <Preference
+            app:key="export_history"
+            app:title="Export every play"
+            app:summary="A file you keep, in ListenBrainz format or as a spreadsheet. This app can read both back in." />
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="Listening List Export">
         <Preference
             app:key="export_list_jspf"

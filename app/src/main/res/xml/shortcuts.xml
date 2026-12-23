@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="discover"
+        android:enabled="true"
+        android:icon="@drawable/ic_explore"
+        android:shortcutShortLabel="@string/shortcut_discover">
+        <intent
+            android:action="io.github.brownkemosabe.dynamoscrobble.OPEN_DISCOVER"
+            android:targetClass="io.github.brownkemosabe.dynamoscrobble.SettingsActivity"
+            android:targetPackage="io.github.brownkemosabe.dynamoscrobble" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="list"
+        android:enabled="true"
+        android:icon="@drawable/ic_music_note"
+        android:shortcutShortLabel="@string/shortcut_list">
+        <intent
+            android:action="io.github.brownkemosabe.dynamoscrobble.OPEN_LIST"
+            android:targetClass="io.github.brownkemosabe.dynamoscrobble.SettingsActivity"
+            android:targetPackage="io.github.brownkemosabe.dynamoscrobble" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="history"
+        android:enabled="true"
+        android:icon="@drawable/baseline_book"
+        android:shortcutShortLabel="@string/shortcut_history">
+        <intent
+            android:action="io.github.brownkemosabe.dynamoscrobble.OPEN_HISTORY"
+            android:targetClass="io.github.brownkemosabe.dynamoscrobble.SettingsActivity"
+            android:targetPackage="io.github.brownkemosabe.dynamoscrobble" />
+    </shortcut>
+</shortcuts>

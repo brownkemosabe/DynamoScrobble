@@ -1,12 +1,14 @@
 DynamoScrobble
-Derivative work created by brownkemosabe (2026), forked from:
-  https://github.com/StratusFearMe21/listenbrainz-poweramp (Isaac Mills, 2023-2025)
+An independent, free project by brownkemosabe (2026).
+Originally forked from the ListenBrainz plugin for Poweramp:
+  https://github.com/StratusFearMe21/listenbrainz-poweramp
+  Copyright (C) 2023-2025 Isaac Mills, GPL-3.0
 
 Modified by: brownkemosabe
-Modification date: 2026-12-16
+Modification dates: 2026-12-16 to 2026-12-23
 Summary of modifications:
-  - Rebranded as DynamoScrobble (io.github.brownkemosabe.dynamoscrobble) with
-    multi-player per-source state machines (Local Music Player umbrella: Poweramp,
+  - Became DynamoScrobble (io.github.brownkemosabe.dynamoscrobble) with
+    multi-player per-source state machines (every local music player under its own name: Poweramp,
     PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium,
     foobar2000, Retro Music, Phonograph, Samsung Music, VLC; YouTube Music;
     TuneIn Radio; Tidal; optional Spotify with Connect/podcast guards; Apple Music).
@@ -22,5 +24,7 @@ Summary of modifications:
     Recommended Artists, backend cover cross-verification, Listening List CSV/JSON
     export, LRU cache ceiling, guided spotlight walkthrough, and GitHub Releases
     in-app OTA updater.
+  - Source moved to its own package. Added song pages, listening profile, last 7
+    days, chosen date ranges, full history export and ListenBrainz love.
 
 License: GNU General Public License v3.0 (GPL-3.0). See LICENSE for full text.

@@ -130,7 +130,7 @@
                                 android:id="@+id/pill_account"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:background="@drawable/bg_status_pill"
+                                android:background="@drawable/bg_status_pill_touch"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:gravity="center_vertical"
@@ -505,8 +505,8 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="48dp"
                                 android:layout_marginStart="8dp"
-                                android:insetTop="0dp"
-                                android:insetBottom="0dp"
+                                android:insetTop="6dp"
+                                android:insetBottom="6dp"
                                 android:text="@string/main_connect"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -558,8 +558,8 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="48dp"
                                 android:layout_marginStart="8dp"
-                                android:insetTop="0dp"
-                                android:insetBottom="0dp"
+                                android:insetTop="6dp"
+                                android:insetBottom="6dp"
                                 android:text="@string/main_enable"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -611,8 +611,8 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="48dp"
                                 android:layout_marginStart="8dp"
-                                android:insetTop="0dp"
-                                android:insetBottom="0dp"
+                                android:insetTop="6dp"
+                                android:insetBottom="6dp"
                                 android:text="@string/main_allow"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -679,6 +679,13 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_all_time" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_custom"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/trends_custom_chip" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
                 <LinearLayout
@@ -840,14 +847,22 @@
                                 android:textColor="@color/app_text_primary"
                                 android:textSize="22sp" />
                             <TextView
+                                android:id="@+id/tv_kpi_discovery_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="@string/main_peak_hour"
+                                android:text="@string/week_new_artists"
                                 android:textColor="@color/app_text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
+
+                <!-- All-time profile: streaks, library size, most-played song this week (ProfileCard.kt) -->
+                <LinearLayout
+                    android:id="@+id/trends_profile_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
 
                 <!-- Online account analytics: its own card from SettingsTrendsLb, never blended with local totals -->
                 <LinearLayout
@@ -934,13 +949,21 @@
                             <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_12a" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
                             <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_6a" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
                             <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_12p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/main_6p_11p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_6p_11p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
                         </LinearLayout>
+                        <TextView
+                            android:id="@+id/tv_clock_caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textColor="@color/app_text_secondary"
+                            android:textSize="12sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- Taste Evolution & Sonic Trajectory (7d vs 30d) -->
                 <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_palette"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
@@ -1156,13 +1179,27 @@
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
                         android:padding="14dp">
-                        <TextView
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="@string/main_top_tracks"
-                            android:textColor="@color/app_text_primary"
-                            android:textSize="14sp" />
+                            android:gravity="center_vertical">
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="@string/main_top_tracks"
+                                android:textColor="@color/app_text_primary"
+                                android:textSize="14sp" />
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_trends_playlist"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="48dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="@string/pl_make_from_range" />
+                        </LinearLayout>
                         <LinearLayout
                             android:id="@+id/trends_top_tracks_container"
                             android:layout_width="match_parent"
@@ -1262,8 +1299,8 @@
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
                         android:layout_height="48dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
+                        android:insetTop="6dp"
+                        android:insetBottom="6dp"
                         android:minWidth="96dp"
                         android:text="@string/main_refresh"
                         android:textSize="13sp" />
@@ -1333,8 +1370,8 @@
                                 style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="48dp"
-                                android:insetTop="0dp"
-                                android:insetBottom="0dp"
+                                android:insetTop="6dp"
+                                android:insetBottom="6dp"
                                 android:text="@string/ob_banner_cta" />
                         </LinearLayout>
                     </LinearLayout>

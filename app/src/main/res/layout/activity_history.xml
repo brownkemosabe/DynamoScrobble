@@ -113,11 +113,11 @@
                     android:text="@string/main_all" />
 
                 <com.google.android.material.chip.Chip
-                    android:id="@+id/chip_hist_poweramp"
+                    android:id="@+id/chip_hist_local"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/history_src_poweramp" />
+                    android:text="@string/history_src_local" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_hist_spotify"

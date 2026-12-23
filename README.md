@@ -9,9 +9,9 @@
 2. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 3. If Google Play Protect warns about an unrecognised developer, tap **More details** then **Install anyway**. The app is open source and not distributed through the Play Store.
 
-**For people who read the liner notes.** DynamoScrobble logs everything you play on Poweramp (and other local players), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz profile (and optionally sends scrobbles to Last.fm), then does what a good record-store clerk does: maps your taste, and tells you what to hear next. Similar artists come from ListenBrainz listening data and MusicBrainz metadata. Add a free Discogs token and every album shows how many collectors own or want it, who played on it and who produced it. Today in Music History brings the birthdays, anniversaries and sessions of the day. Free, open source, and private: listening analysis stays on your device, and no analytical data is used for advertising, tracking, or profiling. ("Scrobbling" simply means saving each play to an online profile.)
+**For people who read the liner notes.** DynamoScrobble logs everything you play on your local music player (Poweramp, Musicolet, Symfonium, VLC and others), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz profile (and optionally sends scrobbles to Last.fm), then does what a good record-store clerk does: maps your taste, and tells you what to hear next. Similar artists come from ListenBrainz listening data and MusicBrainz metadata. Add a free Discogs token and every album shows how many collectors own or want it, who played on it and who produced it. Today in Music History brings the birthdays, anniversaries and sessions of the day. Free, open source, and private: listening analysis stays on your device, and no analytical data is used for advertising, tracking, or profiling. ("Scrobbling" simply means saving each play to an online profile.)
 
-Android 11+ only. Developed by **BrownKemosabe** as a purely vibecoded creation. Originally forked from the [listenbrainz-poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) plugin (developed by StratusFearMe21 / Isaac Mills).
+Android 11+ only. **Alpha:** every 0.x release is an early build, used daily and still changing. An independent, free project developed by **BrownKemosabe**: no ads, no subscription, no company behind it. It was originally forked from the [ListenBrainz plugin for Poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) by Isaac Mills (StratusFearMe21).
 
 Contributors and forks: start with [CONTRIBUTING.md](CONTRIBUTING.md), the project's design decisions and lessons learned in [HISTORY.md](HISTORY.md), the release checklist in [docs/RELEASING.md](docs/RELEASING.md), and what is planned next in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -47,16 +47,16 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 ## Glossary
 - **Now**: live playback, active targets, and your latest plays (tap **View all** for full paged history).
 - **Trends**: 24-hour listening clock, **Listening Palette**, separate **Genres** and **Styles**, playback apps, top artists, and top tracks.
-- **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists*, *Albums Worth Hearing*, *Because You Listen*, *New Releases*, *Genre Drift*, *Styles, Bridges & Eras*, *Listeners Like You* and *Deep Cuts*).
-- **Listening List**: tracks and albums you saved to play later, with one-tap **Export CSV** and **Export JSON** (formatted for Soundiiz, TuneMyMusic, and Playlist Buddy).
+- **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists*, *Albums Worth Hearing*, *Because You Listen*, *New Releases*, *Genre Drift*, *Styles, Bridges & Eras*, *Listeners Like You*, *Deep Cuts* and *Playlists*).
+- **Listening List**: tracks and albums you saved to play later, with one-tap **Export CSV** and **Export JSON** (the CSV works with Soundiiz and Tune My Music).
 
 ---
 
 ## Which players should I switch on?
 | Player | Default | Notes |
 |---|---|---|
-| Local Music Player (Poweramp, PlayerPro, etc.) | Always on (no switch) | Reads Poweramp tags/MBIDs directly and supports PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Samsung Music, and VLC via MediaSession. |
-| YouTube Music | On | Scrobbles music tracks. Also watches the regular YouTube app (and Morphe/ReVanced builds) and counts a video only when it looks like music: a Topic channel, an "Artist - Song" title, or official audio, video or lyrics. Talks, news, gaming, live streams, shorts and long mixes are ignored. The check runs on the phone from the title and length only. |
+| Your local music player | Always on (no switch) | Poweramp, PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Phonograph, Samsung Music and VLC are recognised at once. Any other music app works too: choose it in the first-run tour or in **Settings -> Players** (if it is not listed, play something in it first). Each player is recorded under its own name. |
+| YouTube Music | On | Scrobbles music tracks. Also watches the regular YouTube app (and Morphe/ReVanced builds) and counts a video only when it is music: a Topic or VEVO channel, or a title that says official audio, video or lyrics. A plain "Artist - Song" title counts only when ListenBrainz or MusicBrainz knows the song. Talks, news, comedy, gaming, live streams, shorts and long mixes are ignored. |
 | TuneIn Radio | On | Filters station callsigns/ads and scrobbles identified songs after 30s on live radio. |
 | Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |
 | Spotify | Off | Leave OFF if you linked Spotify to record listens on ListenBrainz or Last.fm, otherwise plays are counted twice. Still provides local live preview. |
@@ -75,19 +75,22 @@ Other apps' history: export a JSON, JSONL or CSV file (artist, title and a time 
 - **Today in Music History:** birthdays, anniversaries, premieres, concerts and events for the day, each labelled by type, with the musician's genre and a link to the source page.
 - **Today's Picks:** an Artist of the Day and an Album of the Day (with label, players, producer and engineer from Discogs), chosen from the genres and styles in your own listening.
 - **Discover:** Recommended Artists, Albums Worth Hearing, Because You Listen, New Releases, Genre Drift, Styles Bridges & Eras, Listeners Like You and Deep Cuts. Find Similar opens a focused view with a Back button.
-- **Recommendations from several sources:** similar artists come from ListenBrainz listening data, Last.fm (if you connect it), Music Map and Deezer. An artist that several sources agree on ranks higher, and each card says why it was picked.
-- **Covers from the best open source first:** ListenBrainz and MusicBrainz identifiers resolve the exact release and its Cover Art Archive image first, then Spotify's public oEmbed, iTunes, Deezer and Discogs, and Wikipedia for artists. Every candidate must match the artist and album asked for.
+- **Recommendations from several sources:** similar artists come from ListenBrainz listening data and MusicBrainz credits. Recommended Artists leaves out names you already know well, at any time in your history; other rows put them last. An artist close to several of your favourites ranks higher, and each card says why it was picked.
+- **Covers from open sources, a screen at a time:** one request to Wikipedia and one to ListenBrainz cover a whole screen; Spotify's public oEmbed page shows the cover of a matched song. MusicBrainz with the Cover Art Archive, and the Bandcamp page MusicBrainz links, fill in the rest. A cover is used only when the names agree.
 - **Discogs, enriched:** with your own free token, cards show how many collectors own or want each album, plus personnel, session notes and rating. Your wantlist and collection feed the recommendations.
-- **Trends:** a 24-hour listening clock, genres and styles, players, top artists and tracks, a listening activity strip, and a Throwbacks shuffle of your old favourites.
-- **History tools:** import a listening-history file, export your Listening List (CSV, JSON, JSPF) and keep an encrypted backup of your settings.
-- **Guided setup and cache control:** a step-by-step walkthrough for ListenBrainz and Discogs, and an adjustable artwork cache (32 to 256 MB).
+- **Trends:** a 24-hour listening clock, genres and styles, players, top artists and tracks, a listening activity strip, any date range you choose, your last 7 days, your streaks, and a Throwbacks shuffle of your old favourites. Figures follow each new play.
+- **Song pages and Love:** tap any play for its history on your phone, save it for later, or love it on ListenBrainz.
+- **Playlists you can edit:** ready-made mixes from your listening at the end of Discover. Keep one, rename it, reorder it, add and remove songs. Open playlists from ListenBrainz or a file (JSPF, JSON, CSV, M3U). Save as a file for Soundiiz or Tune My Music, with a short guide to each streaming service, or send to your ListenBrainz account as a private playlist.
+- **Genre radios:** they follow what you play this week and start with music you have not heard.
+- **History tools:** import a listening-history file, export every play (ListenBrainz format or CSV), export your Listening List (CSV, JSON, JSPF) and keep an encrypted backup of your settings.
+- **Guided setup and cache control:** a step-by-step walkthrough for ListenBrainz and Discogs, and an adjustable artwork cache (32 to 300 MB).
 
 ---
 
 ## Quick Install (Universal no-dpi APK)
 1. [Download the latest APK](https://github.com/brownkemosabe/DynamoScrobble/releases/latest/download/DynamoScrobble.apk) (or browse [GitHub Releases](https://github.com/brownkemosabe/DynamoScrobble/releases/latest)) (or `app/build/outputs/apk/debug/app-debug.apk` when building from source).
-2. Install on Android 11+ (`io.github.brownkemosabe.dynamoscrobble` installs cleanly alongside `ListenBrainz PowerAmp`).
-3. If both apps stay installed on the same phone, disable players on the older app before enabling them here to avoid duplicate phone scrobbles.
+2. Install on Android 11+ (`io.github.brownkemosabe.dynamoscrobble`).
+3. If another scrobbler runs on the same phone, switch off the players it shares with DynamoScrobble so plays are not counted twice.
 
 ---
 
@@ -104,16 +107,15 @@ Requires **JDK 17** and **Android SDK (API 35)**.
 DynamoScrobble is free software licensed under the **GNU General Public License v3.0 (`GPL-3.0`)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). If you distribute binaries, you must provide matching source code.
 
 All external metadata, artwork, and third-party libraries are cited in-app under **Settings -> Help & Troubleshooting -> Credits & Licenses**:
-- **Upstream & Attribution:** Created by **brownkemosabe**, forked from [`StratusFearMe21/listenbrainz-poweramp`](https://github.com/StratusFearMe21/listenbrainz-poweramp) by Isaac Mills (`StratusFearMe21`), GPL-3.0.
+- **Origin:** an independent project by **brownkemosabe**, originally forked from the ListenBrainz plugin for Poweramp by Isaac Mills (2023-2025), GPL-3.0. See [`NOTICE`](NOTICE).
 - **ListenBrainz & MusicBrainz (MetaBrainz Foundation):** Core MusicBrainz metadata is **CC0 1.0**; ListenBrainz API is open-source (GPL-2.0 / MetaBrainz). Accessed with a compliant `User-Agent` and <= 1 req/s MusicBrainz rate limit.
 - **Cover Art Archive:** Album front covers fetched on demand and cached locally without modification or redistribution; each cover remains copyright its respective rights holder.
 - **Discogs API:** Accessed using the user's own personal Discogs token under the Discogs API Terms of Use, with attribution. Used for genres, styles, landmark releases, collector counts, personnel and session notes, and the user's own wantlist and collection (read-only, kept on the phone). Calls stay within Discogs' 60 per minute limit.
 - **On This Day music lists (onthisday.com/music):** the day's music events are read from the public page on demand, used only to name the entry, and each card links back to the source page.
 - **Wikipedia / Wikimedia REST API (`On This Day` & Summaries):** Article text is **CC BY-SA 4.0** with attribution; thumbnails carry their individual Wikimedia Commons licenses and are fetched on demand.
-- **Deezer Public API & iTunes Search API (Apple):** Used on demand for artist portraits, related artists, and album metadata/cover thumbnails under their respective public API terms, never bulk-scraped or redistributed.
-- **Last.fm API:** Accessed only when the user supplies their own Last.fm API key & session.
-- **Music Map (music-map.com):** No API exists, so the app reads the public page for an artist name only: generic app User-Agent, one request every 3 seconds, 30-day cache, and an off switch in Settings > Accounts & Destinations > Recommendations.
-- **Spotify oEmbed:** Public cover thumbnails for tracks that carry a Spotify link in your own listens. No account or key is used.
+- **Bandcamp:** the cover on an album page is read only when MusicBrainz links that page. The app never searches Bandcamp.
+- **Last.fm API:** Send-only. It receives scrobbles and now-playing updates when the user supplies their own API key and session. No Last.fm data is read.
+- **Spotify oEmbed:** Public cover thumbnails for songs, matched through ListenBrainz or a Spotify link in your own listens. No account or key is used.
 - **Every Noise at Once (Glenn McDonald):** The bundled `enao_genres.json` is a small app-specific genre grouping table (78 genres with approximate coordinates) modelled on the idea of the Every Noise map; the app does not contact or scrape `everynoise.com`.
 - **AndroidX, Material Components, OkHttp, Kotlin / `kotlinx.coroutines`:** All licensed under **Apache License 2.0**, compatible with GPL-3.0.
 

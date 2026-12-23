@@ -94,6 +94,23 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.18 Making it quick, honest and the listener's own (v0.450)
+- **Slow covers were a queueing problem.** Each cover asked MusicBrainz for its own ID, one per second. Asking for a screenful in one request changed the wait far more than any drawing work. On one phone, 24 uncached albums went from 62.9 s (22 found) to 8.0 s (24 found).
+- **Then the slow part was the archive itself.** The Cover Art Archive hands each image to a different server, and every one needs a new connection: 2 to 4 s. Wikipedia names 16 album covers in one request and its short description ("1969 studio album by Pharoah Sanders") proves whose album it is. ListenBrainz knows which Spotify track a song is, and that track's public page shows its cover. Both run at once and the first right answer wins. On one phone with an empty cache: 40 of 44 covers in under two seconds, 44 of 44 right by eye. The rest come from MusicBrainz in 4 to 10 s.
+- **The first answer is not always the best one.** Streaming catalogues file a song under a collection. When no album is named, the original album gets a moment longer to answer.
+- **Read the terms again before leaning on a source.** Apple allows its artwork only beside a store badge, so iTunes is no longer used. Bandcamp asks robots to leave its search alone, so only an album page that MusicBrainz links is read. Discogs images stay out: six hours is too short to keep a cover.
+- **A server can show the wrong certificate.** ListenBrainz did, for some connections. The app refuses such a connection and opens another. It never accepts it.
+- **Prepare before the tap, not after.** The first playlist menu built each mix when it was tapped. On a 150,000-play history that took seconds, and the owner had moved on. Mixes are now made and stored when the app opens, and a card opens a finished list.
+- **A big button is not a feature.** Playlists first sat behind one large button that opened a menu. It is now a row like every other row, with the songs readable on the card.
+- **If it cannot be edited, it is a radio.** A playlist needs rename, reorder, add, remove and undo, and it must still be there after a restart.
+- **Built for one listener.** The code named one local player for everybody, starter tastes leaned one way, and a catalogue file served one person. Test with a listener who has another player and another taste.
+- **Hyphens.** Genre keys with a hyphen (post-rock) never matched the stored tag, so those radios were always empty. Look the tag up; do not rebuild it from a key.
+- **A lookup is not a gate for storage.** A play was matched to an ID before it was stored. If Android stopped the app in between, the play was gone. Store first, then look up.
+- **A headline is not a song.** "Name - Topic" in a video title looks like "Artist - Song". A plain title now needs proof that the song exists. No answer from the lookup is not a "no": the play waits.
+- **Compare like with like.** The first check of a date range against ListenBrainz looked wrong because the server held the same play twice, from two importers. Count both sides the same way before calling a figure wrong.
+- **Names Android remembers.** A listener's class name carries the user's permission, and an activity alias carries the home-screen icon. Rename everything else; guard those two with a test.
+- **Updating a list on a server.** Add the new songs first, then remove the old ones. A failure half way leaves too much, never nothing.
+
 ### 1.17 Root-cause fixes from real-device QA (v0.448)
 - **Album art mismatch.** `lookupListenBrainzCover` passed album titles into ListenBrainz's `/1/metadata/lookup/?recording_name=...` endpoint, which matched a single or greatest-hits track instead of the album (*Superfly (O.S.T.)* showed *The Very Best of Curtis Mayfield*). Album lookups now skip the recording endpoint entirely, and both `/1/metadata/lookup/` and `coverFromLbRelease` reject compilation release names (`greatest hits`, `very best`, `best of`, `anthology`) for non-compilation albums.
 - **Poisoned empty artist IDs in `Find Similar`.** `lookupArtistMbid` cached `KnownNone` (`""`) whenever `body.isNotBlank()`, including error or non-search JSON bodies. It now caches `KnownNone` only when the parsed JSON contains an `"artists"` array, and `mbid_store_v1` was bumped to `mbid_store_v2` so poisoned entries clear automatically.
@@ -148,6 +165,9 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.450 | Playlists you can edit, ready-made mixes, playlists from ListenBrainz and files | People should be able to make something from their own history, and take it elsewhere. |
+| 0.450 | Song pages, week, streaks, Love, full export, custom dates | Figures are more useful when each one opens to the plays behind it. |
+| 0.450 | Radios and artists that follow recent listening | Suggestions should move when the listener does, and lead with names not yet played. |
 | 0.449 | Today in Music History restricted to concerts, album releases, and artist milestones | Removes generic stage/Broadway events that had no artist or image, fixing cover sourcing at the root (`wiki9_`, `otd3_`). |
 | 0.448 | Cover-art mismatch fix, `Find Similar` reliability, `<1%` shares, privacy/credits parity, Hue Sound removed | Fix root causes seen on real hardware and tighten source/privacy claims. |
 | 0.446 | Terms review: Last.fm send-only, Discogs credit and limits | Be compliant with the terms of the services we use. |
@@ -175,6 +195,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 - **Libre.fm as a third scrobble destination (v0.437, dropped).** The API looked Last.fm-compatible, but it could not be verified without an account, probing got us rate-limited, and shipping an unverified write path to a new service was not worth the risk. Revisit with a real test account and a verified auth flow. Everything else in that plan (import, charts) shipped.
 - **Floating mini-player, FAB, grid/list toggle (rejected).** The app has no playback engine and no "create" action. Copying another app's controls would have meant fake controls.
+- **Listening maps, "first spin" cards and home-screen widgets (not built, v0.450).** Seen in another scrobbler. Maps need location, which this app never asks for. The others add little for their upkeep.
 - **Artwork-derived dynamic colour and glass blur (rejected).** Conflicts with the black theme and five fixed accents, and costs frame time.
 - **Switching the release signing key (deferred).** Releases are signed with the debug key so they install over existing data. A real key means a one-time uninstall, which wipes data. Do it only before 1.0 and only with a backup path.
 - **Recommendation ideas deferred (planned, not built):** see [docs/ROADMAP.md](docs/ROADMAP.md) for the ranked list and the reasoning (top-up of short rows, obscurity ladder, listening-arc ordering, richer credits, canon as a seed, country and scene spread, Hide signals, a lineage row). Each must respect source rate limits and keep a refresh near a minute.

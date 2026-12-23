@@ -8,17 +8,17 @@
         <CheckBoxPreference
             app:key="release_mbid_req"
             app:title="Require Release MBID"
-            app:summary="Poweramp only - skip tracks missing Release MBID"
+            app:summary="Needs file tags, which only Poweramp shares - skip tracks missing Release MBID"
             app:defaultValue="false" />
         <CheckBoxPreference
             app:key="artist_mbid_req"
             app:title="Require Artist MBIDs"
-            app:summary="Poweramp only - skip tracks missing Artist MBIDs"
+            app:summary="Needs file tags, which only Poweramp shares - skip tracks missing Artist MBIDs"
             app:defaultValue="false" />
         <CheckBoxPreference
             app:key="recording_mbid_req"
             app:title="Require Recording MBID"
-            app:summary="Poweramp only - skip tracks missing Recording MBID"
+            app:summary="Needs file tags, which only Poweramp shares - skip tracks missing Recording MBID"
             app:defaultValue="false" />
     </PreferenceCategory>
 </PreferenceScreen>

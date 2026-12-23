@@ -24,8 +24,9 @@
 -renamesourcefileattribute SourceFile
 # Manifest components are kept automatically; keep the notification listener and receivers explicitly.
 -keep class com.example.listenbrainzpoweramp.PowerampNotificationListener { *; }
--keep class com.example.listenbrainzpoweramp.ForegroundService { *; }
--keep class com.example.listenbrainzpoweramp.SettingsActivity$SettingsFragment { *; }
+-keep class io.github.brownkemosabe.dynamoscrobble.PlaybackNotificationListener { *; }
+-keep class io.github.brownkemosabe.dynamoscrobble.ForegroundService { *; }
+-keep class io.github.brownkemosabe.dynamoscrobble.SettingsActivity$SettingsFragment { *; }
 -keep class * extends android.content.BroadcastReceiver
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**

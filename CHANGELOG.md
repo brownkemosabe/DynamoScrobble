@@ -2,6 +2,32 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.450] - 2026-12-23
+### What's New
+- **Playlists**, the last row of Discover: ready-made mixes from your own listening (New to you, Deeper into favourites, Worth another listen, Recent finds, This month in past years). Keep one and it is yours: rename it, drag songs into order, swipe to remove with Undo, search your music to add more.
+- Open a playlist from your ListenBrainz account, or from a JSPF, JSON, CSV or M3U file. Save yours as a file, or send it to ListenBrainz as a private playlist and update it later. Nothing is sent until you confirm.
+- A short guide shows how to bring a saved playlist into Spotify, Apple Music, YouTube Music, Tidal and others. Skip it if you know how.
+- Add any song to a playlist from its page. Turn the top songs of any Trends period into a playlist.
+- Genre radios follow your listening: recent plays count most, songs you have not heard come first, and no artist fills the list.
+- Recommended Artists focuses on artists you have not played much, drawn from recent and long-time favourites and your own music.
+- Discover, its covers and Trends are prepared as soon as the app opens. One request finds the covers of a whole screen, from Wikipedia and ListenBrainz song matching, with Bandcamp for independent releases. Up to 300 MB of covers stay on the phone, adjustable in Settings.
+- Trends follows every new play. Dates lets you choose any period. New artists and Genres join the headline figures. Artists, songs and players open on a tap.
+- A page for every song, your last 7 days, your streaks, and Love for ListenBrainz.
+- Export every play you have recorded (ListenBrainz format or CSV). Large imports are read as a stream.
+- Every local music player is recorded under its own name, and setup asks which one you use.
+- Album of the Day has a short introduction and the people who made the record.
+- Home-screen shortcuts, smoother screen transitions, and sheets that open at full height.
+- The app's code, listener and theme carry its own name. The credit to the original plugin stays in NOTICE, the README and the app.
+
+### Bug Fixes
+- YouTube counts a video only when it is music. A plain "Artist - Song" title counts once ListenBrainz or MusicBrainz knows the song.
+- A play is stored before anything is looked up, so it is delivered even if the app is stopped.
+- Songs on repeat are counted in every player.
+- Deep Cuts names two artists as similar only when listening data or genre supports it.
+- The account pill opens your ListenBrainz page when a token is saved.
+- Accents and symbols are repaired in imported and recorded titles.
+- Date ranges follow the local calendar day, including days when the clock changes.
+
 ## [0.449] - 2026-12-22
 ### What's New
 - Today in Music History focuses on concerts, album releases, and artist milestones (birthdays and deaths), with clearer subtitle wording.

@@ -36,7 +36,11 @@
         <package android:name="org.videolan.vlc" />
         <package android:name="com.google.android.apps.youtube.music" />
         <package android:name="app.morphe.android.apps.youtube.music" />
-        <package android:name="com.revanced.android.apps.youtube.music" />
+        <package android:name="app.revanced.android.apps.youtube.music" />
+        <package android:name="com.vanced.android.youtube" />
+        <package android:name="com.neutroncode.mpeval" />
+        <package android:name="com.kabouzeid.gramophone" />
+        <package android:name="gonemad.gmmp.unlocker" />
         <package android:name="radiotime.player" />
         <package android:name="tunein.player" />
         <package android:name="com.spotify.music" />
@@ -76,7 +80,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.ListenBrainzPowerAmp"
+        android:theme="@style/Theme.DynamoScrobble"
         tools:targetApi="35">
 
         <receiver
@@ -98,12 +102,22 @@
             android:name=".SettingsActivity"
             android:screenOrientation="portrait"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/app_name" />
+
+        <!-- The launcher entry keeps its original name, so home-screen icons placed by older versions keep working. -->
+        <activity-alias
+            android:name="com.example.listenbrainzpoweramp.SettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
 
         <activity
             android:name=".HistoryActivity"
@@ -141,7 +155,7 @@
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
-            android:name=".PowerampNotificationListener"
+            android:name="com.example.listenbrainzpoweramp.PowerampNotificationListener"
             android:exported="true"
             android:label="DynamoScrobble Listener"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
