@@ -57,6 +57,21 @@ object LocalPlayers {
         prefs.edit().putString(PREF_CHOSEN, pkg).putStringSet(PREF_ADDED, encode(added)).apply()
     }
 
+    /** The apps the listener added, by package, with the names their plays are stored under. */
+    fun addedApps(): Map<String, String> = added
+
+    /** Stops recording an added app. Plays already in the history stay. */
+    fun remove(context: Context, pkg: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        added = added - pkg
+        val e = prefs.edit().putStringSet(PREF_ADDED, encode(added))
+        if (prefs.getString(PREF_CHOSEN, "") == pkg) e.remove(PREF_CHOSEN)
+        if (prefs.getString(PlayPlace.PLAY_WITH, "") == pkg) e.putString(PlayPlace.PLAY_WITH, "")
+        e.apply()
+    }
+
+    fun forgetPreferred(context: Context) = PreferenceManager.getDefaultSharedPreferences(context).edit().remove(PREF_CHOSEN).apply()
+
     /** Known players that are installed, then any app that calls itself a music player or is playing now. */
     fun installed(context: Context): List<Pair<String, String>> {
         val out = LinkedHashMap<String, String>()

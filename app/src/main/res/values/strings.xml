@@ -43,20 +43,20 @@
     <string name="main_sync">Sync</string>
     <string name="main_plays">Plays</string>
     <string name="main_0_0h">0.0h</string>
-    <string name="main_listening_time">Listening Time</string>
-    <string name="main_unique_artists">Unique Artists</string>
+    <string name="main_listening_time">Listening time</string>
+    <string name="main_unique_artists">Artists</string>
     <string name="kpi_genres">Genres</string>
     <string name="clock_busiest">Busiest at %1$s</string>
     <string name="a11y_find_similar">Find artists similar to %1$s</string>
     <string name="account_open_lb">Open my ListenBrainz page</string>
     <string name="account_open_discogs">Open my Discogs page</string>
     <string name="account_change_token">Use a different token</string>
-    <string name="main_listening_clock_24h">Listening Clock (24h)</string>
+    <string name="main_listening_clock_24h">Listening clock</string>
     <string name="main_12a">12a</string>
     <string name="main_6a">6a</string>
     <string name="main_12p">12p</string>
     <string name="main_6p_11p">6p</string>
-    <string name="main_how_your_taste_is_shifting">Listening Palette</string>
+    <string name="main_how_your_taste_is_shifting">Listening palette</string>
     <string name="main_computing_your_sonic_trajectory">Mixing your palette...</string>
     <string name="main_your_music_mix">Genres</string>
     <string name="main_customize">Customize</string>
@@ -64,9 +64,9 @@
     <string name="main_sync_history_to_see_your_style_mix">Sync history to see your genre mix.</string>
     <string name="main_top_genres_styles">Styles</string>
     <string name="main_players">Players</string>
-    <string name="main_top_artists">Top Artists</string>
-    <string name="main_top_tracks">Top Tracks</string>
-    <string name="main_throwbacks_radio_catch">Throwbacks &amp; Radio Catch</string>
+    <string name="main_top_artists">Top artists</string>
+    <string name="main_top_tracks">Top songs</string>
+    <string name="main_throwbacks_radio_catch">Throwbacks and radio finds</string>
     <string name="main_recommendations_listening_list">Recommendations &amp; Listening List</string>
     <string name="main_deep_cuts">Deep Cuts</string>
     <string name="main_refresh">Refresh</string>
@@ -104,7 +104,7 @@
     <string name="ui_starting_history_sync">Starting history sync...</string>
     <string name="ui_synced_new_plays">Synced (+%1$s new) • %2$s plays</string>
     <string name="ui_independent_explore_mode_0_per">Independent Explore mode (0 personal plays cached). Tap any style or genre below, or tap Sync.</string>
-    <string name="ui_local_cache_plays_in_this_range">Local cache: %1$s plays • %2$s in this range</string>
+    <string name="ui_local_cache_plays_in_this_range">%1$s plays on this phone • %2$s in this range</string>
     <string name="trends_placeholder">…</string>
     <string name="trends_loading">Reading your plays...</string>
     <string name="trends_updating">Updating - the last result stays shown...</string>
@@ -160,7 +160,7 @@
     <string name="ui_no_recent_scrobbles_yet_play_a">No recent scrobbles yet. Play a track or tap Sync.</string>
     <string name="ui_real_time_scrobble_history">Real-Time Scrobble History</string>
     <string name="ui_picks_saved">%1$d picks • %2$d saved</string>
-    <string name="ui_your_listening_list_is_empty_t">Your Listening List is empty. Tap + Save on any recommendation to keep it here.</string>
+    <string name="ui_your_listening_list_is_empty_t">Your Listening List is empty. Open any recommendation and tap Save to keep it here.</string>
     <string name="ui_saved">Saved</string>
     <string name="ui_remove">Remove</string>
     <string name="ui_nothing_here_yet_tap_refresh_o">Nothing here yet. Tap Refresh, or sync your history under Trends so we know your taste.</string>
@@ -206,9 +206,9 @@
     <string name="song_plays">Plays</string>
     <string name="song_first_heard">First heard</string>
     <string name="song_last_heard">Last heard</string>
-    <string name="song_save">Save for later</string>
-    <string name="song_love">Love this song</string>
-    <string name="song_loved">Loved. Tap to undo</string>
+    <string name="song_save">Save</string>
+    <string name="song_love">Love</string>
+    <string name="song_loved">Loved ✓</string>
     <string name="love_sent">Updated on your ListenBrainz page</string>
     <string name="love_phone_only">Kept on this phone</string>
     <string name="love_no_match">Kept on this phone. This song has no MusicBrainz match yet, so ListenBrainz can\'t store it.</string>
@@ -235,6 +235,7 @@
     <string name="shortcut_list">Listening List</string>
     <string name="shortcut_history">Listening history</string>
     <string name="song_recent_plays">Recent plays</string>
+    <string name="figures_updating">%1$s · updating…</string>
     <string name="profile_title">All time</string>
     <string name="profile_current_streak">Current streak</string>
     <string name="profile_longest_streak">Longest streak</string>
@@ -281,7 +282,7 @@
     <string name="credits_h_licence">Licence and attribution</string>
     <string name="about_title">About DynamoScrobble</string>
     <string name="privacy_policy_title">Privacy Policy</string>
-    <string name="privacy_policy_body">DynamoScrobble is an independent, free, open-source project (GPL-3.0) with no ads, no subscription and no company behind it. Listening analysis stays on your device, and no analytical data is used for advertising, tracking, or profiling.\n\n1. On-device storage\nYour scrobble history, Listening List, taste trends, and cached artwork stay on your phone in private app storage (a SQLite database, dynamoscrobble.db, plus a small image cache) with Android cloud backup disabled (allowBackup=false).\n\n2. Accounts &amp; tokens\nYour ListenBrainz token, Last.fm session/API keys, and Discogs token are encrypted with Android Keystore AES-256-GCM and sent only to the service you choose to connect. You can export your settings and these keys as one file encrypted with a passphrase you choose; it is written only to the folder you pick, and DynamoScrobble never uploads it. If you tap Love on a song, that choice is kept on your phone and, when ListenBrainz is connected and the song has a MusicBrainz match, sent to your ListenBrainz page. Playlists you make stay on your phone. One is sent to your ListenBrainz account, as a private playlist, only when you choose to send it and confirm.\n\n3. On-demand metadata &amp; artwork\nWhen loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to ListenBrainz (public metadata and similar-artist lookups), MusicBrainz, Cover Art Archive, Discogs and Wikipedia. When MusicBrainz links an album to its Bandcamp page, the cover may be read from that page. Today in Music History also reads the public page for the day on onthisday.com; only the date is sent. For a song\'s cover, ListenBrainz may name the matching Spotify track, and the app asks Spotify\'s public oEmbed page for its cover; no Spotify account or login is used. Those lookup services see only the name or link being looked up (and, as with any web request, your IP address). Your account and listening history are never sent to them. ListenBrainz is the exception, because it is your own account: the app reads your listens, statistics, recommendations, new releases, playlists and loved songs by your username, and some of these requests, genre radio and song lookups carry your ListenBrainz token. Today\'s Picks (Artist and Album of the Day) are chosen on your phone from your own history; only the chosen artist or album name is looked up for its description and cover. If you add a Discogs token, the app also reads your own Discogs collection and wantlist to shape recommendations; that stays on your phone.\n\n4. Notifications &amp; local audio\nNotification Access is used strictly to read media playback from the players you enable. For YouTube, the title, channel and length are checked on the phone to tell music from other videos. When only the title looks like a song, its artist and title are looked up on ListenBrainz or MusicBrainz, and nothing is stored or sent to your account unless the song exists there. Playback is read only while a player is active, and the app sleeps again shortly after the music stops (Spotify can also show a local live preview while its switch is OFF; nothing is sent from that preview). Plays from any local music player on your phone are recorded; other apps are read only if you enable them. Music folder access (optional) reads audio tags locally and never uploads files. A history file you choose to import (JSON, JSONL or CSV) is read once on your phone, shown to you in a preview, and never uploaded or copied elsewhere.\n\nUpdate checks (at most once a day, also in the background unless you turn that off in Settings, and whenever you tap Check for updates) contact the GitHub Releases API for this project; no personal data is sent.\n\n5. Your control\nYou can clear cached artwork, export every play you have recorded (ListenBrainz format or CSV), export your Listening List (CSV, JSON or a ListenBrainz playlist file), or revoke Notification Access at any time in Settings.</string>
+    <string name="privacy_policy_body">DynamoScrobble is an independent, free, open-source project (GPL-3.0) with no ads, no subscription and no company behind it. Listening analysis stays on your device, and no analytical data is used for advertising, tracking, or profiling.\n\n1. On-device storage\nYour scrobble history, Listening List, taste trends, and cached artwork stay on your phone in private app storage (a SQLite database, dynamoscrobble.db, plus a small image cache) with Android cloud backup disabled (allowBackup=false).\n\n2. Accounts &amp; tokens\nYour ListenBrainz token, Last.fm session/API keys, and Discogs token are encrypted with Android Keystore AES-256-GCM and sent only to the service you choose to connect. You can export your settings and these keys as one file encrypted with a passphrase you choose; it is written only to the folder you pick, and DynamoScrobble never uploads it. If you tap Love on a song, that choice is kept on your phone and, when ListenBrainz is connected and the song has a MusicBrainz match, sent to your ListenBrainz page. Playlists you make stay on your phone. One is sent to your ListenBrainz account, as a private playlist, only when you choose to send it and confirm. If you delete a play in History and confirm, the app asks ListenBrainz to delete that listen from your account and removes it from your phone.\n\n3. On-demand metadata &amp; artwork\nWhen loading Trends, Discover, or album covers, the app sends only artist, album, track, or style queries to ListenBrainz (public metadata and similar-artist lookups), MusicBrainz, Cover Art Archive, Discogs and Wikipedia. When MusicBrainz links an album to its Bandcamp page, the cover may be read from that page. Today in Music History also reads the public page for the day on onthisday.com; only the date is sent. For a song\'s cover, ListenBrainz may name the matching Spotify track, and the app asks Spotify\'s public oEmbed page for its cover; no Spotify account or login is used. Those lookup services see only the name or link being looked up (and, as with any web request, your IP address). Your account and listening history are never sent to them. ListenBrainz is the exception, because it is your own account: the app reads your listens, statistics, recommendations, new releases, playlists and loved songs by your username, and some of these requests, genre radio and song lookups carry your ListenBrainz token. Today\'s Picks (Artist and Album of the Day) are chosen on your phone from your own history; only the chosen artist or album name is looked up for its description and cover. If you add a Discogs token, the app also reads your own Discogs collection and wantlist to shape recommendations; that stays on your phone.\n\n4. Notifications &amp; local audio\nNotification Access is used strictly to read media playback from the players you enable. For YouTube, the title, channel and length are checked on the phone to tell music from other videos. When only the title looks like a song, its artist and title are looked up on ListenBrainz or MusicBrainz, and nothing is stored or sent to your account unless the song exists there. Playback is read only while a player is active, and the app sleeps again shortly after the music stops (Spotify can also show a local live preview while its switch is OFF; nothing is sent from that preview). Plays from any local music player on your phone are recorded; other apps are read only if you enable them. Music folder access (optional) reads audio tags locally and never uploads files. A history file you choose to import (JSON, JSONL or CSV) is read once on your phone, shown to you in a preview, and never uploaded or copied elsewhere.\n\nUpdate checks (at most once a day, also in the background unless you turn that off in Settings, and whenever you tap Check for updates) contact the GitHub Releases API for this project; no personal data is sent.\n\n5. Your control\nYou can clear cached artwork, export every play you have recorded (ListenBrainz format or CSV), export your Listening List (CSV, JSON or a ListenBrainz playlist file), or revoke Notification Access at any time in Settings.</string>
     <string name="howto_open_music_services">Connect Services</string>
 
     <!-- v0.433: counts, exports, backup, notes, walkthrough -->
@@ -353,7 +354,7 @@
     <string name="walkthrough_trends_title">Explore Trends</string>
     <string name="walkthrough_trends_body">See your 24-hour listening clock, Listening Palette, genres vs. styles, and player breakdown across 7d, 30d, 1y, or all time.</string>
     <string name="walkthrough_discover_title">Crate-Dig in Discover &amp; Listening List</string>
-    <string name="walkthrough_discover_body">Browse Today in Music History, Recommended Artists, Albums Worth Hearing (with Discogs collector counts), and Deep Cuts. Tap + Save to build your Listening List and export it to ListenBrainz, CSV or JSON.</string>
+    <string name="walkthrough_discover_body">Browse Today in Music History, Recommended Artists, Albums Worth Hearing (with Discogs collector counts), and Deep Cuts. Tap a pick, then Save, to build your Listening List and export it to ListenBrainz, CSV or JSON.</string>
     <string name="walkthrough_settings_title">Configure Players, Cache &amp; Walkthrough</string>
     <string name="walkthrough_settings_body">Tap Settings to pick your local player and streaming apps, import Spotify or Apple Music archives, manage your cache ceiling, back up your settings, or replay this tour anytime.</string>
     <string name="startup_setup_title">Finishing secure setup</string>
@@ -464,4 +465,116 @@
     <string name="guide_open_link">Music services</string>
     <string name="guide_open_tmm">Tune My Music</string>
     <string name="guide_open_soundiiz">Soundiiz</string>
+    <string name="now_playing_in">%1$s in %2$s</string>
+    <string name="trends_top_albums">Top albums</string>
+    <string name="a11y_top_album">Number %1$d: %2$s by %3$s, %4$s plays</string>
+    <string name="a11y_show_songs">Show the songs</string>
+    <string name="a11y_hide_songs">Hide the songs</string>
+    <string name="card_saved_mark">Saved</string>
+    <plurals name="now_run">
+        <item quantity="one">%1$s in a row</item>
+        <item quantity="other">%1$s in a row</item>
+    </plurals>
+    <string name="figures_from">%1$s · from %2$s</string>
+    <string name="returns_title">Records you return to</string>
+    <string name="returns_songs_title">Songs you return to</string>
+    <string name="returns_different_days">different days</string>
+    <string name="returns_new">New</string>
+    <string name="returns_about">Days you played two or more songs from it</string>
+    <string name="returns_songs_about">Days you played it</string>
+    <plurals name="returns_nothing">
+        <item quantity="one">Nothing on %1$d day yet</item>
+        <item quantity="other">Nothing on %1$d days yet</item>
+    </plurals>
+    <plurals name="returns_days">
+        <item quantity="one">%1$s day</item>
+        <item quantity="other">%1$s days</item>
+    </plurals>
+    <plurals name="returns_no_album">
+        <item quantity="one">%1$s play has no album name and is left out</item>
+        <item quantity="other">%1$s plays have no album name and are left out</item>
+    </plurals>
+    <plurals name="returns_sitting_songs">
+        <item quantity="one">%1$s song</item>
+        <item quantity="other">%1$s songs</item>
+    </plurals>
+    <string name="returns_sitting">Longest album sitting: %1$s</string>
+    <string name="returns_minutes">%1$d min</string>
+    <string name="returns_hours">%1$d h %2$d min</string>
+    <string name="play_web_search">Web search</string>
+    <string name="play_on_phone">On this phone</string>
+    <string name="play_on_phone_with">Play on this phone with</string>
+    <string name="play_not_recorded">DynamoScrobble does not record plays from %1$s yet.</string>
+    <string name="play_did_not_open">%1$s did not open. Choose another place.</string>
+    <string name="marks_title">Is this music?</string>
+    <string name="marks_about">Tap a channel to change it. What is not music stays in your history but counts in no figure.</string>
+    <string name="marks_none">No channels to decide about.</string>
+    <string name="marks_music">Music</string>
+    <string name="marks_not_music">Not music</string>
+    <string name="marks_count_again">Count as music again</string>
+    <string name="marks_left_out">%1$s no longer counts in your figures</string>
+    <string name="marks_counts">%1$s counts in your figures</string>
+    <string name="marks_undo">Undo</string>
+    <plurals name="marks_plays">
+        <item quantity="one">%1$s play</item>
+        <item quantity="other">%1$s plays</item>
+    </plurals>
+    <string name="pl_remove_repeats">Remove repeated songs</string>
+    <plurals name="pl_repeats_removed">
+        <item quantity="one">%1$d repeat removed</item>
+        <item quantity="other">%1$d repeats removed</item>
+    </plurals>
+    <string name="del_button">Delete this play</string>
+    <string name="del_ask">Delete this play?</string>
+    <string name="del_both">%1$s by %2$s, %3$s.\n\nIt is removed from this phone, and ListenBrainz deletes %4$s. That happens later, usually shortly after the hour. This cannot be undone.</string>
+    <plurals name="del_listens">
+        <item quantity="one">%1$d listen, at %2$s</item>
+        <item quantity="other">%1$d listens of this song, at %2$s</item>
+    </plurals>
+    <string name="del_none_there">%1$s by %2$s, %3$s.\n\nListenBrainz has no copy at this time, so only this phone\'s is removed. A play from the last few minutes may still arrive there. This cannot be undone.</string>
+    <string name="del_checking">Checking ListenBrainz...</string>
+    <string name="del_unreachable">ListenBrainz could not be reached, so nothing was removed.</string>
+    <string name="del_partial">Only part of it could be removed from ListenBrainz. Try again.</string>
+    <string name="del_phone_only">%1$s by %2$s, %3$s.\n\nIt is removed from this phone. ListenBrainz is not connected, so any copy there stays. This cannot be undone.</string>
+    <string name="del_lastfm">A copy already sent to Last.fm stays there. Delete it on the Last.fm website.</string>
+    <string name="del_confirm">Delete</string>
+    <string name="del_done_both">Deleted. ListenBrainz removes it shortly after the hour.</string>
+    <string name="del_done_phone">Deleted from this phone.</string>
+    <string name="del_done_no_copy">Deleted from this phone.</string>
+    <string name="del_failed">ListenBrainz could not delete it, so nothing was removed. Try again.</string>
+    <string name="players_choose">Choose your music player</string>
+    <string name="players_known_work">Known players work without setup</string>
+    <string name="players_add">Add a player</string>
+    <string name="players_recorded">Recorded</string>
+    <string name="players_waiting">Waiting for the first song</string>
+    <string name="players_missing">Not installed</string>
+    <string name="players_remove_ask">Stop recording %1$s?</string>
+    <string name="players_remove_note">Plays already in your history stay.</string>
+    <string name="players_remove">Remove</string>
+    <string name="players_playing_now">Playing now: %1$s</string>
+    <string name="players_record_it">Tap to record it</string>
+    <string name="players_ask_again">Ask which player each time</string>
+    <string name="players_none">No music app was found on this phone.</string>
+    <string name="players_added">%1$s added. Waiting for the first song.</string>
+    <string name="players_streamer">%1$s has its own switch under Settings, Players. Turn it on there.</string>
+    <string name="players_already">%1$s is already recorded.</string>
+    <string name="players_not_music_ask">Record what %1$s plays?</string>
+    <string name="players_not_music_note">It does not call itself a music player. Every sound it plays, such as a video or a voice message, could be counted.</string>
+    <string name="players_record">Record</string>
+    <string name="shelf_add">On my shelf</string>
+    <string name="shelf_on">On your shelf</string>
+    <string name="shelf_added">On your shelf. It is not offered as new again.</string>
+    <string name="shelf_removed">Taken off your shelf.</string>
+    <string name="shelf_empty">Nothing on your shelf yet. Open a pick or a song and tap On my shelf.</string>
+    <string name="loved_empty">Nothing loved yet. Tap the heart beside a song, or open a pick.</string>
+    <string name="heart_on">%1$s is loved. Tap to undo</string>
+    <string name="heart_off">Love %1$s</string>
+    <string name="heart_held">A loved song or album of theirs keeps this heart.</string>
+    <string name="disc_chip_loved">Loved</string>
+    <string name="disc_chip_shelf">Your shelf</string>
+    <plurals name="shelf_have">
+        <item quantity="one">You have %1$d song from this on your phone.</item>
+        <item quantity="other">You have %1$d songs from this on your phone.</item>
+    </plurals>
+    <string name="disc_chip_tracks">Tracks</string>
 </resources>

@@ -98,20 +98,19 @@ object ListenBrainzStats {
         )
     }
 
-    data class Charts(val decades: List<Pair<Int, Long>>, val genreHours: List<LbGenreHour>, val artistPoints: List<LbArtistPoint>, val period: Pair<Long, Long>? = null)
+    data class Charts(val decades: List<Pair<Int, Long>>, val artistPoints: List<LbArtistPoint>, val period: Pair<Long, Long>? = null)
 
-    /** The three chart payloads for one range ("week", "month", "year", "all_time"). A failed one is just empty. */
+    /** The two chart payloads for one range ("week", "month", "year", "all_time"). A failed one is just empty. */
     suspend fun fetchCharts(username: String, range: String): Charts {
         val cache = gatedCache
         val user = username.trim()
-        if (cache == null || user.isEmpty()) return Charts(emptyList(), emptyList(), emptyList())
+        if (cache == null || user.isEmpty()) return Charts(emptyList(), emptyList())
         suspend fun <T : Any> get(kind: String, parser: (String) -> List<T>): List<T> =
             fetchOne(cache, "lb-$kind-$range", chartUrl(kind, user, range)) { parser(it).ifEmpty { null } }.value.orEmpty()
         return coroutineScope {
             val eras = async { get("era-activity", LbCharts::parseDecades) }
-            val genres = async { get("genre-activity", LbCharts::parseGenreHours) }
             val artists = async { get("artist-evolution-activity", LbCharts::parseArtistPoints) }
-            samePeriod(user, range, Charts(eras.await(), genres.await(), artists.await()))
+            samePeriod(user, range, Charts(eras.await(), artists.await()))
         }
     }
 
@@ -119,13 +118,11 @@ object ListenBrainzStats {
     private fun samePeriod(user: String, range: String, charts: Charts): Charts {
         fun period(kind: String) = LbCharts.parsePeriod(gatedCache?.get(SourceCache.cacheKey("lb-$kind-$range", chartUrl(kind, user, range)))?.body.orEmpty())
         val eras = period("era-activity")
-        val genres = period("genre-activity")
         val artists = period("artist-evolution-activity")
         // The newest dates win; anything older is stale.
-        val latest = listOfNotNull(eras, genres, artists).maxByOrNull { it.second } ?: return charts
+        val latest = listOfNotNull(eras, artists).maxByOrNull { it.second } ?: return charts
         return Charts(
             if (eras == latest) charts.decades else emptyList(),
-            if (genres == latest) charts.genreHours else emptyList(),
             if (artists == latest) charts.artistPoints else emptyList(),
             latest,
         )
@@ -156,10 +153,9 @@ object ListenBrainzStats {
         fun body(kind: String) = cache.get(SourceCache.cacheKey("lb-$kind-$range", chartUrl(kind, user, range)))?.body.orEmpty()
         val charts = Charts(
             LbCharts.parseDecades(body("era-activity")),
-            LbCharts.parseGenreHours(body("genre-activity")),
             LbCharts.parseArtistPoints(body("artist-evolution-activity")),
         ).let { samePeriod(user, range, it) }
-        return charts.takeIf { it.decades.isNotEmpty() || it.genreHours.isNotEmpty() || it.artistPoints.isNotEmpty() }
+        return charts.takeIf { it.decades.isNotEmpty() || it.artistPoints.isNotEmpty() }
     }
 
     internal fun listenCountUrl(username: String): String = "$BASE_URL/1/user/${pathSegment(username)}/listen-count"

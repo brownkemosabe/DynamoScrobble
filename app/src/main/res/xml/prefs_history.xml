@@ -28,6 +28,10 @@
 
     <PreferenceCategory app:title="Your Full History">
         <Preference
+            app:key="is_this_music"
+            app:title="Is this music?"
+            app:summary="Channels from video sites. Decide which ones count in your figures" />
+        <Preference
             app:key="export_history"
             app:title="Export every play"
             app:summary="A file you keep, in ListenBrainz format or as a spreadsheet. This app can read both back in." />

@@ -32,4 +32,12 @@ object TrendsQa {
         val activeSteps = units.indices.count { i -> ok.any { it.perUnit[i] > 0L } }
         return units to if (activeSteps >= 2) ok else emptyList()
     }
+
+    /** Enough days to qualify, no more days than the range has, real names, best first. Anything else is not shown at all. */
+    fun returns(r: RecordReturns, rangeDays: Int): Boolean {
+        val length = when { TrendsRange.isCustom(rangeDays) -> TrendsRange.days(rangeDays).let { (a, b) -> b.toEpochDay() - a.toEpochDay() + 1 }; rangeDays > 0 -> rangeDays.toLong(); else -> Long.MAX_VALUE }
+        return r.items.size <= RecordReturns.SHOWN && r.withoutAlbum >= 0 && r.items.all { it.days >= r.minDays && it.days <= length && it.artist.isNotBlank() && it.name.isNotBlank() } &&
+            r.items.zipWithNext().all { (a, b) -> a.days >= b.days } && (rangeDays > 0 || TrendsRange.isCustom(rangeDays) || r.items.none { it.isNew }) &&
+            (r.sitting == null || (r.sitting.songs >= RecordReturns.SITTING_SONGS && r.sitting.songs <= r.sitting.plays.size))
+    }
 }

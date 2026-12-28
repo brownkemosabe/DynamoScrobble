@@ -207,7 +207,8 @@ object OnThisDayMusic {
                 imageUrl = "",
                 sourceLabel = "$year \u2022 $kindLabel",
                 updatedAt = nowSec,
-                genre = GenreVocab.infer(text, text, year),
+                // Releases and concerts only: "performs at the Jazz Festival" says nothing about who performs.
+                genre = "",
             )
         }.sortedByDescending { it.year }.take(limit).toList()
     }

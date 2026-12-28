@@ -18,6 +18,15 @@ import org.json.JSONObject
 /** A mix that is already made when the listener sees its card. */
 data class ReadyMix(val recipe: Recipe, val tracks: List<PlaylistTrack>)
 
+/** Names a set of songs, whatever their order, so a kept mix is recognised as the one still on offer. */
+internal fun mixOrigin(recipe: Recipe, tracks: List<PlaylistTrack>) = "mix:${recipe.name}:" + tracks.map { it.key }.sorted().hashCode()
+
+/** Mixes the listener has not kept yet. Their own copy stands for the ones they have. */
+internal fun mixesToOffer(mine: List<SavedPlaylist>, mixes: List<ReadyMix>): List<ReadyMix> {
+    val kept = mine.map { it.from }.filter { it.isNotBlank() }.toSet()
+    return mixes.filter { mixOrigin(it.recipe, it.tracks) !in kept }
+}
+
 /** The ready-made mixes: built ahead of time, stored, and made afresh each day or after enough new listening. */
 internal object ReadyMixes {
     private const val KEY = "ready_mixes"
@@ -41,7 +50,7 @@ internal object ReadyMixes {
 
     /** Changes once a day, with every [NEW_PLAYS] plays, and when Discover has new suggestions. */
     private fun stamp(db: DynamoDbHelper, picks: List<DiscoveryPick>) =
-        "${java.time.LocalDate.now()}|${db.historyCount() / NEW_PLAYS}|${picks.filter { it.recordingMbid.isNotBlank() }.map { it.recordingMbid }.hashCode()}"
+        "m3|${java.time.LocalDate.now()}|${(db.historyCount() - db.leftOutIds().size) / NEW_PLAYS}|${db.leftOutIds().hashCode()}|${picks.filter { it.recordingMbid.isNotBlank() }.map { it.recordingMbid }.hashCode()}"
 
     @Synchronized fun upToDate(db: DynamoDbHelper, picks: List<DiscoveryPick>): List<ReadyMix> {
         val want = stamp(db, picks)
@@ -67,7 +76,6 @@ private sealed interface PlaylistCard {
 internal fun SettingsActivity.addPlaylistRow() {
     val sec = layoutInflater.inflate(R.layout.item_crate_section, discoverCardsContainer, false)
     sec.tag = PLAYLIST_ROW
-    sec.findViewById<View>(R.id.view_crate_accent).setBackgroundColor(currentAccentColor())
     sec.findViewById<TextView>(R.id.tv_crate_section_title).setText(R.string.pl_title)
     sec.findViewById<TextView>(R.id.tv_crate_section_sub).setText(R.string.pl_row_about)
     sec.findViewById<RecyclerView>(R.id.rv_crate_carousel).apply {
@@ -86,7 +94,8 @@ internal fun SettingsActivity.refreshPlaylistRow() {
     val sec = discoverCardsContainer.findViewWithTag<View>(PLAYLIST_ROW) ?: return
     val cards = sec.findViewById<RecyclerView>(R.id.rv_crate_carousel).adapter as PlaylistCards
     lifecycleScope.launch {
-        fun show(mine: List<SavedPlaylist>, mixes: List<ReadyMix>) {
+        fun show(mine: List<SavedPlaylist>, all: List<ReadyMix>) {
+            val mixes = mixesToOffer(mine, all)
             if (isFinishing || isDestroyed) return
             cards.submit(mine.map { PlaylistCard.Mine(it) } + mixes.map { PlaylistCard.Mix(it) } + PlaylistCard.Start)
             sec.findViewById<TextView>(R.id.tv_crate_section_count).text = "${mine.size + mixes.size}"
@@ -127,7 +136,7 @@ private class PlaylistCards(private val act: SettingsActivity) : RecyclerView.Ad
         }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
+            setPadding(0, dp(4), dp(8), dp(10))
             addView(title); addView(sub.apply { setPadding(0, dp(2), 0, dp(6)) })
             lines.forEach { addView(it.row) }
         }
@@ -135,11 +144,10 @@ private class PlaylistCards(private val act: SettingsActivity) : RecyclerView.Ad
         val width = minOf(resources.displayMetrics.widthPixels * 3 / 4, dp(320))
         val card = com.google.android.material.card.MaterialCardView(this).apply {
             layoutParams = RecyclerView.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) }
-            radius = dp(16).toFloat()
+            radius = dp(8).toFloat()
             cardElevation = 0f
-            strokeWidth = dp(1)
-            strokeColor = getColor(R.color.app_stroke)
-            setCardBackgroundColor(getColor(R.color.app_card))
+            strokeWidth = 0
+            setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
             addView(body)
             DesignMotion.pressFeedback(this)
         }
@@ -164,7 +172,7 @@ private class PlaylistCards(private val act: SettingsActivity) : RecyclerView.Ad
                 if (t == null) return@forEachIndexed
                 l.title.text = t.title
                 l.artist.text = t.artist
-                art.bindArtwork(l.art, lifecycleScope, "album", t.artist, t.album.ifBlank { t.title }, cornerRadiusDp = 6,
+                art.bindArtwork(l.art, lifecycleScope, "album", t.artist, t.album.ifBlank { t.title },
                     hints = ArtHints(t.spotifyUri, t.recordingMbid, albumKnown = t.album.isNotBlank(), track = t.title))
             }
         }

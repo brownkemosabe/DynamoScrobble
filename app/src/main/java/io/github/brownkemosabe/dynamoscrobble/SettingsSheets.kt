@@ -96,7 +96,7 @@ internal fun SettingsActivity.showNavBarStyleSheet() {
         "classic" to "Classic Docked (Full-width)",
     )
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-    val current = options.indexOfFirst { it.first == prefs.getString("nav_bar_style", "solid_pill") }
+    val current = options.indexOfFirst { it.first == prefs.getString("nav_bar_style", "classic") }
     showChoice("Navigation bar style", options.map { it.second }, current) { idx ->
         prefs.edit().putString("nav_bar_style", options[idx].first).apply()
         applyNavigationBarStyle()
@@ -269,7 +269,7 @@ internal fun SettingsActivity.showUpdateAvailableDialog(rel: GitHubReleaseInfo) 
             sizeMb,
         )
         setTextColor(getColor(R.color.app_text_secondary))
-        textSize = 13f
+        textSize = 14f
     }
     val progressBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
@@ -415,7 +415,7 @@ internal fun SettingsActivity.buildUpdateNotesView(notes: UpdateNotes): View {
         col.addView(TextView(this).apply {
             text = title
             setTextColor(currentAccentColor())
-            textSize = 13f
+            textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(0, dp(8), 0, dp(4))
         })
@@ -423,7 +423,7 @@ internal fun SettingsActivity.buildUpdateNotesView(notes: UpdateNotes): View {
             col.addView(TextView(this).apply {
                 text = "• $line"
                 setTextColor(getColor(R.color.app_text_primary))
-                textSize = 13f
+                textSize = 14f
                 setLineSpacing(dp(2).toFloat(), 1f)
                 setPadding(0, dp(2), 0, dp(2))
             })
@@ -435,7 +435,7 @@ internal fun SettingsActivity.buildUpdateNotesView(notes: UpdateNotes): View {
         col.addView(TextView(this).apply {
             text = getString(R.string.notes_none)
             setTextColor(getColor(R.color.app_text_secondary))
-            textSize = 13f
+            textSize = 14f
         })
     }
     val rows = notes.whatsNew.size + notes.bugFixes.size
@@ -534,13 +534,13 @@ internal fun SettingsActivity.showBackupExportSheet(keyCount: Int, onConfirm: (S
     root.addView(TextView(this).apply {
         text = getString(R.string.backup_export_title)
         setTextColor(getColor(R.color.app_text_primary))
-        textSize = 18f
+        textSize = 20f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     })
     root.addView(TextView(this).apply {
         text = getString(R.string.backup_export_body, keyCount)
         setTextColor(getColor(R.color.app_text_secondary))
-        textSize = 13f
+        textSize = 14f
         setPadding(0, dp(4), 0, dp(8))
     })
     val (til1, et1) = passphraseField(getString(R.string.backup_passphrase_hint))
@@ -590,13 +590,13 @@ internal fun SettingsActivity.showBackupImportPassphraseSheet(onConfirm: (String
     root.addView(TextView(this).apply {
         text = getString(R.string.backup_import_title)
         setTextColor(getColor(R.color.app_text_primary))
-        textSize = 18f
+        textSize = 20f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     })
     root.addView(TextView(this).apply {
         text = getString(R.string.backup_import_body)
         setTextColor(getColor(R.color.app_text_secondary))
-        textSize = 13f
+        textSize = 14f
         setPadding(0, dp(4), 0, dp(8))
     })
     val (til, et) = passphraseField(getString(R.string.backup_passphrase_hint))
@@ -658,7 +658,7 @@ internal fun SettingsActivity.showAboutSheet() {
     root.addView(TextView(this).apply {
         text = "Version $ver"
         setTextColor(currentAccentColor())
-        textSize = 13f
+        textSize = 14f
         setPadding(0, dp(2), 0, dp(8))
     })
     root.addView(TextView(this).apply {
@@ -686,7 +686,7 @@ internal fun SettingsActivity.showAboutSheet() {
         addView(TextView(context).apply {
             text = label
             setTextColor(getColor(R.color.app_text_primary))
-            textSize = 15f
+            textSize = 16f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         addView(TextView(context).apply {

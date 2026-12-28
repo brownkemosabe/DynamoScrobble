@@ -6,6 +6,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class ListeningProfileTest {
+    private fun albumsIn(rows: List<Triple<String, String, String>>) = AlbumGroups(rows.map { (a, t, r) -> AlbumPlays.of(a, t, r, 1, 1L) }).count()
+
     @Test fun emptyHistoryHasNoStreak() = assertEquals(Streaks(0, 0), ProfileCalc.streaks(emptyList(), 100))
 
     @Test fun streakSurvivesUntilTheDayAfter() {
@@ -53,13 +55,43 @@ class ListeningProfileTest {
     }
 
     @Test fun aCompilationCountsOnceAndMixedRowsAreNotDoubled() {
-        assertEquals(1, ProfileCalc.countAlbums((1..20).map { Triple("artist $it", "soul hits", "r1") }))
-        assertEquals(1, ProfileCalc.countAlbums(listOf(Triple("a", "one", ""), Triple("a", "one", "r1"), Triple("a", "one", "r2"))))
-        assertEquals(2, ProfileCalc.countAlbums(listOf(Triple("a", "greatest hits", ""), Triple("b", "greatest hits", ""))))
+        assertEquals(1, albumsIn((1..20).map { Triple("artist $it", "soul hits", "r1") }))
+        assertEquals(1, albumsIn(listOf(Triple("a", "one", ""), Triple("a", "one", "r1"), Triple("a", "one", "r2"))))
+        assertEquals(2, albumsIn(listOf(Triple("a", "greatest hits", ""), Triple("b", "greatest hits", ""))))
     }
 
     @Test fun placeholdersAreCaughtAfterNormalising() {
         for (n in listOf("N/A", "Unknown Artist", "<unknown>", "Various Artists")) assertEquals(n, false, TrendsQa.realNormalized(TrackNormalizer.normalizeArtist(n)))
         assertEquals(true, TrendsQa.realNormalized("nina simone"))
+    }
+
+    private val kolkata = ZoneId.of("Asia/Kolkata")
+    private val noon = LocalDate.of(2026, 12, 24).atTime(12, 10).atZone(kolkata).toEpochSecond()
+
+    @Test fun savedFiguresComeBackUnchanged() {
+        val stamp = FiguresStamp.of("151517|1700000000", noon, kolkata)
+        for (p in listOf(
+            ListeningProfile(Streaks(3, 40), 10, 5, 4, Obsession("Sigur Rós", "A \"quoted\" | song", "", 7)),
+            ListeningProfile(Streaks(0, 0), 0, 0, 0, null),
+        )) assertEquals(stamp to p, SavedFigures.profile(SavedFigures.encode(stamp, p)))
+        for (w in listOf(WeekRecap(90, 80, 4, 30, "Björk" to 6), WeekRecap(0, 0, 0, 0, null, hasPast = false))) {
+            assertEquals(stamp to w, SavedFigures.week(SavedFigures.encode(stamp, w)))
+        }
+    }
+
+    @Test fun unreadableSavedFiguresAreIgnored() {
+        for (raw in listOf(null, "", "{}", "[]", "not json", "{\"plays\":\"1\",\"hour\":1}")) {
+            assertEquals(null, SavedFigures.profile(raw))
+            assertEquals(null, SavedFigures.week(raw))
+        }
+    }
+
+    @Test fun savedFiguresAreOnlyCurrentForTheSamePlaysAndHour() {
+        val saved = FiguresStamp.of("10|5", noon, kolkata)
+        assertEquals(FiguresStamp.Match.SAME, saved.match(FiguresStamp.of("10|5", noon + 60, kolkata)))
+        assertEquals(FiguresStamp.Match.SAME_DAY, saved.match(FiguresStamp.of("11|6", noon + 60, kolkata)))
+        assertEquals(FiguresStamp.Match.SAME_DAY, saved.match(FiguresStamp.of("10|5", noon + 3_600, kolkata)))
+        assertEquals("the day turned over", FiguresStamp.Match.OLDER, saved.match(FiguresStamp.of("10|5", noon + 12 * 3_600, kolkata)))
+        assertEquals("another time zone", FiguresStamp.Match.OLDER, saved.match(FiguresStamp.of("10|5", noon, ZoneId.of("Asia/Dubai"))))
     }
 }

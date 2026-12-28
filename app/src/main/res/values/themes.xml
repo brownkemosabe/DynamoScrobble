@@ -67,4 +67,26 @@
     <color name="app_warn_fg">@color/status_warn_fg_light</color>
     <color name="app_idle_bg">@color/status_idle_bg_light</color>
     <color name="app_idle_fg">@color/status_idle_fg_light</color>
+
+    <!-- Type: condensed and heavy for names and figures, the phone's own font for everything else. -->
+    <style name="Text.Dynamo" parent="">
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/app_text_primary</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+    <style name="Text.Dynamo.Hero"><item name="android:textSize">64sp</item><item name="android:includeFontPadding">false</item></style>
+    <style name="Text.Dynamo.Screen"><item name="android:textSize">28sp</item></style>
+    <style name="Text.Dynamo.Lead"><item name="android:textSize">24sp</item><item name="android:lineSpacingMultiplier">0.95</item></style>
+    <style name="Text.Dynamo.Figure"><item name="android:textSize">24sp</item></style>
+    <style name="Text.Dynamo.Section"><item name="android:textSize">20sp</item></style>
+
+    <!-- A chosen chip is filled; the others are plain words. -->
+    <style name="Widget.Dynamo.Chip" parent="Widget.Material3.Chip.Filter">
+        <item name="chipStrokeWidth">0dp</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="chipBackgroundColor">@color/chip_background</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Dynamo.Control</item>
+    </style>
+    <style name="ShapeAppearance.Dynamo.Control" parent=""><item name="cornerFamily">rounded</item><item name="cornerSize">8dp</item></style>
 </resources>

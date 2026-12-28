@@ -22,28 +22,6 @@ data class ListeningProfile(val streaks: Streaks, val songs: Int, val artists: I
 
 /** Whole-history figures. Pure rules live here so they can be tested without a phone. */
 object ProfileCalc {
-    /**
-     * Rows are (artist, album title, release id). Tracks sharing a release id are one album whoever performs them, so a
-     * compilation counts once; without an id, artist and title decide.
-     */
-    fun countAlbums(rows: List<Triple<String, String, String>>): Int {
-        val parent = HashMap<String, String>()
-        fun root(x: String): String {
-            var r = x
-            while (true) { val p = parent.getOrPut(r) { r }; if (p == r) break; r = p }
-            parent[x] = r
-            return r
-        }
-        val names = HashSet<String>()
-        for ((artist, title, id) in rows) {
-            val name = "n|$artist|$title"
-            names.add(name)
-            val a = root(name)
-            if (id.isNotBlank()) { val b = root("i|$id"); if (a != b) parent[b] = a }
-        }
-        return names.mapTo(HashSet()) { root(it) }.size
-    }
-
     /** 1 Jan 2000: anything earlier is a broken timestamp, not a play. */
     const val MIN_TS = 946_684_800L
     const val DAY_SEC = 86_400L
@@ -88,20 +66,76 @@ internal fun DynamoDbHelper.songStats(normArtist: String, normTitle: String): So
     return ProfileCalc.songStats(out)
 }
 
-internal fun DynamoDbHelper.listeningProfile(nowSec: Long, zone: ZoneId): ListeningProfile {
+/** What a saved set of figures was worked out from: the plays held, and the clock. */
+data class FiguresStamp(val plays: String, val hour: Long, val day: String, val zone: String) {
+    /** How far saved figures can still be trusted. Streaks and week figures belong to one day; the size of the library does not. */
+    enum class Match { SAME, SAME_DAY, OLDER }
+
+    fun match(now: FiguresStamp): Match = when {
+        this == now -> Match.SAME
+        day == now.day && zone == now.zone -> Match.SAME_DAY
+        else -> Match.OLDER
+    }
+
+    companion object {
+        fun of(plays: String, nowSec: Long, zone: ZoneId) =
+            FiguresStamp(plays, nowSec / 3600L, HistoryDays.dayOf(nowSec, zone).toString(), zone.id)
+    }
+}
+
+/** The last All time and Last 7 days figures, kept so both cards are there when Trends opens. Change the keys when a rule changes. */
+object SavedFigures {
+    const val PROFILE_KEY = "trends.profile.v1"
+    const val WEEK_KEY = "trends.week.v1"
+
+    private fun head(s: FiguresStamp) = org.json.JSONObject().put("plays", s.plays).put("hour", s.hour).put("day", s.day).put("zone", s.zone)
+    private fun stamp(o: org.json.JSONObject) = FiguresStamp(o.getString("plays"), o.getLong("hour"), o.getString("day"), o.getString("zone"))
+
+    fun encode(s: FiguresStamp, p: ListeningProfile): String = head(s)
+        .put("current", p.streaks.current).put("longest", p.streaks.longest)
+        .put("songs", p.songs).put("artists", p.artists).put("albums", p.albums)
+        .apply { p.obsession?.let { put("top", org.json.JSONObject().put("artist", it.artist).put("title", it.title).put("album", it.album).put("plays", it.plays)) } }
+        .toString()
+
+    fun encode(s: FiguresStamp, w: WeekRecap): String = head(s)
+        .put("count", w.plays).put("before", w.playsBefore).put("artists", w.newArtists).put("songs", w.newSongs).put("past", w.hasPast)
+        .apply { w.topNew?.let { put("top", it.first).put("topPlays", it.second) } }
+        .toString()
+
+    /** Null for anything missing or unreadable: the figures are then simply worked out again. */
+    fun profile(raw: String?): Pair<FiguresStamp, ListeningProfile>? = runCatching {
+        val o = org.json.JSONObject(raw!!)
+        val top = o.optJSONObject("top")?.let { Obsession(it.getString("artist"), it.getString("title"), it.getString("album"), it.getInt("plays")) }
+        stamp(o) to ListeningProfile(Streaks(o.getInt("current"), o.getInt("longest")), o.getInt("songs"), o.getInt("artists"), o.getInt("albums"), top)
+    }.getOrNull()
+
+    fun week(raw: String?): Pair<FiguresStamp, WeekRecap>? = runCatching {
+        val o = org.json.JSONObject(raw!!)
+        val top = if (o.has("top")) o.getString("top") to o.getInt("topPlays") else null
+        stamp(o) to WeekRecap(o.getInt("count"), o.getInt("before"), o.getInt("artists"), o.getInt("songs"), top, o.getBoolean("past"))
+    }.getOrNull()
+}
+
+/** [check] runs between rows, so work nobody is waiting for can stop. */
+internal fun DynamoDbHelper.listeningProfile(nowSec: Long, zone: ZoneId, check: () -> Unit = {}): ListeningProfile {
+    val times = ArrayList<String>()
+    var mark = System.nanoTime()
+    fun lap(name: String) { val t = System.nanoTime(); times.add("$name ${(t - mark) / 1_000_000L}"); mark = t; check() }
+    leftOutIds()
     val from = ProfileCalc.MIN_TS
     val to = nowSec + ProfileCalc.DAY_SEC
     // Quarter hours are fine enough for every time zone in use and far fewer rows than single plays.
     val buckets = ArrayList<Long>()
     readableDatabase.rawQuery(
-        "SELECT DISTINCT listened_at / 900 FROM scrobble_history WHERE listened_at BETWEEN $from AND $to", null,
+        "SELECT DISTINCT listened_at / 900 FROM scrobble_history WHERE listened_at BETWEEN $from AND $to AND ${LeftOutPlays.COUNTS}", null,
     ).use { c -> while (c.moveToNext()) buckets.add(c.getLong(0) * 900L) }
+    lap("days")
     val today = Instant.ofEpochSecond(nowSec).atZone(zone).toLocalDate().toEpochDay()
 
     // Placeholder names are left out here, exactly as on the other Trends figures.
     var songs = 0
     val artists = HashSet<String>()
-    readableDatabase.rawQuery("SELECT DISTINCT norm_artist, norm_title FROM scrobble_history WHERE listened_at BETWEEN $from AND $to", null).use { c ->
+    readableDatabase.rawQuery("SELECT DISTINCT norm_artist, norm_title FROM scrobble_history WHERE listened_at BETWEEN $from AND $to AND ${LeftOutPlays.COUNTS}", null).use { c ->
         while (c.moveToNext()) {
             val a = c.getString(0)
             if (!TrendsQa.realNormalized(a)) continue
@@ -109,19 +143,24 @@ internal fun DynamoDbHelper.listeningProfile(nowSec: Long, zone: ZoneId): Listen
             if (TrendsQa.realNormalized(c.getString(1))) songs++
         }
     }
-    val albumRows = ArrayList<Triple<String, String, String>>()
-    readableDatabase.rawQuery("SELECT DISTINCT norm_artist, album, release_mbid FROM scrobble_history WHERE album <> '' AND listened_at BETWEEN $from AND $to", null).use { c ->
+    lap("songs")
+    // The same grouping as Top albums, so the two can never disagree on what one album is.
+    val parts = ArrayList<AlbumPlays>()
+    readableDatabase.rawQuery("SELECT norm_artist, album, release_mbid, COUNT(*), MAX(listened_at) FROM scrobble_history WHERE album <> '' AND listened_at BETWEEN $from AND $to AND ${LeftOutPlays.COUNTS} GROUP BY norm_artist, album, release_mbid", null).use { c ->
         while (c.moveToNext()) {
-            val a = c.getString(0)
-            val b = TrackNormalizer.normalizeTitle(c.getString(1))
-            if (TrendsQa.realNormalized(a) && TrendsQa.realName(b)) albumRows.add(Triple(a, b, c.getString(2).orEmpty()))
+            check()
+            if (c.getString(1).isNotBlank()) parts.add(AlbumPlays.of(c.getString(0), c.getString(1), c.getString(2).orEmpty(), c.getInt(3), c.getLong(4)))
         }
     }
+    lap("album rows ${parts.size}")
+    val albums = AlbumGroups(parts).count()
+    lap("albums")
 
-    val weekAgo = nowSec - 7 * ProfileCalc.DAY_SEC
+    // The same seven calendar days as the 7 Days range and the Last 7 days card.
+    val weekAgo = Instant.ofEpochSecond(nowSec).atZone(zone).toLocalDate().minusDays(6).atStartOfDay(zone).toEpochSecond()
     var obsession: Obsession? = null
     readableDatabase.rawQuery(
-        "SELECT norm_artist, norm_title, artist, title, album, COUNT(*) FROM scrobble_history WHERE listened_at BETWEEN $weekAgo AND $to " +
+        "SELECT norm_artist, norm_title, artist, title, album, COUNT(*) FROM scrobble_history WHERE listened_at BETWEEN $weekAgo AND $to AND ${LeftOutPlays.COUNTS} " +
             "GROUP BY norm_artist, norm_title HAVING COUNT(*) >= ${ProfileCalc.OBSESSION_MIN_PLAYS} ORDER BY COUNT(*) DESC, MAX(listened_at) DESC", null,
     ).use { c ->
         // Rows can hold one play twice (two sources), so go on until no later song could still have more real plays.
@@ -133,7 +172,11 @@ internal fun DynamoDbHelper.listeningProfile(nowSec: Long, zone: ZoneId): Listen
             }
         }
     }
-    return ListeningProfile(ProfileCalc.streaks(ProfileCalc.localDays(buckets.asSequence(), zone), today), songs, artists.size, ProfileCalc.countAlbums(albumRows), obsession)
+    lap("top song")
+    val streaks = ProfileCalc.streaks(ProfileCalc.localDays(buckets.asSequence(), zone), today)
+    lap("streaks")
+    android.util.Log.i("Trends", "all time parts, ms: ${times.joinToString()}")
+    return ListeningProfile(streaks, songs, artists.size, albums, obsession)
 }
 
 /** Day headings for the history list. */
@@ -164,9 +207,8 @@ internal fun DynamoDbHelper.weekRecap(weekStart: Long, nowSec: Long): WeekRecap 
     var before = 0; var plays = 0
     class Seen(var name: String, var plays: Int = 0, var proven: Boolean = false)
     val artists = HashMap<String, Seen>(); val songs = HashSet<Pair<String, String>>()
-    withHistorySince(weekStart - week) { rows ->
+    withMusicSince(weekStart - week) { rows ->
         for (r in rows) {
-            if (!YoutubeMusicGate.countsAsMusic(r.source, r.artist, r.title, r.recordingMbid)) continue
             if (r.listenedAt < weekStart) { if (r.listenedAt < nowSec - week) before++; continue }
             plays++
             if (!TrendsQa.realNormalized(r.normArtist)) continue
@@ -174,8 +216,8 @@ internal fun DynamoDbHelper.weekRecap(weekStart: Long, nowSec: Long): WeekRecap 
             if (TrendsQa.realNormalized(r.normTitle)) songs.add(r.normArtist to r.normTitle)
         }
     }
-    val new = artists.filter { (k, v) -> v.proven && !exists("SELECT 1 FROM scrobble_history WHERE norm_artist = ? AND listened_at < ?", k, weekStart.toString()) }
-    val newSongs = songs.count { (a, t) -> !exists("SELECT 1 FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at < ?", a, t, weekStart.toString()) }
+    val new = artists.filter { (k, v) -> v.proven && !exists("SELECT 1 FROM scrobble_history WHERE norm_artist = ? AND listened_at < ? AND ${LeftOutPlays.COUNTS}", k, weekStart.toString()) }
+    val newSongs = songs.count { (a, t) -> !exists("SELECT 1 FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at < ? AND ${LeftOutPlays.COUNTS}", a, t, weekStart.toString()) }
     val top = new.values.filter { it.plays >= 2 }.maxByOrNull { it.plays }?.let { TextFix.line(it.name) to it.plays }
     return WeekRecap(plays, before, new.size, newSongs, top, exists("SELECT 1 FROM scrobble_history WHERE listened_at < ?", weekStart.toString()))
 }
@@ -185,12 +227,13 @@ private fun provenMusic(r: HistoryListenRow) = r.recordingMbid.isNotBlank() || !
 
 /** Artists first heard between two moments, or -1 when nothing was played before [since] (then every artist would count). */
 internal fun DynamoDbHelper.newArtistsBetween(since: Long, until: Long): Int {
+    leftOutIds()
     val r = readableDatabase
     if (since <= 0L || r.rawQuery("SELECT 1 FROM scrobble_history WHERE listened_at < $since LIMIT 1", null).use { !it.moveToFirst() }) return -1
     var n = 0
-    r.rawQuery("SELECT DISTINCT w.norm_artist FROM scrobble_history w WHERE w.listened_at >= $since AND w.listened_at < $until " +
+    r.rawQuery("SELECT DISTINCT w.norm_artist FROM scrobble_history w WHERE w.listened_at >= $since AND w.listened_at < $until AND w.id NOT IN (SELECT id FROM left_out_plays) " +
         "AND (w.recording_mbid <> '' OR w.source NOT LIKE '%youtube%') AND NOT EXISTS " +
-        "(SELECT 1 FROM scrobble_history o WHERE o.norm_artist = w.norm_artist AND o.listened_at < $since)", null).use { c ->
+        "(SELECT 1 FROM scrobble_history o WHERE o.norm_artist = w.norm_artist AND o.listened_at < $since AND o.id NOT IN (SELECT id FROM left_out_plays))", null).use { c ->
         while (c.moveToNext()) if (TrendsQa.realNormalized(c.getString(0))) n++
     }
     return n

@@ -34,7 +34,7 @@
             android:lineSpacingExtra="2dp"
             android:text="@string/howto_paste_your_listenbrainz_user_token"
             android:textColor="@color/app_text_secondary"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -79,7 +79,7 @@
             android:lineSpacingExtra="2dp"
             android:text="@string/howto_players"
             android:textColor="@color/app_text_secondary"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -97,7 +97,7 @@
             android:lineSpacingExtra="2dp"
             android:text="@string/howto_trends_pulls_your_listenbrainz_scr"
             android:textColor="@color/app_text_secondary"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_close_guide"

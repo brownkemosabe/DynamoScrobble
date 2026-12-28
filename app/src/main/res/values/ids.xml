@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="iv_run_art" type="id" />
+    <item name="cover_retry" type="id" />
+    <item name="figures_at" type="id" />
+    <item name="figures_name" type="id" />
+</resources>

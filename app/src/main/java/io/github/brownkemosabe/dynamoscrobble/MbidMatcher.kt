@@ -35,7 +35,7 @@ class MbidMatcher(
 
     suspend fun resolve(token: String, artist: String, title: String): MbidMatch? {
         if (token.isBlank() || artist.isBlank() || title.isBlank()) return null
-        val key = "rec|" + TrackNormalizer.normalizeArtist(artist) + "|" + TrackNormalizer.normalizeTitle(title)
+        val key = "rec2|" + TrackNormalizer.normalizeArtist(artist) + "|" + TrackNormalizer.normalizeTitle(title)
         when (val hit = store.get(key)) {
             is MbidStore.Hit.Found -> return decode(hit.id)
             MbidStore.Hit.KnownNone -> return null
@@ -45,7 +45,10 @@ class MbidMatcher(
         // Up to three tries inside one overall budget: as tagged, then with trailing tags such as "(CSN)" removed,
         // then with only the first named artist. The first try accepts an exact match only; later ones accept a title
         // match whose artist credit overlaps, and mark it partial.
-        val cleaned = cleanTitle(title, artist)
+        // Edition notes ("2011 Remaster", "Stereo Mix") are left off for another try. A live take or a remix keeps its note, and
+        // nothing "closest" is ever taken: a wrong id is worse than none.
+        val tagged = cleanTitle(title, artist)
+        val cleaned = if (SameSong.take(tagged).isEmpty()) FastCovers.withoutSameSongNotes(tagged).ifBlank { tagged } else tagged
         val parts = artistParts(artist)
         val tries = buildList {
             add(Triple(artist, title, false))

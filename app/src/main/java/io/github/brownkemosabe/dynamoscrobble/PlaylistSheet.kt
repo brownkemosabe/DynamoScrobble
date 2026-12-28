@@ -12,6 +12,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,7 +30,7 @@ private fun monthName() = java.time.LocalDate.now().month.getDisplayName(java.ti
 internal fun SettingsActivity.openMix(m: ReadyMix) {
     val picks = cachedDiscoveryPicks
     val name = getString(m.recipe.title) + " - " + if (m.recipe == Recipe.SEASON) monthName() else java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
-    showPlaylist(SavedPlaylist(SavedPlaylist.newId(), name, m.tracks), getString(m.recipe.about), { seed -> db.makePlaylist(m.recipe, seed, picks) }, kept = false)
+    showPlaylist(SavedPlaylist(SavedPlaylist.newId(), name, m.tracks, from = mixOrigin(m.recipe, m.tracks)), getString(m.recipe.about), { seed -> db.makePlaylist(m.recipe, seed, picks) }, kept = false)
 }
 
 /** The most played songs of the range on screen in Trends. */
@@ -83,11 +84,12 @@ internal fun SettingsActivity.chooseListenBrainzPlaylist() {
                     else {
                         // An own playlist can be sent back after editing; one made by ListenBrainz becomes the listener's own copy.
                         val own = all[i].creator.equals(user, ignoreCase = true)
-                        val here = if (own) withContext(Dispatchers.IO) { db.savedPlaylists().firstOrNull { it.lbId == all[i].mbid } } else null
+                        val source = "lb:" + all[i].mbid
+                        val here = withContext(Dispatchers.IO) { PlaylistWriter.settled(); db.savedPlaylists().firstOrNull { (own && it.lbId == all[i].mbid) || it.from == source } }
                         if (isFinishing || isDestroyed) return@launch
                         // Already on this phone, perhaps with changes not sent yet: that copy is the one to open.
                         if (here != null) showPlaylist(here, "", null, kept = true)
-                        else showPlaylist(SavedPlaylist(SavedPlaylist.newId(), all[i].title, got.tracks, if (own) all[i].mbid else ""), getString(R.string.pl_from_lb), null, kept = false)
+                        else showPlaylist(SavedPlaylist(SavedPlaylist.newId(), all[i].title, got.tracks, if (own) all[i].mbid else "", source), getString(R.string.pl_from_lb), null, kept = false)
                     }
                 }
             }
@@ -137,12 +139,14 @@ internal fun SettingsActivity.showPlaylist(start: SavedPlaylist, about: String, 
         filters = arrayOf(android.text.InputFilter.LengthFilter(120))
         setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
     }
-    val sub = label("", 13f, primary = false).apply { setPadding(0, dp(2), 0, dp(8)) }
+    val sub = label("", 14f, primary = false).apply { setPadding(0, dp(2), 0, dp(8)) }
     fun name() = title.text?.toString().orEmpty().trim().ifBlank { start.name }
-    fun current() = SavedPlaylist(start.id, name(), tracks.toList(), lbId)
+    var from = start.from
+    fun current() = SavedPlaylist(start.id, name(), tracks.toList(), lbId, from)
     lateinit var refresh: () -> Unit
     fun store() { val p = current(); PlaylistWriter.save(db, p) }
-    fun changed() { if (deleted) return; dirty = true; if (!saved) { saved = true; Toast.makeText(this, R.string.pl_kept, Toast.LENGTH_SHORT).show() }; store(); refresh() }
+    var undoRepeats: com.google.android.material.snackbar.Snackbar? = null
+    fun changed() { if (deleted) return; undoRepeats?.dismiss(); undoRepeats = null; dirty = true; if (!saved) { saved = true; Toast.makeText(this, R.string.pl_kept, Toast.LENGTH_SHORT).show() }; store(); refresh() }
 
     val rv = androidx.recyclerview.widget.RecyclerView(this).apply {
         layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
@@ -167,6 +171,7 @@ internal fun SettingsActivity.showPlaylist(start: SavedPlaylist, about: String, 
         override fun onMove(v: androidx.recyclerview.widget.RecyclerView, a: androidx.recyclerview.widget.RecyclerView.ViewHolder, b: androidx.recyclerview.widget.RecyclerView.ViewHolder): Boolean {
             val from = a.adapterPosition; val to = b.adapterPosition
             if (from < 0 || to < 0) return false
+            undoRepeats?.dismiss()
             tracks.add(to, tracks.removeAt(from)); v.adapter?.notifyItemMoved(from, to); moved = true
             return true
         }
@@ -183,7 +188,7 @@ internal fun SettingsActivity.showPlaylist(start: SavedPlaylist, about: String, 
 
     fun button(textRes: Int, filled: Boolean, onClick: (MaterialButton) -> Unit) = MaterialButton(this, null, if (filled) com.google.android.material.R.attr.materialButtonStyle else com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
         text = getString(textRes)
-        textSize = 13f
+        textSize = 14f
         // Looks 34dp tall and still takes a 48dp touch.
         minHeight = dp(48); minimumHeight = dp(48)
         insetTop = dp(7); insetBottom = dp(7)
@@ -194,7 +199,7 @@ internal fun SettingsActivity.showPlaylist(start: SavedPlaylist, about: String, 
         setOnClickListener { onClick(this) }
     }
     val keep = button(R.string.pl_keep, filled = true) { changed() }
-    fun addSongs() { showSongFinder(tracks.map { it.key }.toSet()) { t -> tracks.add(t); rv.adapter?.notifyItemInserted(tracks.size - 1); rv.scrollToPosition(tracks.size - 1); changed() } }
+    fun addSongs() { showSongFinder(tracks.toList()) { t -> tracks.add(t); rv.adapter?.notifyItemInserted(tracks.size - 1); rv.scrollToPosition(tracks.size - 1); changed() } }
     val add = button(R.string.pl_add, filled = true) { addSongs() }
     val again = button(R.string.pl_again, filled = false) { b ->
         b.isEnabled = false
@@ -203,7 +208,7 @@ internal fun SettingsActivity.showPlaylist(start: SavedPlaylist, about: String, 
             val next = withContext(Dispatchers.IO) { remake?.invoke(System.nanoTime()).orEmpty() }
             b.isEnabled = true
             b.setText(R.string.pl_again)
-            if (next.isNotEmpty() && !saved) { tracks.clear(); tracks.addAll(next); rv.adapter?.notifyDataSetChanged(); rv.scrollToPosition(0); refresh() }
+            if (next.isNotEmpty() && !saved) { from = ""; tracks.clear(); tracks.addAll(next); rv.adapter?.notifyDataSetChanged(); rv.scrollToPosition(0); refresh() }
         }
     }
     val more = MaterialButton(this, null, com.google.android.material.R.attr.materialIconButtonStyle).apply {
@@ -223,6 +228,16 @@ internal fun SettingsActivity.showPlaylist(start: SavedPlaylist, about: String, 
                     if (selectedDiscoverFilter == "Listening List") renderDiscoverCards()
                 }; Unit })
             }
+            // Never taken out unasked: a repeat can be meant.
+            if (SameSong.repeats(tracks).isNotEmpty()) add(R.string.pl_remove_repeats to {
+                val before = tracks.toList()
+                val gone = SameSong.repeats(before).toSet()
+                tracks.clear(); tracks.addAll(before.filterIndexed { i, _ -> i !in gone })
+                rv.adapter?.notifyDataSetChanged(); changed()
+                // Any later change withdraws the offer, so Undo never overwrites it.
+                undoRepeats = com.google.android.material.snackbar.Snackbar.make(root, resources.getQuantityString(R.plurals.pl_repeats_removed, gone.size, gone.size), 6_000)
+                    .setAction(R.string.pl_undo) { undoRepeats = null; tracks.clear(); tracks.addAll(before); rv.adapter?.notifyDataSetChanged(); changed() }.also { it.show() }
+            })
             if (saved) add(R.string.pl_delete to {
                 MaterialAlertDialogBuilder(this@showPlaylist).setTitle(getString(R.string.pl_delete_ask, name())).setMessage(R.string.pl_delete_note)
                     .setNegativeButton(android.R.string.cancel, null)
@@ -267,7 +282,7 @@ private class PlaylistRows(
 
     override fun onCreateViewHolder(parent: android.view.ViewGroup, type: Int): Row = act.run {
         fun one(sp: Float, primary: Boolean) = label("", sp, primary).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        fun mark(s: String) = label(s, 18f, primary = false).apply { gravity = Gravity.CENTER; minWidth = dp(44); minHeight = dp(52) }
+        fun mark(s: String) = label(s, 20f, primary = false).apply { gravity = Gravity.CENTER; minWidth = dp(44); minHeight = dp(52) }
         val t = one(15f, true); val a = one(13f, false)
         val handle = mark("\u2261")
         val art = android.widget.ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) }; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
@@ -288,7 +303,7 @@ private class PlaylistRows(
         h.title.text = t.title
         h.artist.text = t.artist
         h.body.setOnClickListener { onPlay(t) }
-        ArtworkRepository.get(act).bindArtwork(h.art, act.lifecycleScope, "album", t.artist, t.album.ifBlank { t.title }, cornerRadiusDp = 6,
+        ArtworkRepository.get(act).bindArtwork(h.art, act.lifecycleScope, "album", t.artist, t.album.ifBlank { t.title },
             hints = ArtHints(t.spotifyUri, t.recordingMbid, albumKnown = t.album.isNotBlank(), track = t.title))
         androidx.core.view.ViewCompat.replaceAccessibilityAction(h.itemView, androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_DISMISS, act.getString(R.string.pl_remove_named, t.title)) { _, _ ->
             h.adapterPosition.takeIf { it >= 0 }?.let(onRemove); true }
@@ -303,8 +318,8 @@ private class PlaylistRows(
 }
 
 /** Finds songs in the history, or takes "Artist - Title" for one that is not there yet. Stays open to add several. */
-private fun SettingsActivity.showSongFinder(have: Set<String>, onAdd: (PlaylistTrack) -> Unit) {
-    val added = have.toMutableSet()
+private fun SettingsActivity.showSongFinder(have: List<PlaylistTrack>, onAdd: (PlaylistTrack) -> Unit) {
+    val index = lifecycleScope.async(Dispatchers.Default) { SongIndex(have) }
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val field = com.google.android.material.textfield.TextInputEditText(this).apply { hint = getString(R.string.pl_find_hint); setSingleLine() }
     val body = LinearLayout(this).apply {
@@ -313,7 +328,7 @@ private fun SettingsActivity.showSongFinder(have: Set<String>, onAdd: (PlaylistT
         addView(field)
         addView(androidx.core.widget.NestedScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)))
     }
-    fun show(found: List<PlaylistTrack>) {
+    fun show(found: List<PlaylistTrack>, added: SongIndex) {
         list.removeAllViews()
         for (t in found) list.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -321,11 +336,11 @@ private fun SettingsActivity.showSongFinder(have: Set<String>, onAdd: (PlaylistT
             minimumHeight = dp(52)
             isClickable = true
             isFocusable = true
-            val state = label(if (t.key in added) getString(R.string.pl_in_list) else t.artist, 13f, primary = false).apply { maxLines = 1 }
-            addView(label(t.title, 15f, primary = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            val state = label(if (added.has(t)) getString(R.string.pl_in_list) else t.artist, 14f, primary = false).apply { maxLines = 1 }
+            addView(label(t.title, 16f, primary = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             addView(state)
             DesignMotion.pressFeedback(this)
-            setOnClickListener { if (added.add(t.key)) { DesignMotion.tick(this); state.text = getString(R.string.pl_in_list); onAdd(t) } }
+            setOnClickListener { if (!added.has(t)) { added.add(t); DesignMotion.tick(this); state.text = getString(R.string.pl_in_list); onAdd(t) } }
         })
     }
     var job: kotlinx.coroutines.Job? = null
@@ -339,7 +354,7 @@ private fun SettingsActivity.showSongFinder(have: Set<String>, onAdd: (PlaylistT
                 delay(220L)
                 val typed = q.split(" - ", limit = 2).takeIf { it.size == 2 && it.all { p -> p.isNotBlank() } }?.let { PlaylistTrack(TextFix.line(it[0]), TextFix.line(it[1])) }
                 val found = if (q.length < 2) emptyList() else withContext(Dispatchers.IO) { runCatching { db.findSongs(q.replace(" - ", " ")) }.getOrDefault(emptyList()) }
-                show(found + listOfNotNull(typed?.takeIf { t -> found.none { it.key == t.key } }))
+                show(found + listOfNotNull(typed?.takeIf { t -> found.none { SameSong.same(it, t) } }), index.await())
             }
         }
     })
@@ -356,7 +371,7 @@ internal fun androidx.appcompat.app.AppCompatActivity.addToPlaylist(t: PlaylistT
             .setItems((mine.map { it.name } + getString(R.string.pl_new)).toTypedArray()) { _, i ->
                 lifecycleScope.launch {
                     val p = mine.getOrNull(i) ?: SavedPlaylist(SavedPlaylist.newId(), getString(R.string.pl_new_name), emptyList())
-                    val fresh = p.tracks.none { it.key == t.key }
+                    val fresh = p.tracks.none { SameSong.same(it, t) }
                     if (fresh) {
                         PlaylistWriter.save(db, p.copy(tracks = p.tracks + t)); PlaylistWriter.settled()
                         (this@addToPlaylist as? SettingsActivity)?.refreshPlaylistRow()
@@ -393,7 +408,8 @@ private fun SettingsActivity.sendPlaylist(p: SavedPlaylist, onSent: (String) -> 
                     val api = ListenBrainzPlaylists(token, user)
                     when {
                         ready.isEmpty() -> null to 0
-                        isNew -> api.create(p.name, ready).let { it?.id to (it?.sent ?: ready.size) }
+                        // A reply that was lost last time leaves a copy behind: that one is updated, not joined by a second.
+                        isNew -> (api.sentBefore(p.name, ready)?.let { Created(it, ready.size) } ?: api.create(p.name, ready)).let { it?.id to (it?.sent ?: ready.size) }
                         else -> (if (api.update(p.lbId, p.name, ready)) p.lbId else null) to ready.size
                     }.also { (got, _) -> if (isNew && got != null) PlaylistWriter.sent(db, p.id, got) }
                 } finally { sendingPlaylists.remove(p.id) } }

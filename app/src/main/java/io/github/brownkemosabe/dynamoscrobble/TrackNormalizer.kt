@@ -32,7 +32,32 @@ object TrackNormalizer {
     private val NON_ALNUM = Regex("[^\\p{L}\\p{Nd}\\s]")
     private val MULTI_SPACE = Regex("\\s+")
 
-    fun normalizeTitle(raw: String): String {
+    /**
+     * Most names are plain letters, digits and simple punctuation that none of the rules below touch. Those need one pass over
+     * the characters and no regular expressions. Null means the full rules must decide.
+     */
+    private fun plain(raw: String): String? {
+        val out = StringBuilder(raw.length)
+        for (i in raw.indices) {
+            val c = raw[i]
+            when {
+                c in 'a'..'z' || c in '0'..'9' -> out.append(c)
+                c in 'A'..'Z' -> out.append(c + 32)
+                // Brackets and dashes can start an edition or guest note; anything beyond plain ASCII needs Unicode rules.
+                c !in ' '..'~' || c == '(' || c == '[' || c == '-' -> return null
+                out.isNotEmpty() && out[out.length - 1] != ' ' -> out.append(' ')
+            }
+        }
+        if (out.isNotEmpty() && out[out.length - 1] == ' ') out.setLength(out.length - 1)
+        return if (out.startsWith("feat") || out.startsWith("ft") || out.contains(" feat") || out.contains(" ft")) null else out.toString()
+    }
+
+    /** What makes two album titles the same record. A title made only of symbols, such as "\u00f7", stands for itself. */
+    fun albumKey(raw: String): String = normalizeTitle(raw).ifEmpty { raw.trim().lowercase(Locale.US) }
+
+    fun normalizeTitle(raw: String): String = plain(raw) ?: normalizeTitleFully(raw)
+
+    internal fun normalizeTitleFully(raw: String): String {
         var s = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
         s = EDITION_SUFFIX.replace(s, "")
         s = DASH_REMASTER.replace(s, "")

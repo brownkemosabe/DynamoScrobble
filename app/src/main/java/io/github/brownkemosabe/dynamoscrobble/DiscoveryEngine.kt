@@ -77,7 +77,7 @@ class DiscoveryEngine(
     private val db: DynamoDbHelper,
     private val discogsClient: DiscogsClient = DiscogsClient(),
     private val tagEngine: TagEnrichmentEngine = TagEnrichmentEngine(context, db),
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient = AppHttp.builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS) // a server that trickles bytes can no longer hold a lane open past this
@@ -143,7 +143,7 @@ class DiscoveryEngine(
     ): List<DiscogsMasterRelease> {
         if (discogsToken.isBlank()) return emptyList()
         val now = System.currentTimeMillis() / 1000L
-        val allHistory = db.queryHistorySince(now - 90L * 86_400L, limit = 5_000)
+        val allHistory = db.queryMusicSince(now - 90L * 86_400L, limit = 5_000)
         val artistTagsMap = db.getAllArtistTagsMap()
         val trends = TrendsCalculator.compute(allHistory, artistTagsMap, db.getUserPillars()) { tags ->
             tagEngine.findEnaoCoord(tags)
@@ -161,13 +161,13 @@ class DiscoveryEngine(
     ): List<DiscoveryPick> = kotlinx.coroutines.coroutineScope {
         val picks = mutableListOf<DiscoveryPick>()
         val now = System.currentTimeMillis() / 1000L
-        val recentRows = db.queryHistorySince(now - 30L * 86_400L, limit = 5_000)
+        val recentRows = db.queryMusicSince(now - 30L * 86_400L, limit = 5_000)
         // Whole library: a track heard years ago is still "already heard".
         val (allPlayedKeys, scrobbledAlbumKeys) = db.playedKeys()
 
         // 1. Dig into the user's taste palette (top 30d artists + 1-3 play long-tail archive)
         val thirtyDaysAgo = now - 30L * 86_400L
-        val recentTopArtists = db.queryHistorySince(thirtyDaysAgo, limit = 3_000)
+        val recentTopArtists = db.queryMusicSince(thirtyDaysAgo, limit = 3_000)
             .groupBy { it.normArtist }
             .entries.sortedByDescending { it.value.size }
             .take(5)
@@ -395,13 +395,13 @@ class DiscoveryEngine(
 
         val thirtyDaysAgo = now - 30L * 24L * 3600L
         val sevenDaysAgo = now - 7L * 24L * 3600L
-        val recentRows = db.queryHistorySince(thirtyDaysAgo, limit = 5_000)
+        val recentRows = db.queryMusicSince(thirtyDaysAgo, limit = 5_000)
         val recent7dRows = recentRows.filter { it.listenedAt >= sevenDaysAgo }
         // Whole library: a track heard years ago is still "already heard".
         val (allPlayedKeys, scrobbledAlbumKeys) = db.playedKeys()
         val dismissedKeys = db.getDismissedPickKeys()
         val seedProfile = CatalogSeedRepository(context, db).syncAndBuildProfile()
-        val seedRows = if (recentRows.isNotEmpty()) recentRows else db.queryHistorySince(0L, limit = 500)
+        val seedRows = if (recentRows.isNotEmpty()) recentRows else db.queryMusicSince(0L, limit = 500)
         val artistTagsMap = db.getAllArtistTagsMap()
         val enaoLookup: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
         val trends30d = TrendsCalculator.compute(seedRows, artistTagsMap, db.getUserPillars(), enaoLookup)
@@ -411,9 +411,11 @@ class DiscoveryEngine(
 
         val perArtistCount = mutableMapOf<String, Int>()
         val perReasonCount = mutableMapOf<String, Int>()
+        val shelf = Marks.shelfKeys(context)
         fun addIfNew(pick: DiscoveryPick) {
             val k = TrackNormalizer.buildKey(pick.artist, pick.title)
             if (k in dismissedKeys) return
+            if (Marks.onShelf(shelf, pick.artist, pick.title, pick.album, pick.entityType)) return
             if (pick.lane == "Fresh" && PickText.isNoiseRelease(pick.title)) return
             if (pick.entityType == "album" && pick.reason != "On your wantlist" && PickText.isCompilationRelease(pick.album.ifBlank { pick.title })) return
             // One seed must not fill a row: at most 5 picks per identical reason ("Fans of X") within a lane.
@@ -449,18 +451,20 @@ class DiscoveryEngine(
         }
         // Known = played enough at any time, on this phone, ListenBrainz or an import. The last month alone would recommend old favourites.
         val artistIndex = ArtistNovelty.index(db.getArtistTasteStats(now))
-        val knownArtistKeys = ArtistNovelty.familiarKeys(artistIndex, now)
+        val knownArtistKeys = ArtistNovelty.familiarKeys(artistIndex, now) + Marks.all(context, Marks.SHELF).map { ArtistNovelty.key(it.artist) }
         fun genreOfArtist(name: String): String =
             GenreVocab.fromTags(artistTagsMap[TrackNormalizer.normalizeArtist(name)]?.tags.orEmpty())
 
         // Lane order below is the final order. Lanes run concurrently (at most LANE_CONCURRENCY at once); results are then
         // merged strictly in this order through addIfNew, so the output and the dedupe rules match a sequential run.
         val lanePermits = Semaphore(LANE_CONCURRENCY)
-        fun <T> lane(name: String, block: suspend () -> List<T>): kotlinx.coroutines.Deferred<List<T>> = async(Dispatchers.IO) {
+        // One slow service must not cost the others their results: at the deadline a lane hands over what it has.
+        val deadline = android.os.SystemClock.elapsedRealtime() + LANES_MS
+        fun <T> lane(name: String, soFar: () -> List<T> = { emptyList() }, block: suspend () -> List<T>): kotlinx.coroutines.Deferred<List<T>> = async(Dispatchers.IO) {
             lanePermits.withPermit {
                 val t0 = android.os.SystemClock.elapsedRealtime()
                 try {
-                    block().also { android.util.Log.i("DiscoveryEngine", "lane '$name' ${it.size} items in ${android.os.SystemClock.elapsedRealtime() - t0} ms") }
+                    (kotlinx.coroutines.withTimeoutOrNull(deadline - t0) { block() } ?: soFar().also { android.util.Log.w("DiscoveryEngine", "lane '$name' ran out of time") }).also { android.util.Log.i("DiscoveryEngine", "lane '$name' ${it.size} items in ${android.os.SystemClock.elapsedRealtime() - t0} ms") }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -656,8 +660,9 @@ class DiscoveryEngine(
         }
 
         // 3 + 3b. BUILDS ON (similar artists / tracks) and the SONIC BRIDGE
-        val buildsLane = lane("builds-on") {
-            val out = mutableListOf<DiscoveryPick>()
+        val buildsFound = java.util.concurrent.CopyOnWriteArrayList<DiscoveryPick>()
+        val buildsLane = lane("builds-on", { buildsFound.toList() }) {
+            val out = buildsFound
             // Zero-key lateral discovery: cross-referenced similar artists and radio
             val seeds = trends30d.topArtists.take(3).map { it.name }
             val perSeed = kotlinx.coroutines.coroutineScope {
@@ -747,7 +752,7 @@ class DiscoveryEngine(
                         val reason = sg.reason()
                         val picks = generateIndependentGenrePicks(sg.genre, lbToken, discogsToken)
                         Diversify.byBucket(picks, { TrackNormalizer.normalizeArtist(it.artist) }, limit = 6, maxPerBucket = 1)
-                            .map { it.copy(lane = "Genre Drift", reason = reason, genres = listOf(DriftSuggestion.display(sg.genre))) }
+                            .map { it.copy(lane = "Genre Drift", reason = reason) } // the reason names the genre; the card shows the artist's own
                     }
                 }.awaitAll().flatten()
             }
@@ -967,9 +972,8 @@ class DiscoveryEngine(
 
     /** The radios that fit what is being played now. Local data only; quick enough to ask again after every few plays. */
     fun radioChoices(now: Long = System.currentTimeMillis() / 1000L): List<RadioChoice> {
-        var rows = db.queryHistorySince(now - 30L * 86_400L, 3_000)
-        if (rows.size < 20) rows = db.queryHistorySince(0L, 500)
-        rows = rows.filter { YoutubeMusicGate.countsAsMusic(it.source, it.artist, it.title, it.recordingMbid) }
+        var rows = db.queryMusicSince(now - 30L * 86_400L, 3_000)
+        if (rows.size < 20) rows = db.queryMusicSince(0L, 500)
         val tags = db.getAllArtistTagsMap()
         val played = db.getArtistPlayCounts()
         val known = tags.filterKeys { (played[it] ?: 0) >= 3 }.values.flatMap { e -> e.tags.map { DriftSuggestion.tagOf(it, tagEngine.enaoCoords().keys) } }.toSet()
@@ -989,7 +993,7 @@ class DiscoveryEngine(
         if (got.isEmpty()) got = fetchLbRadioPrompt("tag:($tag)", label, "Genre Drift", if (near) "medium" else "easy", token, emptySet(), limit = 60, budgetMs = 15_000L)
         val out = shapeRadio(got.withoutGenreClash(tag, db.getAllArtistTagsMap()), db.playedKeys().first)
         android.util.Log.i("DiscoveryEngine", "tag radio '$tag': ${got.size} answered, ${out.size} shown")
-        return out.ifEmpty { generateIndependentGenrePicks(tag, token, discogsToken).map { it.copy(genres = it.genres.ifEmpty { listOf(DriftSuggestion.display(tag)) }) } }
+        return out.ifEmpty { generateIndependentGenrePicks(tag, token, discogsToken) }
     }
 
     internal fun shapeRadio(tracks: List<DiscoveryPick>, heard: Set<String>, size: Int = 20): List<DiscoveryPick> {
@@ -1309,7 +1313,7 @@ class DiscoveryEngine(
      */
     suspend fun generateTodayHistoryPicks(): List<DiscoveryPick> {
         val now = System.currentTimeMillis() / 1000L
-        val rows = db.queryHistorySince(now - 30L * 86_400L, limit = 5_000)
+        val rows = db.queryMusicSince(now - 30L * 86_400L, limit = 5_000)
         val trends = TrendsCalculator.compute(
             rows, db.getAllArtistTagsMap(), db.getUserPillars(),
         ) { tags -> tagEngine.findEnaoCoord(tags) }
@@ -1463,6 +1467,8 @@ class DiscoveryEngine(
         private const val ARTISTS_SHOWN_KEY = "artists_shown_v1"
         /** Lanes of a full refresh that may run at the same time. */
         const val LANE_CONCURRENCY = 6
+        /** All searches of one refresh end by then; the refresh itself gives up at 75 s. */
+        const val LANES_MS = 45_000L
         const val NOTES_BUDGET_MS = 6_000L
         const val RADIO_BUDGET_MS = 15_000L
 
@@ -1693,34 +1699,16 @@ class DiscoveryEngine(
         private fun readInstalledStreamers(context: Context): List<StreamerOption> {
             val pm = context.packageManager
             fun isInstalled(pkg: String): Boolean = runCatching {
-                pm.getPackageInfo(pkg, 0)
-                true
+                pm.getApplicationInfo(pkg, 0).enabled // an app that is switched off opens nothing
             }.getOrDefault(false)
 
             val out = mutableListOf<StreamerOption>()
-            listOf("com.spotify.music", "com.spotify.lite").firstOrNull { isInstalled(it) }?.let {
-                out.add(StreamerOption("Spotify", it, 0xFF1DB954.toInt()))
-            }
-            listOf(
-                "com.google.android.apps.youtube.music",
-                "app.morphe.android.apps.youtube.music",
-                "app.revanced.android.apps.youtube.music",
-            ).firstOrNull { isInstalled(it) }?.let {
-                out.add(StreamerOption("YouTube Music", it, 0xFFFF2D2D.toInt()))
-            }
-            listOf(
-                "com.google.android.youtube",
-                "app.morphe.android.youtube",
-                "app.revanced.android.youtube",
-            ).firstOrNull { isInstalled(it) }?.let {
-                out.add(StreamerOption("YouTube", it, 0xFFFF0000.toInt()))
-            }
-            listOf("com.apple.android.music").firstOrNull { isInstalled(it) }?.let {
-                out.add(StreamerOption("Apple Music", it, 0xFFFA243C.toInt()))
-            }
-            listOf("com.aspiro.tidal").firstOrNull { isInstalled(it) }?.let {
-                out.add(StreamerOption("Tidal", it, 0xFF00FFFF.toInt()))
-            }
+            fun each(colour: Int, vararg apps: Pair<String, String>) = apps.filter { isInstalled(it.first) }.forEach { (pkg, label) -> out.add(StreamerOption(label, pkg, colour)) }
+            each(0xFF1DB954.toInt(), "com.spotify.music" to "Spotify", "com.spotify.lite" to "Spotify (Lite)")
+            each(0xFFFF2D2D.toInt(), "com.google.android.apps.youtube.music" to "YouTube Music", "app.morphe.android.apps.youtube.music" to "YouTube Music (Morphe)", "app.revanced.android.apps.youtube.music" to "YouTube Music (ReVanced)")
+            each(0xFFFF0000.toInt(), "com.google.android.youtube" to "YouTube", "app.morphe.android.youtube" to "YouTube (Morphe)", "app.revanced.android.youtube" to "YouTube (ReVanced)")
+            each(0xFFFA243C.toInt(), "com.apple.android.music" to "Apple Music")
+            each(0xFF00FFFF.toInt(), "com.aspiro.tidal" to "Tidal")
             out.add(StreamerOption("Web search", null, 0xFF5B9BD5.toInt()))
             return out
         }
@@ -1811,7 +1799,7 @@ class DiscoveryEngine(
                 if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
             }
 
-            if (packageName != null && packageName.contains("apple.android.music")) {
+            if (packageName != null && packageName == "com.apple.android.music") {
                 val intent = Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse("https://music.apple.com/search?term=$encodedQuery"),
@@ -1825,7 +1813,7 @@ class DiscoveryEngine(
             if (packageName != null && packageName.contains("tidal")) {
                 val intent = Intent(
                     Intent.ACTION_VIEW,
-                    Uri.parse("https://listen.tidal.com/search?q=$encodedQuery"),
+                    Uri.parse("https://tidal.com/search?q=$encodedQuery"),
                 ).apply {
                     setPackage(packageName)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1858,49 +1846,8 @@ class DiscoveryEngine(
                 if (runCatching { context.startActivity(searchIntent); true }.getOrDefault(false)) return true
             }
 
-            val webUrl = when {
-                spotifyUri.startsWith("spotify:track:") ->
-                    "https://open.spotify.com/track/${spotifyUri.removePrefix("spotify:track:")}"
-                packageName != null && packageName.contains("spotify") ->
-                    "https://open.spotify.com/search/$uriEncodedQuery"
-                packageName != null && packageName.contains("apple") ->
-                    "https://music.apple.com/search?term=$encodedQuery"
-                packageName != null && packageName.contains("tidal") ->
-                    "https://listen.tidal.com/search?q=$encodedQuery"
-                else -> "https://music.youtube.com/search?q=$encodedQuery"
-            }
-            return runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                true
-            }.getOrElse {
-                Toast.makeText(context, "Could not open music app", Toast.LENGTH_SHORT).show()
-                false
-            }
-        }
-
-        fun openInDefaultStreamer(
-            context: Context,
-            artist: String,
-            title: String,
-            album: String = "",
-            spotifyUri: String = "",
-        ): Boolean {
-            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
-            val savedPkg = prefs.getString("preferred_streamer_pkg", "").orEmpty().trim()
-            val installed = getInstalledStreamers(context)
-            val targetPkg = when {
-                savedPkg == "WEB" -> null
-                savedPkg.isNotBlank() && installed.any { it.packageName == savedPkg } -> savedPkg
-                else -> installed.firstOrNull { it.packageName != null }?.packageName
-            }
-            return openInStreamerPackage(context, targetPkg, artist, title, album, spotifyUri)
-        }
-
-        fun openInYouTubeMusic(context: Context, artist: String, title: String) {
-            val installedYtm = getInstalledStreamers(context).firstOrNull {
-                it.packageName?.contains("youtube.music") == true
-            }?.packageName
-            openInStreamerPackage(context, installedYtm, artist, title)
+            // The caller says that it did not open and offers the other places. Never another service in its stead.
+            return false
         }
 
         fun hasLocalAudioMatch(context: Context, artist: String, title: String): Uri? {

@@ -140,13 +140,13 @@ object AppleMusicImportParser {
                 )
             )
             if (batch.size >= 1_000) {
-                inserted += db.insertHistoryBatch(batch, dedupWindowSec = 180L)
+                inserted += db.insertHistoryBatch(batch, dedupWindowSec = 180L, endStamped = true)
                 batch.clear()
                 onProgress("Imported $parsed Apple Music plays ($inserted new)...")
             }
         }
         if (batch.isNotEmpty()) {
-            inserted += db.insertHistoryBatch(batch, dedupWindowSec = 180L)
+            inserted += db.insertHistoryBatch(batch, dedupWindowSec = 180L, endStamped = true)
         }
         return SpotifyImportStats(1, parsed, inserted, skipped)
     }

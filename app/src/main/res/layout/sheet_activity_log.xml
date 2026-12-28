@@ -19,7 +19,7 @@
             android:fontFamily="sans-serif-medium"
             android:text="@string/log_activity_log"
             android:textColor="@color/app_text_primary"
-            android:textSize="18sp" />
+            android:textSize="20sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_copy_logs"
@@ -43,6 +43,6 @@
             android:fontFamily="monospace"
             android:textColor="@color/app_text_primary"
             android:textIsSelectable="true"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
     </ScrollView>
 </LinearLayout>

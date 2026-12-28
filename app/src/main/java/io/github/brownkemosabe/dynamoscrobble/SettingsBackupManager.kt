@@ -567,7 +567,7 @@ object SettingsBackupManager {
             restoredCredentials = plan.credentials,
         )
         if (liveBlockers.isNotEmpty()) return Result.failure(RestoreException("Queued work blocks this restore"))
-        return engine(context).apply(plan)
+        return engine(context).apply(plan).onSuccess { DynamoDbHelper.get(context).marksChanged() }
     }
 
     fun recoverPendingRestore(context: Context): RecoveryResult = synchronized(restoreLock) {

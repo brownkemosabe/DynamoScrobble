@@ -168,7 +168,7 @@ class ScrobbleDrivenPicksTest {
             if (a.mode != "new") continue
             seen++
             assertTrue(a.name, (c.artistPlays[DailyPicker.artistKey(a.name)] ?: 0) == 0)
-            assertEquals("New to you: ${a.genre}", DailyPicker.artistReason(a))
+            assertEquals("New to you", DailyPicker.artistReason(a))
             assertTrue(a.genre.isNotBlank())
         }
         assertTrue(seen > 60)
@@ -221,7 +221,7 @@ class ScrobbleDrivenPicksTest {
             val a = DailyPicker.pickAlbum(c, canonAlbums, aotd.name)
             assertFalse(DailyPicker.sameArtist(a.artist, aotd.name))
             assertFalse(DailyPicker.albumKey(a.artist, a.title) in c.playedAlbumKeys && a.mode == "new")
-            if (a.mode == "new") { seen++; assertEquals("New to you: ${a.genre}", DailyPicker.albumReason(a)) }
+            if (a.mode == "new") { seen++; assertEquals("New to you", DailyPicker.albumReason(a)) }
         }
         assertTrue(seen > 60)
     }

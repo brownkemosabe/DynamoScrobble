@@ -170,7 +170,15 @@ class ListenBrainzClient(
     }
 
     suspend fun submitSingleAndFlushQueue(rawToken: String, payload: ListenPayload, held: File? = null): SubmitResult {
+        // Deleted by the listener while the ids were being looked up: it is not sent.
+        fun deleted() = held != null && !held.exists() && !File(queueDir, held.name.removeSuffix(".hold") + ".json").exists()
+        if (deleted()) return SubmitResult.Success
         val result = submitSingle(rawToken, payload)
+        // Deleted while it was on its way: a failed send must not put it back in the queue.
+        if (deleted()) dropQueued { json ->
+            val o = JSONObject(json)
+            o.optLong("listened_at") == payload.listenedAt && o.optJSONObject("track_metadata")?.optString("track_name") == payload.toJsonObject().optJSONObject("track_metadata")?.optString("track_name")
+        }
         release(held)
         if (result is SubmitResult.Success) flushQueue(rawToken)
         return result
@@ -264,6 +272,12 @@ class ListenBrainzClient(
             }
         }
         return@withLock flushedCount
+    }
+
+    /** Takes plays out of the queue before they are sent: the listener deleted them. */
+    fun dropQueued(matches: (String) -> Boolean): Int = synchronized(queueLock) {
+        queueDir.listFiles { f -> f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".hold")) }
+            ?.count { f -> runCatching { matches(f.readText()) }.getOrDefault(false) && f.delete() } ?: 0
     }
 
     fun queuedCount(): Int {
@@ -371,7 +385,9 @@ class ListenBrainzClient(
         private const val TAG = "ListenBrainzClient"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        /** Shares the open connections but never the queue: a play must not wait behind covers or suggestions. */
+        fun defaultClient(): OkHttpClient = AppHttp.builder()
+            .dispatcher(okhttp3.Dispatcher())
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

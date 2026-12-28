@@ -435,7 +435,7 @@ object DailyPicker {
 
     fun artistReason(a: DailyArtist): String = when {
         a.mode == "known" && a.plays > 0 -> "You've played them ${times(a.plays)}. A good day to revisit."
-        a.mode == "new" && a.genre.isNotBlank() -> "New to you: ${a.genre}"
+        a.mode == "new" -> "New to you"
         a.fromTaste && a.nearGenre.isNotBlank() -> "Close to the ${a.nearGenre} you play"
         a.fromTaste -> "Close to the music you already play"
         a.genre.isNotBlank() -> "A cornerstone of ${a.genre} you may not have reached yet"
@@ -446,7 +446,7 @@ object DailyPicker {
         val month = if (a.mode == "known") monthOf(a.lastPlayed, todayKey) else ""
         return when {
             month.isNotBlank() -> "Revisit: you last played this in $month"
-            a.mode == "new" && a.genre.isNotBlank() -> "New to you: ${a.genre}"
+            a.mode == "new" -> "New to you"
             a.fromTaste && a.nearGenre.isNotBlank() -> "Close to the ${a.nearGenre} you play"
             a.fromTaste -> "Close to the music you already play"
             a.genre.isNotBlank() -> "A landmark ${a.genre} album you may not have heard"

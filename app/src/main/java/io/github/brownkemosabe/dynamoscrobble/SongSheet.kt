@@ -30,7 +30,7 @@ internal data class SongRef(
 }
 
 /** Song page: cover, how often and when it was played, where, plus Play and Save. Local history only. */
-internal fun AppCompatActivity.showSongSheet(song: SongRef, onPlay: () -> Unit) {
+internal fun AppCompatActivity.showSongSheet(song: SongRef, onDelete: (() -> Unit)? = null, onPlay: () -> Unit) {
     val d = resources.displayMetrics.density
     fun dp(v: Int) = (v * d).toInt()
     fun text(value: String, sp: Float, primary: Boolean, medium: Boolean = false) = TextView(this).apply {
@@ -50,24 +50,24 @@ internal fun AppCompatActivity.showSongSheet(song: SongRef, onPlay: () -> Unit) 
     }
 
     val cover = ImageView(this).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(112), dp(112)).apply { marginEnd = dp(16) }
+        layoutParams = LinearLayout.LayoutParams(dp(136), dp(136)).apply { marginEnd = dp(16) }
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     val names = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, wrap, 1f)
-        addView(text(TextFix.line(song.title), 20f, primary = true, medium = true).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
-        addView(text(TextFix.line(song.artist), 15f, primary = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0) })
-        if (song.album.isNotBlank()) addView(text(TextFix.line(song.album), 13f, primary = false).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0) })
+        addView(text(TextFix.line(song.title), 24f, primary = true).apply { typeface = DISPLAY_FACE; maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
+        addView(text(TextFix.line(song.artist), 16f, primary = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0) })
+        if (song.album.isNotBlank()) addView(text(TextFix.line(song.album), 14f, primary = false).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0) })
     }
     root.addView(LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; addView(cover); addView(names) })
 
     // Fixed height from the start, so the sheet does not jump when the figures arrive.
     val placeholder = getString(R.string.trends_placeholder)
-    val values = List(3) { text(placeholder, 17f, primary = true, medium = true) }
+    val values = List(3) { text(placeholder, 16f, primary = true).apply { typeface = DISPLAY_FACE } }
     val labels = listOf(R.string.song_plays, R.string.song_first_heard, R.string.song_last_heard)
     root.addView(LinearLayout(this).apply {
-        setPadding(0, dp(18), 0, dp(14))
+        setPadding(0, dp(20), 0, dp(16))
         values.forEachIndexed { i, v ->
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -78,36 +78,44 @@ internal fun AppCompatActivity.showSongSheet(song: SongRef, onPlay: () -> Unit) 
         }
     })
 
-    val save = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = getString(R.string.song_save)
-        minHeight = dp(48)
-        layoutParams = LinearLayout.LayoutParams(0, wrap, 1f)
-        isEnabled = false
-    }
-    root.addView(LinearLayout(this).apply {
-        addView(MaterialButton(context).apply {
-            text = getString(R.string.card_play)
-            minHeight = dp(48)
-            layoutParams = LinearLayout.LayoutParams(0, wrap, 1f).apply { marginEnd = dp(10) }
-            setOnClickListener { dialog.dismiss(); onPlay() }
-        })
-        addView(save)
+    // One main action; the other three stand together under it.
+    root.addView(MaterialButton(this).apply {
+        text = getString(R.string.card_play)
+        minHeight = dp(56)
+        layoutParams = LinearLayout.LayoutParams(match, wrap)
+        setOnClickListener { dialog.dismiss(); onPlay() }
     })
+    fun quiet(label: Int) = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        text = getString(label)
+        minHeight = dp(48)
+        setPadding(dp(4), 0, dp(4), 0)
+        layoutParams = LinearLayout.LayoutParams(0, wrap, 1f)
+    }
+    val save = quiet(R.string.song_save).apply { isEnabled = false }
+    val love = quiet(R.string.song_love).apply { isEnabled = false }
+    val shelfRow = marksRow(Marks.Mark(Marks.TRACK, song.artist, song.title, song.recordingMbid), root, withHeart = false)
+    val add = quiet(R.string.pl_add_to).apply {
+        setOnClickListener { addToPlaylist(PlaylistTrack(TextFix.line(song.artist), TextFix.line(song.title), TextFix.line(song.album), song.recordingMbid, song.spotifyUri)) }
+    }
+    root.addView(LinearLayout(this).apply { isBaselineAligned = false; addView(save); addView(love); addView(add) })
+    root.addView(shelfRow)
     val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(match, wrap) }
     root.addView(details)
-    val love = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-        text = getString(R.string.song_love)
-        minHeight = dp(48)
-        isEnabled = false
-        layoutParams = LinearLayout.LayoutParams(match, wrap)
-    }
-    root.addView(love, root.indexOfChild(details))
     root.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-        text = getString(R.string.pl_add_to)
         minHeight = dp(48)
-        layoutParams = LinearLayout.LayoutParams(match, wrap)
-        setOnClickListener { addToPlaylist(PlaylistTrack(TextFix.line(song.artist), TextFix.line(song.title), TextFix.line(song.album), song.recordingMbid, song.spotifyUri)) }
-    }, root.indexOfChild(details))
+        setPadding(0, 0, dp(8), 0)
+        setTextColor(getColor(R.color.app_text_secondary))
+        layoutParams = LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(12) }
+        bindNotMusic(this, root, TrackNormalizer.normalizeArtist(song.artist), TextFix.line(song.artist))
+    })
+    if (onDelete != null) root.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        setText(R.string.del_button)
+        minHeight = dp(48)
+        setPadding(0, 0, dp(8), 0)
+        setTextColor(getColor(R.color.app_text_secondary))
+        layoutParams = LinearLayout.LayoutParams(wrap, wrap)
+        setOnClickListener { dialog.dismiss(); onDelete() }
+    })
     dialog.setContentView(NestedScrollView(this).apply { addView(root) })
     // The figures are normally ready within a few frames, so the sheet usually opens complete. A slow read never holds it back.
     var opened = false
@@ -121,10 +129,10 @@ internal fun AppCompatActivity.showSongSheet(song: SongRef, onPlay: () -> Unit) 
             Triple(SecurePrefs.getSecret(this@showSongSheet, "discogs_token"), db.isInListeningList(song.artist, song.title), db.songStats(normArtist, normTitle)) to db.songMarks(normArtist, normTitle)
         }
         val (token, saved, stats) = loaded
-        bindLove(love, normArtist, normTitle, song.recordingMbid.ifBlank { marks.first }, marks.second)
+        bindLove(love, song, normArtist, normTitle, song.recordingMbid.ifBlank { marks.first }, marks.second)
         ArtworkRepository.get(this@showSongSheet).bindArtwork(
             imageView = cover, scope = this, entityType = "album", artist = song.artist,
-            albumOrTitle = song.album.ifBlank { song.title }, discogsToken = token, cornerRadiusDp = 12,
+            albumOrTitle = song.album.ifBlank { song.title }, discogsToken = token,
             hints = ArtHints(song.spotifyUri, song.recordingMbid, song.releaseMbid, albumKnown = song.album.isNotBlank(), track = song.title),
         )
         val zone = ZoneId.systemDefault()
@@ -139,7 +147,7 @@ internal fun AppCompatActivity.showSongSheet(song: SongRef, onPlay: () -> Unit) 
                 DesignMotion.tick(save)
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
-                        db.addToListeningList(song.artist, song.title, song.album, "History", song.recordingMbid, song.spotifyUri)
+                        db.addToListeningList(song.artist, song.title, song.album, "History", song.recordingMbid, song.spotifyUri, notes = Marks.TRACK)
                     }
                     save.text = getString(R.string.ui_saved_2)
                 }
@@ -148,15 +156,15 @@ internal fun AppCompatActivity.showSongSheet(song: SongRef, onPlay: () -> Unit) 
 
         if (stats.count == 0) { open(); return@launch }
         dialog.reveal { }
-        details.addView(text(getString(R.string.song_recent_plays), 14f, primary = true, medium = true).apply { setPadding(0, dp(18), 0, dp(4)) })
+        details.addView(text(getString(R.string.song_recent_plays), 20f, primary = true).apply { typeface = DISPLAY_FACE; isAccessibilityHeading = true; setPadding(0, dp(16), 0, dp(4)) })
         if (stats.bySource.size > 1) {
             details.addView(text(stats.bySource.take(4).joinToString(" \u2022 ") { "${it.first} ${formatPlayCount(it.second)}" }, 12f, primary = false).apply { setPadding(0, 0, 0, dp(4)) })
         }
         val time = android.text.format.DateFormat.getTimeFormat(this@showSongSheet)
         for (p in stats.plays.take(10)) {
             details.addView(LinearLayout(this@showSongSheet).apply {
-                setPadding(0, dp(6), 0, dp(6))
-                addView(text("${date(p.listenedAt)}, ${time.format(java.util.Date(p.listenedAt * 1000L))}", 13f, primary = true).apply { layoutParams = LinearLayout.LayoutParams(0, wrap, 1f) })
+                setPadding(0, dp(8), 0, dp(8))
+                addView(text("${date(p.listenedAt)}, ${time.format(java.util.Date(p.listenedAt * 1000L))}", 14f, primary = true).apply { layoutParams = LinearLayout.LayoutParams(0, wrap, 1f) })
                 addView(text(TrendsCalculator.formatPlayerDisplay(p.source, p.spotifyUri), 12f, primary = false))
             })
         }
@@ -166,8 +174,8 @@ internal fun AppCompatActivity.showSongSheet(song: SongRef, onPlay: () -> Unit) 
 }
 
 /** Love is kept on the phone and, with a MusicBrainz match and an account, sent to the listener's own ListenBrainz page. */
-private fun AppCompatActivity.bindLove(button: MaterialButton, normArtist: String, normTitle: String, mbid: String, lovedNow: Boolean) {
-    var loved = lovedNow
+private fun AppCompatActivity.bindLove(button: MaterialButton, song: SongRef, normArtist: String, normTitle: String, mbid: String, lovedNow: Boolean) {
+    var loved = lovedNow || Marks.has(this, Marks.HEARTS, Marks.Mark(Marks.TRACK, song.artist, song.title))
     fun draw() { button.text = getString(if (loved) R.string.song_loved else R.string.song_love) }
     draw()
     button.isEnabled = true
@@ -177,7 +185,8 @@ private fun AppCompatActivity.bindLove(button: MaterialButton, normArtist: Strin
         val user = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this@bindLove).getString("verified_username", "").orEmpty()
         val remote = withContext(Dispatchers.IO) {
             val db = DynamoDbHelper.get(this@bindLove)
-            HistorySyncManager(this@bindLove, db).isLoved(user, mbid)?.also { if (it != lovedNow && !touched) db.setLoved(normArtist, normTitle, it) }
+            HistorySyncManager(this@bindLove, db).isLoved(user, mbid)?.takeIf { it || !Marks.has(this@bindLove, Marks.HEARTS, Marks.Mark(Marks.TRACK, song.artist, song.title)) }
+                ?.also { if (it != lovedNow && !touched) db.setLoved(normArtist, normTitle, it) }
         }
         if (remote != null && !touched && !isDestroyed) { loved = remote; draw() }
     }
@@ -188,23 +197,9 @@ private fun AppCompatActivity.bindLove(button: MaterialButton, normArtist: Strin
         DesignMotion.tick(button)
         val want = loved
         button.isEnabled = false
-        lifecycleScope.launch {
-            val message: Int = withContext(Dispatchers.IO) {
-                DynamoDbHelper.get(this@bindLove).setLoved(normArtist, normTitle, want)
-                val on = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this@bindLove).getBoolean("enable_listenbrainz", true)
-                val token = if (on) SecurePrefs.getSecret(this@bindLove, "lb_token") else ""
-                when {
-                    token.isBlank() -> R.string.love_phone_only
-                    mbid.isBlank() -> R.string.love_no_match
-                    else -> {
-                        val client = ListenBrainzClient(java.io.File(filesDir, "love_unused"))
-                        if (client.submitFeedback(token, mbid, if (want) 1 else 0) is SubmitResult.Success) R.string.love_sent else R.string.love_failed
-                    }
-                }
-            }
-            if (isFinishing || isDestroyed) return@launch
+        heartSong(Marks.Mark(Marks.TRACK, song.artist, song.title, mbid), want) { message ->
             button.isEnabled = true
-            android.widget.Toast.makeText(this@bindLove, message, android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 }

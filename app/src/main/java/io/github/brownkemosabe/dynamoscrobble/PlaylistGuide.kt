@@ -30,7 +30,7 @@ internal fun SettingsActivity.showPlaylistGuide(lbId: String, asked: Boolean = f
     val steps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     fun link(textRes: Int, url: String) = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        setText(textRes); textSize = 13f
+        setText(textRes); textSize = 14f
         minHeight = dp(48); insetTop = dp(6); insetBottom = dp(6)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
         setOnClickListener { openWebLink(url) }
@@ -41,8 +41,8 @@ internal fun SettingsActivity.showPlaylistGuide(lbId: String, asked: Boolean = f
         fun step(n: Int, s: String) = steps.addView(LinearLayout(this).apply {
             gravity = Gravity.TOP
             setPadding(0, dp(8), 0, 0)
-            addView(label("$n", 15f, primary = true, medium = true).apply { minWidth = dp(28) })
-            addView(label(s, 15f, primary = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(label("$n", 16f, primary = true, medium = true).apply { minWidth = dp(28) })
+            addView(label(s, 16f, primary = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         })
         val texts = if (t.useListenBrainz(lbId)) listOf(R.string.guide_lb_1, R.string.guide_lb_2, R.string.guide_lb_3) else listOf(R.string.guide_file_1, R.string.guide_file_2, R.string.guide_file_3, R.string.guide_file_4)
         texts.forEachIndexed { i, s -> step(i + 1, getString(s, name)) }
@@ -56,7 +56,7 @@ internal fun SettingsActivity.showPlaylistGuide(lbId: String, asked: Boolean = f
                 addView(link(R.string.guide_open_soundiiz, "https://soundiiz.com/"))
             }
         })
-        steps.addView(label(getString(if (t.useListenBrainz(lbId)) R.string.guide_lb_note else R.string.guide_file_note), 13f, primary = false).apply { setPadding(0, dp(8), 0, 0) })
+        steps.addView(label(getString(if (t.useListenBrainz(lbId)) R.string.guide_lb_note else R.string.guide_file_note), 14f, primary = false).apply { setPadding(0, dp(8), 0, 0) })
     }
     root.addView(ChipGroup(this).apply {
         isSingleSelection = true

@@ -1,5 +1,6 @@
 package io.github.brownkemosabe.dynamoscrobble
 
+import kotlinx.coroutines.flow.update
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -119,6 +120,32 @@ class DynamoDbHelper private constructor(context: Context) :
     @Volatile
     private var sourceCacheChecked = false
 
+    /** Moves on with every play added, changed or removed, so every figure on screen knows when it is out of date. Starts anew with the app. */
+    val historyVersion = kotlinx.coroutines.flow.MutableStateFlow(System.currentTimeMillis())
+    private val appContext = context.applicationContext
+    private val leftOut by lazy { LeftOutPlays(appContext) }
+
+    /** Row ids that are not music and so count in no figure. Also brings the table the queries use up to date. */
+    fun leftOutIds(): Set<Long> = leftOut.ids(writableDatabase, historyVersion.value)
+
+    /** Channels from video sites, for the listener to judge. */
+    internal fun videoChannels(): List<MusicRule.Channel> = LeftOutPlays.channels(readableDatabase)
+
+    fun marksChanged() = historyChanged()
+
+    /** Whether the app's own rule, without the listener's mark, leaves out every play of the artist. */
+    fun allLeftOut(normArtist: String): Boolean {
+        val out = LeftOutPlays.find(readableDatabase, MusicMarks.notMusic(appContext) - normArtist, MusicMarks.music(appContext) - normArtist)
+        var plays = 0; var left = 0
+        readableDatabase.rawQuery("SELECT id FROM scrobble_history WHERE norm_artist = ?", arrayOf(normArtist)).use { c -> while (c.moveToNext()) { plays++; if (c.getLong(0) in out) left++ } }
+        return plays > 0 && left == plays
+    }
+
+    private fun historyChanged() { historyVersion.update { it + 1 } }
+
+    /** What the figures were worked out from: the plays held and the state of the history. */
+    fun historyStamp() = "${historyCount()}|${latestHistoryTs()}|${historyVersion.value}"
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.enableWriteAheadLogging()
@@ -132,6 +159,8 @@ class DynamoDbHelper private constructor(context: Context) :
         super.onOpen(db)
         if (db.isReadOnly) return
         db.execSQL(APP_STATE_DDL)
+        db.execSQL(LeftOutPlays.DDL)
+        db.execSQL(DeletePlay.DDL)
         // source_cache is only a cache: if its schema is unreadable, rebuild it rather than fail every open.
         try {
             ensureSourceCacheTable(db)
@@ -233,6 +262,8 @@ class DynamoDbHelper private constructor(context: Context) :
 
         // v8: small durable app state that must never be evicted with the cache.
         db.execSQL(APP_STATE_DDL)
+        db.execSQL(LeftOutPlays.DDL)
+        db.execSQL(DeletePlay.DDL)
 
         // v8: per-source cache with TTL, conditional GET, single-flight.
         ensureSourceCacheTable(db)
@@ -497,8 +528,10 @@ class DynamoDbHelper private constructor(context: Context) :
         var inserted = 0
         db.beginTransaction()
         try {
+            val anyDeleted = db.rawQuery("SELECT 1 FROM deleted_plays LIMIT 1", null).use { it.moveToFirst() }
             for (raw in items) {
                 val item = raw.repaired()
+                if (anyDeleted && DeletePlay.refused(db, item)) continue
                 // Already synced from another source (ListenBrainz, Last.fm, a player)? Same artist, title and second (+-3 s): skip.
                 var dup = false
                 db.rawQuery(
@@ -521,17 +554,21 @@ class DynamoDbHelper private constructor(context: Context) :
         } finally {
             db.endTransaction()
         }
+        if (inserted > 0) historyChanged()
         return inserted
     }
 
-    fun insertHistoryBatch(items: List<HistoryListenRow>, dedupWindowSec: Long = 120L): Int {
+    fun insertHistoryBatch(items: List<HistoryListenRow>, dedupWindowSec: Long = 120L, endStamped: Boolean = false): Int {
         if (items.isEmpty()) return 0
         val db = writableDatabase
         var inserted = 0
+        var filled = false
         db.beginTransaction()
         try {
+            val anyDeleted = db.rawQuery("SELECT 1 FROM deleted_plays LIMIT 1", null).use { it.moveToFirst() }
             for (raw in items) {
                 val item = raw.repaired()
+                if (anyDeleted && DeletePlay.refused(db, item, if (endStamped) DeletePlay.window(item) else DeletePlay.EXACT_SEC)) continue
                 val crossWindow = maxOf(dedupWindowSec, (item.durationMs / 1000L) + 60L, 180L)
                 val minTs = item.listenedAt - crossWindow
                 val maxTs = item.listenedAt + crossWindow
@@ -562,6 +599,7 @@ class DynamoDbHelper private constructor(context: Context) :
                                     }
                                 }
                                 db.update("scrobble_history", upd, "id = ?", arrayOf(existingId.toString()))
+                                filled = true
                             }
                             break
                         }
@@ -601,8 +639,16 @@ class DynamoDbHelper private constructor(context: Context) :
         } finally {
             db.endTransaction()
         }
+        if (inserted > 0 || filled) historyChanged()
         return inserted
     }
+
+    /** Whether a play stored under this player's name has arrived. */
+    fun hasPlaysFrom(source: String): Boolean = readableDatabase.rawQuery("SELECT 1 FROM scrobble_history WHERE source IN (?, ?) LIMIT 1", arrayOf(source, "$source (Live)")).use { it.moveToFirst() }
+
+    /** Songs hearted before the app kept its own list, or hearted on the ListenBrainz site. */
+    fun lovedSongs(): List<Pair<String, String>> = readableDatabase.rawQuery("SELECT artist, title FROM scrobble_history WHERE loved = 1 GROUP BY norm_artist, norm_title", null)
+        .use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
 
     fun historyCount(): Int {
         readableDatabase.rawQuery("SELECT COUNT(*) FROM scrobble_history", null).use { c ->
@@ -717,19 +763,21 @@ class DynamoDbHelper private constructor(context: Context) :
      * MAX(listened_at), so each sample is the latest play of that track.
      */
     fun queryThrowbacks(notSinceTs: Long, minPlays: Int = 3, limit: Int = 200): List<ThrowbackRow> {
+        val left = leftOutIds() // checked again below: a full phone cannot store the list
         val out = ArrayList<ThrowbackRow>()
         readableDatabase.rawQuery(
             """
             SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
                    MAX(listened_at), recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved, COUNT(DISTINCT listened_at / 180) AS plays
             FROM scrobble_history
+            WHERE ${LeftOutPlays.COUNTS}
             GROUP BY norm_artist, norm_title
             HAVING plays >= CAST(? AS INTEGER) AND MAX(listened_at) < CAST(? AS INTEGER)
             ORDER BY plays DESC
             LIMIT ?
             """.trimIndent(),
             arrayOf(minPlays.toString(), notSinceTs.toString(), limit.toString()),
-        ).use { c -> while (c.moveToNext()) out.add(ThrowbackRow(readHistoryRow(c), c.getInt(16))) }
+        ).use { c -> while (c.moveToNext()) if (c.getLong(0) !in left) out.add(ThrowbackRow(readHistoryRow(c), c.getInt(16))) }
         return out
     }
 
@@ -742,6 +790,7 @@ class DynamoDbHelper private constructor(context: Context) :
             SELECT id, source, artist, title, album, norm_artist, norm_title, duration_ms,
                    MAX(listened_at), recording_mbid, release_mbid, spotify_uri, genres_json, pillar, theme, loved
             FROM scrobble_history
+            WHERE ${LeftOutPlays.COUNTS}
             GROUP BY norm_artist, norm_title
             HAVING SUM(CASE WHEN lower(source) LIKE '%tunein%' THEN 0 ELSE 1 END) = 0
             ORDER BY MAX(listened_at) DESC
@@ -776,6 +825,29 @@ class DynamoDbHelper private constructor(context: Context) :
             lastId = page.last().id
         }
     })
+
+    /** The plays every figure is worked out from: music only, and nothing dated after tomorrow. */
+    fun <T> withMusicSince(sinceTs: Long, untilTs: Long = Long.MAX_VALUE, block: (Sequence<HistoryListenRow>) -> T): T {
+        val out = leftOutIds()
+        return withHistorySince(sinceTs, minOf(untilTs, System.currentTimeMillis() / 1000L + 86_400L)) { rows -> block(if (out.isEmpty()) rows else rows.filter { it.id !in out }) }
+    }
+
+    /** Plays per player over the last 90 days, by the name shown for it. */
+    fun playsByPlayer(): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        readableDatabase.rawQuery("SELECT source, spotify_uri <> '', COUNT(*) FROM scrobble_history WHERE listened_at >= ? GROUP BY 1, 2", arrayOf((System.currentTimeMillis() / 1000L - 90L * 86_400L).toString())).use { c ->
+            while (c.moveToNext()) { val k = TrendsCalculator.formatPlayerDisplay(c.getString(0), if (c.getInt(1) == 1) "spotify" else ""); out[k] = (out[k] ?: 0) + c.getInt(2) }
+        }
+        return out
+    }
+
+    fun musicCountSince(sinceTs: Long): Int {
+        leftOutIds()
+        return readableDatabase.rawQuery("SELECT COUNT(*) FROM scrobble_history WHERE listened_at >= ? AND ${LeftOutPlays.COUNTS}", arrayOf(sinceTs.toString())).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    /** Recent plays that may stand for the listener's taste. */
+    fun queryMusicSince(sinceTs: Long, limit: Int = 50_000): List<HistoryListenRow> { val out = leftOutIds(); return queryHistorySince(sinceTs, limit).filter { it.id !in out } }
 
     fun historyCountSince(sinceTs: Long): Int {
         readableDatabase.rawQuery(
@@ -834,11 +906,13 @@ class DynamoDbHelper private constructor(context: Context) :
     }
 
     fun queryLongTailArtists(excludeAfterTs: Long, limit: Int = 12): List<String> {
+        leftOutIds()
         val out = mutableListOf<String>()
         readableDatabase.rawQuery(
             """
             SELECT MIN(artist), COUNT(*) AS c, MAX(listened_at) AS last_ts
             FROM scrobble_history
+            WHERE ${LeftOutPlays.COUNTS}
             GROUP BY norm_artist
             HAVING c BETWEEN 1 AND 3 AND last_ts < CAST(? AS INTEGER)
             ORDER BY RANDOM()
@@ -872,8 +946,9 @@ class DynamoDbHelper private constructor(context: Context) :
 
     /** Plays per normalised artist over the whole library (one GROUP BY, no row limit). */
     fun getArtistPlayCounts(): Map<String, Int> {
+        leftOutIds()
         val out = HashMap<String, Int>()
-        readableDatabase.rawQuery("SELECT norm_artist, COUNT(*) FROM scrobble_history GROUP BY norm_artist", null).use { c ->
+        readableDatabase.rawQuery("SELECT norm_artist, COUNT(*) FROM scrobble_history WHERE ${LeftOutPlays.COUNTS} GROUP BY norm_artist", null).use { c ->
             while (c.moveToNext()) out[c.getString(0)] = c.getInt(1)
         }
         return out
@@ -881,6 +956,7 @@ class DynamoDbHelper private constructor(context: Context) :
 
     /** Per-artist totals over the whole library in one GROUP BY: all-time, last 90 days, last 30 days, and listening time. */
     fun getArtistTasteStats(nowSec: Long): List<ArtistStat> {
+        leftOutIds()
         val out = ArrayList<ArtistStat>()
         readableDatabase.rawQuery(
             """
@@ -888,7 +964,7 @@ class DynamoDbHelper private constructor(context: Context) :
                    SUM(CASE WHEN listened_at >= ? THEN 1 ELSE 0 END),
                    SUM(CASE WHEN listened_at >= ? THEN 1 ELSE 0 END),
                    SUM(duration_ms), MAX(listened_at)
-            FROM scrobble_history GROUP BY norm_artist
+            FROM scrobble_history WHERE ${LeftOutPlays.COUNTS} GROUP BY norm_artist
             """.trimIndent(),
             arrayOf((nowSec - 90L * 86_400L).toString(), (nowSec - 30L * 86_400L).toString()),
         ).use { c ->
@@ -901,9 +977,10 @@ class DynamoDbHelper private constructor(context: Context) :
     data class AlbumPlays(val normArtist: String, val artist: String, val album: String, val plays: Int)
 
     fun getAlbumPlayCounts(): List<AlbumPlays> {
+        leftOutIds()
         val out = mutableListOf<AlbumPlays>()
         readableDatabase.rawQuery(
-            "SELECT norm_artist, MIN(artist), album, COUNT(*) FROM scrobble_history WHERE album <> '' GROUP BY norm_artist, album",
+            "SELECT norm_artist, MIN(artist), album, COUNT(*) FROM scrobble_history WHERE album <> '' AND ${LeftOutPlays.COUNTS} GROUP BY norm_artist, album",
             null,
         ).use { c ->
             while (c.moveToNext()) out.add(AlbumPlays(c.getString(0), c.getString(1), c.getString(2), c.getInt(3)))
@@ -915,9 +992,10 @@ class DynamoDbHelper private constructor(context: Context) :
     data class AlbumHistory(val normArtist: String, val artist: String, val album: String, val plays: Int, val lastPlayed: Long)
 
     fun getAlbumHistory(): List<AlbumHistory> {
+        leftOutIds()
         val out = mutableListOf<AlbumHistory>()
         readableDatabase.rawQuery(
-            "SELECT norm_artist, MIN(artist), album, COUNT(*), MAX(listened_at) FROM scrobble_history WHERE album <> '' GROUP BY norm_artist, album",
+            "SELECT norm_artist, MIN(artist), album, COUNT(*), MAX(listened_at) FROM scrobble_history WHERE album <> '' AND ${LeftOutPlays.COUNTS} GROUP BY norm_artist, album",
             null,
         ).use { c -> while (c.moveToNext()) out.add(AlbumHistory(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4))) }
         return out
@@ -1028,7 +1106,7 @@ class DynamoDbHelper private constructor(context: Context) :
         writableDatabase.beginTransaction()
         try {
             // The list shows the newest first, so the last song goes in first.
-            for (t in new.asReversed()) addToListeningList(artist = t.artist, title = t.title, album = t.album, sourceHint = from, recordingMbid = t.recordingMbid, spotifyUri = t.spotifyUri)
+            for (t in new.asReversed()) addToListeningList(artist = t.artist, title = t.title, album = t.album, sourceHint = from, recordingMbid = t.recordingMbid, spotifyUri = t.spotifyUri, notes = Marks.TRACK)
             writableDatabase.setTransactionSuccessful()
         } finally { writableDatabase.endTransaction() }
         return new.size
@@ -1423,7 +1501,7 @@ class DynamoDbHelper private constructor(context: Context) :
         if (recordingMbid.isBlank()) return 0
         val na = TrackNormalizer.normalizeArtist(artist); val nt = TrackNormalizer.normalizeTitle(title)
         val cv = ContentValues().apply { put("recording_mbid", recordingMbid); if (releaseMbid.isNotBlank()) put("release_mbid", releaseMbid) }
-        return writableDatabase.update("scrobble_history", cv, "norm_artist = ? AND norm_title = ? AND recording_mbid = ''", arrayOf(na, nt))
+        return writableDatabase.update("scrobble_history", cv, "norm_artist = ? AND norm_title = ? AND recording_mbid = ''", arrayOf(na, nt)).also { if (it > 0) historyChanged() }
     }
 
     fun getDismissedPickKeys(): Set<String> {

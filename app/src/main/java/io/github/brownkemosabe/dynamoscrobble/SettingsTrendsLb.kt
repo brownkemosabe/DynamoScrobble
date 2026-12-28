@@ -1,6 +1,5 @@
 package io.github.brownkemosabe.dynamoscrobble
 
-import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -72,12 +71,6 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
 
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(14), dp(16), dp(14))
-        background = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(withAlpha(secondary, 0x14))
-            setStroke(dp(1), withAlpha(secondary, 0x33))
-        }
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
@@ -98,7 +91,7 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
             text = label
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val value = text(15f, bold = true).apply {
+        val value = text(16f, bold = true).apply {
             gravity = Gravity.END
             text = "…"
         }
@@ -107,7 +100,7 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
         return row to value
     }
 
-    val title = text(15f, bold = true).apply { text = "Listening" }
+    val title = text(20f).apply { text = "Listening"; typeface = DISPLAY_FACE; setTextColor(ContextCompat.getColor(context, R.color.app_text_primary)); isAccessibilityHeading = true }
     val freshness = text(12f, secondary).apply { text = "Loading…" }
     val (phoneRow, phoneValue) = row("This phone")
     lbPhonePlays = phoneValue
@@ -153,6 +146,3 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
         )
     }
 }
-
-private fun withAlpha(color: Int, alpha: Int): Int =
-    (color and 0x00FFFFFF) or ((alpha and 0xFF) shl 24)

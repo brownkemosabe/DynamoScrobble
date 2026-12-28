@@ -68,7 +68,7 @@ data class LiveLbSnapshot(
 class HistorySyncManager(
     private val context: Context,
     private val db: DynamoDbHelper,
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient = AppHttp.builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)

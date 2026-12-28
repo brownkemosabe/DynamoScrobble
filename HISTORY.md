@@ -94,6 +94,62 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.21 Slow covers were slow doors (unreleased)
+- **What happened.** Some covers took 12 to 26 s, or never came. It looked like a queue in the app.
+- **Root cause.** MusicBrainz, ListenBrainz and the Cover Art Archive share one address. On the day measured it took 4 to 11 s to open a connection, from a computer too, and then answered in under half a second. The app had 13 separate network clients, opened many connections at once, gave up after 4 s and threw the half-open connection away.
+- **Fix.** One shared set of connections, opened one at a time per server, left to finish, and opened when the app starts. Attempts that never connect are repeated.
+- **Measured with an empty cache.** Single songs 0 of 12 before, 12 of 12 after, in 7 to 21 s because the server was slow. Small labels 5 of 8 before; 8 of 8, 8 of 8, 5 of 8 and 8 of 8 in four later runs. Albums stay under two seconds.
+- **Lesson.** A time that is always the same is usually a timeout. Test the server on its own before changing the queue.
+
+### 1.23 One credit that joined two artists (unreleased)
+- **What happened.** Playlists could hold one song twice under two credits. The first rule for "the same song" passed its tests, then joined different artists on a real history: a joint credit matched each of them, and the chain made them one.
+- **Fix.** Credits with the same names are one song. A shorter credit joins a longer one only when everything around it agrees.
+- **Measured.** 43,016 songs, 1,729 repeats found, no joined pair that fails the rule on its own.
+- **Lesson.** A rule that joins things needs a test with three items, and a look at what it joins on real data.
+
+### 1.24 Saved figures need one stamp (unreleased)
+- **What happened.** Leaving an artist out changed no play, so parts that remembered only the play count kept old figures: mixes, Throwbacks, and the saved cards after a backup was restored.
+- **Fix.** They all follow `historyVersion`.
+- **Lesson.** Anything that changes a figure must move the one stamp every saved figure is checked against.
+
+### 1.25 One slow part held up the whole (unreleased)
+- **What happened.** Discover was empty after an update: one search took 70 s, the refresh passed its 75 s limit, and everything the other searches had found was thrown away. Trends counted its figures in 0.2 s and drew them 2 to 4 s later, because it waited for Throwbacks, its last section.
+- **Fix.** Each search ends at 45 s and hands over what it has. Older picks stay until new ones arrive. Trends draws first and adds Throwbacks after.
+- **Lesson.** Tests and reviews missed both. They showed on a phone, on a day when a service was slow. Time what the listener sees, not only the count.
+
+### 1.26 A subtitle that spoke for half its row (unreleased)
+- **What happened.** "Because you played A lately" stood over cards that were there for a genre. The owner saw it.
+- **Rule.** A heading says only what is true of every card under it.
+
+### 1.27 Show what will be deleted before asking (unreleased)
+- **What the review found.** A first version matched listens by time after the listener had said yes. It could have taken a real second play, or missed a copy stamped at the end of the song.
+- **Rule.** Anything that cannot be undone is looked up first and named in the question. A listen as close to another play on the phone belongs to that play.
+
+### 1.22 Every figure counted twice (unreleased)
+- **Rule.** Each figure has a definition and is counted a second, separate way on a real history. It must match exactly.
+- **How.** `MetricsRecountDeviceTest` writes the app's figures to a private file; `scripts/recount` counts them again from the plays. 125 checks over five ranges, no differences. Both files hold listening data: delete them afterwards.
+- **Listening time is partly an estimate.** Plays without a stored length count as 3.5 minutes. The screen does not say so yet.
+- **A panel that would have been empty.** Albums returned to in a week exist in 34 of 52 weeks. Songs fill the other 18, so the panel is never blank.
+
+### 1.20 A look of its own (unreleased)
+- **What was wrong.** Every group sat in the same outlined card, text came in twelve sizes, and one album played through showed the same cover eight times. Nothing led.
+- **Change.** Type, space and covers carry the page. Covers are square and uncropped. One accent colour marks what is live, chosen or first.
+- **Covers stay small.** Files are 250 px. The layout was made to fit them (136 dp at most), so there is no second, larger download.
+- **Top albums** come out of the same pass as the other Trends figures. Editions of one album count together.
+- **One type scale:** 12, 14, 16, 20, 24, 28 and one 64 for the lead figure. Contrast was computed, not judged by eye: two colours failed and were changed.
+- **Measured on one phone (settled, two runs, same swipes).** Trends: 56 to 59 janky frames against 97. Discover: 74 to 79 against 78, so no real change; its cause is not found. All Time takes about 2.6 s against 2.4 s, the cost of top albums.
+- **The first good number was luck.** One run gave 1.8% janky frames; repeats gave about 3%. Repeat a measurement before quoting it.
+- **A release id is not proof of an album.** An imported play can carry the id of another release that holds the same song. Joining albums by id alone split one album and could join two, so the title must agree too. A second reviewer found this in the fix for the first finding.
+- **A fast path needs an equality test.** The quicker title clean-up was compared with the full rules over thousands of combinations, which caught one slip.
+
+### 1.19 Two cards that came last (unreleased)
+- **What happened.** Last 7 days and All time appeared 2.6 to 6.9 s after the rest of Trends.
+- **Root cause.** They started only after the report, throwbacks and new-artist count, then waited for each other, and nothing was kept across a restart.
+- **Fix.** They start beside the report, load apart, and open from saved figures. A saved copy is labelled as updating until it is confirmed. Streaks and week figures from an earlier day are not shown.
+- **Redraws.** Each section remembers what it was drawn from and is skipped when that is unchanged. Changed ones are drawn one per frame.
+- **Lesson.** When drawing is spread over frames, a draw can be cut short. Mark the page unfinished first, or half of one range can pass for another.
+- **Checked on a phone.** After a restart Trends opens complete, with no gap and no jump. When a play has been added, All time still takes about 3 s to work out, with the last figures shown and labelled.
+
 ### 1.18 Making it quick, honest and the listener's own (v0.450)
 - **Slow covers were a queueing problem.** Each cover asked MusicBrainz for its own ID, one per second. Asking for a screenful in one request changed the wait far more than any drawing work. On one phone, 24 uncached albums went from 62.9 s (22 found) to 8.0 s (24 found).
 - **Then the slow part was the archive itself.** The Cover Art Archive hands each image to a different server, and every one needs a new connection: 2 to 4 s. Wikipedia names 16 album covers in one request and its short description ("1969 studio album by Pharoah Sanders") proves whose album it is. ListenBrainz knows which Spotify track a song is, and that track's public page shows its cover. Both run at once and the first right answer wins. On one phone with an empty cache: 40 of 44 covers in under two seconds, 44 of 44 right by eye. The rest come from MusicBrainz in 4 to 10 s.
@@ -218,3 +274,6 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 12. Read a service's terms before saying anything about compliance. Last.fm is send-only; Discogs data follows the six-hour rule.
 13. Listing text is short and uniform, and true for the period it names.
 14. Release notes describe what is new and fixed, without reference to past errors. Commits carry no AI or tool trailer.
+15. Every section has a purpose and every tap gives something of value. The app favours no single streaming service, and ListenBrainz is the open home for plays from all of them.
+16. One play counts once, is credited to where it was heard, and is never lost. Test each build with more than one kind of player.
+17. Figures follow the history as it changes, are recounted on start, and match a second, separate count. Music only: spoken audio stays out of them.

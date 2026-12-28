@@ -206,6 +206,19 @@ object MediaMetadataParser {
         )
     }
 
+    /**
+     * A streaming app sends a show's name as the artist, often as the album too. Length alone proves nothing: a jazz or classical
+     * piece can last half an hour, and it names an album of its own.
+     */
+    internal fun spokenEpisode(artist: String, title: String, album: String, durationMs: Long, byLength: Boolean = true): Boolean {
+        val show = album.isBlank() || album.equals(artist, ignoreCase = true)
+        if (PODCAST_NAME.containsMatchIn(artist) && (show || PODCAST_NAME.containsMatchIn(album))) return true
+        // "Episode 2100" that lasts far longer than a song of that name would.
+        if (YoutubeMusicGate.isSpokenTitle(title) && durationMs > 10L * 60_000L) return true
+        return byLength && show && durationMs > 15L * 60_000L
+    }
+    private val PODCAST_NAME = Regex("\\bpodcasts?\\b", RegexOption.IGNORE_CASE)
+
     private fun parseSpotify(
         rawArtist: String,
         rawTitle: String,
@@ -216,9 +229,7 @@ object MediaMetadataParser {
         val title = rawTitle.trim()
         val album = rawAlbum.trim()
         if (artist.isBlank() || title.isBlank()) return null
-        // Skip podcasts/audiobooks (> 25 min or episode markers)
-        if (durationMs > 25L * 60L * 1000L) return null
-        if (album.equals(artist, ignoreCase = true) && durationMs > 15L * 60L * 1000L) return null
+        if (spokenEpisode(artist, title, album, durationMs)) return null
         return ParsedExternalMedia(
             source = ScrobbleSource.SPOTIFY,
             artist = artist,
@@ -239,6 +250,7 @@ object MediaMetadataParser {
         val title = rawTitle.trim()
         if (artist.isBlank() || title.isBlank()) return null
         val album = TrackNormalizer.cleanAppleMusicAlbum(rawAlbum)
+        if (spokenEpisode(artist, title, rawAlbum.trim(), durationMs, byLength = false)) return null
         return ParsedExternalMedia(
             source = ScrobbleSource.APPLE_MUSIC,
             artist = artist,
@@ -433,13 +445,18 @@ object YoutubeMusicGate {
         return n.length in 1..60 && n.split(Regex("\\s+")).size <= 8 && !Regex("[:?|]|\\.\\.\\.|\u2026").containsMatchIn(n)
     }
 
+    /** Several names in one credit may be long together: "Floating Points, Pharoah Sanders & The London Symphony Orchestra". */
+    fun plausibleCredit(credit: String): Boolean = plausibleArtist(credit) || credit.length <= 120 && credit.split(Regex("\\s*[,&]\\s*")).let { l -> l.size > 1 && l.all { plausibleArtist(it) } }
+
     /**
      * Whether a stored play belongs in the figures. Older versions recorded some videos that are not music; those rows stay in
      * the history but do not count. A MusicBrainz id, or any player other than YouTube, is taken as music.
      */
     fun countsAsMusic(source: String, artist: String, title: String, recordingMbid: String): Boolean =
         recordingMbid.isNotBlank() || !source.contains("youtube", ignoreCase = true) ||
-            (plausibleArtist(artist) && !SPOKEN.containsMatchIn(title))
+            (plausibleCredit(artist) && !SPOKEN.containsMatchIn(title))
+
+    fun isSpokenTitle(title: String) = SPOKEN.containsMatchIn(title)
 
     /** "(Official Video)" and similar tags are not part of the track name. */
     fun cleanTitle(title: String): String = title.replace(TITLE_NOISE, "").trim().ifBlank { title.trim() }

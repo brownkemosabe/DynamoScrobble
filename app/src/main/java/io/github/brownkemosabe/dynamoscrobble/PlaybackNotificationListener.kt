@@ -161,7 +161,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
                     if (src == ScrobbleSource.POWERAMP) {
                         val pArt = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
                         val pAlb = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
-                        ArtworkRepository.get(this@PlaybackNotificationListener).captureMediaMetadataArt(pArt, pAlb, metadata)
+                        ArtworkRepository.get(this@PlaybackNotificationListener).captureMediaMetadataArt(pArt, pAlb, metadata, keep = true)
                         return
                     }
                     dispatchExternalMediaState(src, pkg, metadata, ctrl.playbackState)
@@ -173,7 +173,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
                             val m = ctrl.metadata
                             val pArt = m?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
                             val pAlb = m?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
-                            ArtworkRepository.get(this@PlaybackNotificationListener).captureMediaMetadataArt(pArt, pAlb, m)
+                            ArtworkRepository.get(this@PlaybackNotificationListener).captureMediaMetadataArt(pArt, pAlb, m, keep = true)
                             wakeScrobblerService()
                         } else if (state?.state != AndroidPlaybackState.STATE_BUFFERING && ForegroundService.isRunningNow) {
                             // Poweramp's own stop broadcast can be missed (force-stop, crash). Tell the service so it can sleep.
@@ -265,7 +265,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
             if (ForegroundService.isRunningNow) sendExternalPaused(source)
             return
         }
-        ArtworkRepository.get(this).captureMediaMetadataArt(parsed.artist, parsed.album, metadata)
+        ArtworkRepository.get(this).captureMediaMetadataArt(parsed.artist, parsed.album, metadata, keep = PlayerCover.mayKeep(source))
         // A player reports its position only now and then; add what has played since, so an old report is not taken for a restart.
         val nowMs = android.os.SystemClock.elapsedRealtime()
         val sinceReport = pbState?.lastPositionUpdateTime?.takeIf { it > 0L && stateCode == AndroidPlaybackState.STATE_PLAYING }?.let { ((nowMs - it).coerceAtLeast(0L) * pbState.playbackSpeed).toLong() } ?: 0L

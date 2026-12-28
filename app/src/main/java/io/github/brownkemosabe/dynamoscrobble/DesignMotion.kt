@@ -36,11 +36,16 @@ object DesignMotion {
     /** Press feedback: the view settles to [scale] on touch and returns on release. Never consumes the touch. */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun pressFeedback(view: View, scale: Float = 0.98f) {
+        val wait = android.view.ViewConfiguration.getTapTimeout().toLong()
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {
+                // A scroll starts with a touch too. The view settles only once the finger has stayed; a quick tap gets a quick dip.
                 // The setting is read once per gesture, not on every MOVE of a fling.
-                MotionEvent.ACTION_DOWN -> if (animationsEnabled(v.context)) v.animate().scaleX(scale).scaleY(scale).setDuration(100L).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                MotionEvent.ACTION_DOWN -> if (animationsEnabled(v.context)) v.animate().scaleX(scale).scaleY(scale).setStartDelay(wait).setDuration(100L).start()
+                MotionEvent.ACTION_UP -> if (animationsEnabled(v.context) && v.scaleX == 1f && e.eventTime - e.downTime < wait) {
+                    v.animate().scaleX(scale).scaleY(scale).setStartDelay(0L).setDuration(60L).withEndAction { v.animate().scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(120L).start() }.start()
+                } else v.animate().scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(140L).start()
+                MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(if (v.scaleX == 1f) 0L else 140L).start()
             }
             false
         }
@@ -63,7 +68,7 @@ object DesignMotion {
             val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             repeat(3) {
                 val card = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                card.addView(bar(context, fill, px(96), px(96), px(12)))
+                card.addView(bar(context, fill, px(96), px(96), 0))
                 card.addView(bar(context, fill, px(84), px(12)).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = px(8) })
                 card.addView(bar(context, fill, px(56), px(10)).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = px(6) })
                 strip.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = px(12) })

@@ -120,7 +120,7 @@ object SpotifyImportParser {
                     parsed += 1
                     batch.add(row)
                     if (batch.size >= 500) {
-                        inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L)
+                        inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L, endStamped = true)
                         batch.clear()
                     }
                 }
@@ -128,7 +128,7 @@ object SpotifyImportParser {
             reader.endArray()
         }
         if (batch.isNotEmpty()) {
-            inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L)
+            inserted += db.insertHistoryBatch(batch, dedupWindowSec = 120L, endStamped = true)
         }
         return Triple(parsed, inserted, skipped)
     }

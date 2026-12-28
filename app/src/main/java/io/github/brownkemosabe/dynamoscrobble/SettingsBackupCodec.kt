@@ -118,6 +118,11 @@ object SettingsBackupCodec {
         "scrobble_apple_music" to PrefType.BOOLEAN,
         "preferred_streamer_pkg" to PrefType.STRING,
         "preferred_local_player_pkg" to PrefType.STRING,
+        "play_own_files_with" to PrefType.STRING,
+        "added_local_players" to PrefType.STRING_SET,
+        Marks.HEARTS to PrefType.STRING_SET,
+        Marks.SHELF to PrefType.STRING_SET,
+        Marks.SHELF_OFF to PrefType.STRING_SET,
         "accent_theme" to PrefType.STRING,
         "nav_bar_style" to PrefType.STRING,
         "nav_glass_frost" to PrefType.STRING,
@@ -135,6 +140,8 @@ object SettingsBackupCodec {
         "verified_username" to PrefType.STRING,
         "lfm_username" to PrefType.STRING,
         "discogs_username" to PrefType.STRING,
+        MusicMarks.NOT_MUSIC to PrefType.STRING_SET,
+        MusicMarks.IS_MUSIC to PrefType.STRING_SET,
     )
 
     /** SecurePrefs credential keys. Only these five are ever exported, never raw Keystore or SecurePrefs XML. */

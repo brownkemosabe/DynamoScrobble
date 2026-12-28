@@ -53,7 +53,7 @@
 
         <Preference
             app:key="default_local_player_row"
-            app:title="Default local music player"
-            app:summary="Always ask" />
+            app:title="Choose your music player"
+            app:summary="Known players work without setup" />
     </PreferenceCategory>
 </PreferenceScreen>

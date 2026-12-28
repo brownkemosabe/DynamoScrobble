@@ -22,7 +22,7 @@ data class DiveLink(val url: String, val label: String)
  */
 object DiveDeeperResolver {
     private const val UA = AppMeta.USER_AGENT
-    private val http = OkHttpClient.Builder()
+    private val http = AppHttp.builder()
         .callTimeout(6, TimeUnit.SECONDS)
         .build()
 

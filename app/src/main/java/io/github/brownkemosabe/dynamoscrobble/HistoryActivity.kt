@@ -2,7 +2,6 @@ package io.github.brownkemosabe.dynamoscrobble
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -102,12 +101,12 @@ class HistoryActivity : AppCompatActivity() {
 
         val dgToken = SecurePrefs.getSecret(this, "discogs_token")
         adapter = HistoryPageAdapter(
-            defaultAccentColor = accentColorFor(accentKey),
             artRepo = ArtworkRepository.get(this),
             scope = lifecycleScope,
             discogsToken = dgToken,
+            onDelete = ::askDelete,
         ) { row ->
-            showSongSheet(SongRef(row)) { launchTrack(row) }
+            showSongSheet(SongRef(row), onDelete = { askDelete(row) }) { launchTrack(row) }
         }
         val lm = LinearLayoutManager(this)
         rv.setHasFixedSize(true)
@@ -339,59 +338,88 @@ class HistoryActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchTrack(row: HistoryListenRow) {
+    private var deleting = false
+
+    /** Looks on the account first, so the question names exactly what will go. Nothing changes without a yes: it cannot be undone. */
+    private fun askDelete(row: HistoryListenRow) {
+        if (deleting) return
+        deleting = true
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val saved = prefs.getString("preferred_streamer_pkg", "").orEmpty()
-        if (saved.isNotBlank()) {
-            val pkg = if (saved == "WEB") null else saved
-            DiscoveryEngine.openInStreamerPackage(this, pkg, row.artist, row.title, row.album, row.spotifyUri)
-            return
-        }
-        val options = DiscoveryEngine.getInstalledStreamers(this)
-        val dialog = BottomSheetDialog(this)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(22))
-            setBackgroundColor(getColor(R.color.app_card))
-        }
-        root.addView(TextView(this).apply {
-            text = getString(R.string.ui_play, row.title)
-            setTextColor(getColor(R.color.app_text_primary))
-            textSize = 17f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
-        root.addView(TextView(this).apply {
-            text = row.artist
-            setTextColor(getColor(R.color.app_text_secondary))
-            textSize = 13f
-            setPadding(0, dp(2), 0, dp(12))
-        })
-        val rememberBox = CheckBox(this).apply {
-            text = getString(R.string.ui_remember_as_my_default_music_a)
-            setTextColor(getColor(R.color.app_text_secondary))
-            textSize = 13f
-        }
-        for (opt in options) {
-            val btn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = getString(R.string.ui_open_in, opt.label)
-                minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
-                }
-                setOnClickListener {
-                    if (rememberBox.isChecked) {
-                        prefs.edit().putString("preferred_streamer_pkg", opt.packageName ?: "WEB").apply()
-                    }
-                    dialog.dismiss()
-                    DiscoveryEngine.openInStreamerPackage(
-                        this@HistoryActivity, opt.packageName, row.artist, row.title, row.album, row.spotifyUri
-                    )
-                }
+        val user = prefs.getString("verified_username", "").orEmpty().trim()
+        val token = if (StartupGate.requireReady()) SecurePrefs.getSecret(this, "lb_token").trim() else ""
+        val account = if (user.isNotBlank() && token.isNotBlank()) DeletePlay.Account(token, user) else null
+        lifecycleScope.launch {
+            val note = launch { delay(500L); android.widget.Toast.makeText(this@HistoryActivity, R.string.del_checking, android.widget.Toast.LENGTH_SHORT).show() }
+            val (rows, listens) = withContext(Dispatchers.IO) {
+                val mine = db.samePlays(row)
+                val ids = mine.map { it.id }.toSet()
+                mine to if (account == null) emptyList() else runCatching { DeletePlay.find(account, mine, db.nearbyPlays(row).filter { it.id !in ids }) }.getOrNull()
             }
-            root.addView(btn)
+            note.cancel()
+            deleting = false
+            if (isFinishing || isDestroyed) return@launch
+            if (listens == null) { android.widget.Toast.makeText(this@HistoryActivity, R.string.del_unreachable, android.widget.Toast.LENGTH_LONG).show(); return@launch }
+            confirmDelete(row, rows, account, listens, prefs.getBoolean("enable_lastfm", false))
         }
-        root.addView(rememberBox)
-        showScrollableSheet(dialog, root)
     }
+
+    private fun confirmDelete(row: HistoryListenRow, rows: List<HistoryListenRow>, account: DeletePlay.Account?, listens: List<DeletePlay.Remote>, lastfm: Boolean) {
+        val whenPlayed = android.text.format.DateUtils.formatDateTime(this, row.listenedAt * 1000L,
+            android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_SHOW_YEAR)
+        val title = TextFix.line(row.title); val artist = TextFix.line(row.artist)
+        val clock = android.text.format.DateFormat.getTimeFormat(this)
+        val message = when {
+            account == null -> getString(R.string.del_phone_only, title, artist, whenPlayed)
+            listens.isEmpty() -> getString(R.string.del_none_there, title, artist, whenPlayed)
+            else -> getString(R.string.del_both, title, artist, whenPlayed,
+                resources.getQuantityString(R.plurals.del_listens, listens.size, listens.size, listens.sortedBy { it.listenedAt }.joinToString(", ") { clock.format(Date(it.listenedAt * 1000L)) }))
+        } + if (lastfm) "\n\n" + getString(R.string.del_lastfm) else ""
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.del_ask)
+            .setMessage(message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.del_confirm) { _, _ -> delete(rows, account, listens) }
+            .show()
+    }
+
+    private fun delete(rows: List<HistoryListenRow>, account: DeletePlay.Account?, listens: List<DeletePlay.Remote>) {
+        if (deleting) return
+        deleting = true
+        lifecycleScope.launch {
+            // Leaving the screen must not stop it half way between the account and the phone.
+            val outcome = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                runCatching {
+                    DeletePlay.run(account, listens) { remote ->
+                        ListenBrainzClient(java.io.File(filesDir, "scrobble_queue")).dropQueued { json -> rows.any { isThisPlay(json, it) } }
+                        db.deletePlays(rows, remote)
+                    }
+                }.getOrDefault(DeletePlay.Outcome.FAILED)
+            }
+            deleting = false
+            if (isFinishing || isDestroyed) return@launch
+            android.widget.Toast.makeText(this@HistoryActivity, when (outcome) {
+                DeletePlay.Outcome.BOTH -> R.string.del_done_both
+                DeletePlay.Outcome.PHONE_ONLY -> R.string.del_done_phone
+                DeletePlay.Outcome.NO_COPY -> R.string.del_done_no_copy
+                DeletePlay.Outcome.FAILED -> R.string.del_failed
+                DeletePlay.Outcome.PARTIAL -> R.string.del_partial
+            }, android.widget.Toast.LENGTH_LONG).show()
+            if (outcome != DeletePlay.Outcome.FAILED && outcome != DeletePlay.Outcome.PARTIAL) dropShown(rows.map { it.id }.toSet())
+        }
+    }
+
+    /** Takes the lines out where the listener is, without reading the list again from the top. */
+    private fun dropShown(ids: Set<Long>) {
+        loadedRows.removeAll { it.id in ids }
+        shownEntries.removeAll { it is HistoryEntry.Row && it.item.id in ids }
+        // A day with no plays left loses its heading.
+        for (i in shownEntries.indices.reversed()) if (shownEntries[i] is HistoryEntry.Day && shownEntries.getOrNull(i + 1) !is HistoryEntry.Row) shownEntries.removeAt(i)
+        totalMatching = (totalMatching - ids.size).coerceAtLeast(loadedRows.size)
+        showCount()
+        submitShown(scrollToTop = false)
+    }
+
+    private fun launchTrack(row: HistoryListenRow) = launchTrackWithPreference(row.artist, row.title, row.album, row.spotifyUri)
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -401,14 +429,6 @@ class HistoryActivity : AppCompatActivity() {
         "crimson" -> R.style.ThemeOverlay_Dynamo_Crimson
         "violet" -> R.style.ThemeOverlay_Dynamo_Violet
         else -> R.style.ThemeOverlay_Dynamo_Amber
-    }
-
-    private fun accentColorFor(key: String): Int = when (key) {
-        "emerald" -> 0xFF1DB954.toInt()
-        "cyan" -> 0xFF38BDF8.toInt()
-        "crimson" -> 0xFFFB7185.toInt()
-        "violet" -> 0xFFA78BFA.toInt()
-        else -> 0xFFF0834B.toInt()
     }
 
     companion object {
@@ -427,10 +447,10 @@ sealed class HistoryEntry {
 }
 
 private class HistoryPageAdapter(
-    private val defaultAccentColor: Int,
     private val artRepo: ArtworkRepository,
     private val scope: kotlinx.coroutines.CoroutineScope,
     private val discogsToken: String,
+    private val onDelete: (HistoryListenRow) -> Unit,
     private val onClick: (HistoryListenRow) -> Unit,
 ) : ListAdapter<HistoryEntry, RecyclerView.ViewHolder>(DIFF) {
 
@@ -449,9 +469,9 @@ private class HistoryPageAdapter(
             DayVH(TextView(parent.context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 setPadding(0, (18 * d).toInt(), 0, (6 * d).toInt())
-                textSize = 13f
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                setTextColor(parent.context.getColor(R.color.app_text_secondary))
+                textSize = 20f
+                typeface = DISPLAY_FACE
+                setTextColor(parent.context.getColor(R.color.app_text_primary))
                 ViewCompat.setAccessibilityHeading(this, true)
             })
         } else {
@@ -482,14 +502,11 @@ private class HistoryPageAdapter(
 
     private inner class RowVH(view: View) : RecyclerView.ViewHolder(view) {
         private val art: android.widget.ImageView = view.findViewById(R.id.iv_hist_art)
-        private val dot: View = view.findViewById(R.id.view_hist_dot)
         private val title: TextView = view.findViewById(R.id.tv_hist_title)
         private val sub: TextView = view.findViewById(R.id.tv_hist_sub)
         private val time: TextView = view.findViewById(R.id.tv_hist_time)
 
-        private val dotShape = GradientDrawable().apply { shape = GradientDrawable.OVAL }
-
-        init { dot.background = dotShape; DesignMotion.pressFeedback(view) }
+        init { DesignMotion.pressFeedback(view) }
 
         fun bind(e: HistoryEntry.Row) {
             val r = e.item
@@ -500,25 +517,15 @@ private class HistoryPageAdapter(
                 artist = r.artist,
                 albumOrTitle = r.album.ifBlank { r.title },
                 discogsToken = discogsToken,
-                cornerRadiusDp = 8,
                 hints = ArtHints(r.spotifyUri, r.recordingMbid, r.releaseMbid, albumKnown = r.album.isNotBlank(), track = r.title),
             )
-            val badgeColor = when {
-                r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
-                LocalPlayers.isLocalLabel(r.source) -> 0xFFF0834B.toInt()
-                r.source.contains("YouTube", true) -> 0xFFFF4B4B.toInt()
-                r.source.contains("TuneIn", true) -> 0xFFA78BFA.toInt()
-                r.source.contains("Last", true) -> 0xFFEF4444.toInt()
-                r.source.contains("Apple", true) -> 0xFFFB7185.toInt()
-                else -> defaultAccentColor
-            }
-            dotShape.setColor(badgeColor)
             title.text = e.title
-            // The dot is colour-coded; this gives it a non-colour cue for screen readers.
-            dot.contentDescription = itemView.context.getString(R.string.a11y_played_from, e.source)
             sub.text = e.sub
             time.text = e.time
             itemView.setOnClickListener { onClick(r) }
+            itemView.setOnLongClickListener { onDelete(r); true }
+            ViewCompat.replaceAccessibilityAction(itemView, androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                itemView.context.getString(R.string.del_button), null)
         }
     }
 

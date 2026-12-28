@@ -1,6 +1,5 @@
 package io.github.brownkemosabe.dynamoscrobble
 
-import java.util.Calendar
 import java.util.Locale
 
 data class CountShare(
@@ -15,6 +14,16 @@ data class TopTrackSummary(
     val count: Int,
     val spotifyUri: String,
     val recordingMbid: String,
+    val album: String = "",
+)
+
+data class TopAlbumSummary(
+    val artist: String,
+    val album: String,
+    val count: Int,
+    val spotifyUri: String = "",
+    val recordingMbid: String = "",
+    val releaseMbid: String = "",
 )
 
 data class TrendsReport(
@@ -37,7 +46,18 @@ data class TrendsReport(
     val dailyCounts: List<Pair<Long, Int>> = emptyList(),
     val taggedListens: Int = 0,
     val artistsByPlays: List<String> = emptyList(),
-)
+    val topAlbums: List<TopAlbumSummary> = emptyList(),
+) {
+    /** For "Records you return to"; worked out after the report is on screen. */
+    var returns: ReturnsLedger? = null
+        internal set
+    /** How many genres in all; [genres] holds only the first ten. */
+    var genreCount: Int = 0
+        internal set
+    /** Plays that name their player; [players] holds only the first six. */
+    var playerPlays: Int = 0
+        internal set
+}
 
 data class EvolutionSnapshot(
     val deltaElectricX: Double,
@@ -72,6 +92,12 @@ object TrendsCalculator {
         enaoLookup: (List<String>) -> EnaoCoord? = { null },
     ): TrendsReport = computeStream(rows.asSequence(), artistTags, pillars, enaoLookup)
 
+    /** What an artist's tags stand for. */
+    private class ArtistFacts(val tags: List<String>, val enao: EnaoCoord?, val genres: List<String>, val styles: List<String>) {
+        /** Pillar and theme by the player heard on. */
+        val groups = HashMap<String, Pair<String, String>>(2)
+    }
+
     /**
      * Same report from a stream of rows, read once. Lets Trends cover a whole history of any size straight from the
      * database cursor, with no row cap (a cap silently drops the oldest listens from "All time").
@@ -86,8 +112,6 @@ object TrendsCalculator {
         var totalMs = 0L
         val artistCounts = mutableMapOf<String, Int>()
         val artistDisplay = mutableMapOf<String, String>()
-        val trackCounts = mutableMapOf<String, Int>()
-        val trackSample = mutableMapOf<String, HistoryListenRow>()
         val playerCounts = mutableMapOf<String, Int>()
         val pillarCounts = mutableMapOf<String, Int>()
         val themeCounts = mutableMapOf<String, Int>()
@@ -99,75 +123,64 @@ object TrendsCalculator {
         var sumEnaoX = 0.0
         var sumEnaoY = 0.0
         var enaoSamples = 0
-        val cal = Calendar.getInstance()
-        val artistEnaoMemo = HashMap<String, EnaoCoord?>(256)
-        val artistPillarMemo = HashMap<String, String>(256)
-        val artistThemeMemo = HashMap<String, String>(256)
-        val splitMemo = HashMap<String, Pair<List<String>, List<String>>>(256)
+        val plainArtists = HashMap<String, ArtistFacts>(256)
+        val taggedArtists = HashMap<List<String>, HashMap<String, ArtistFacts>>()
+        val playerOf = HashMap<String, String>()
+        val playerOfSpotify = HashMap<String, String>()
         var tagged = 0
+        val albumPlays = HashMap<String, HashMap<String, AlbumPlays>>()
+        var lastAlbum: AlbumPlays? = null
+        val songIds = HashMap<String, Int>()
+        val songs = LinkedHashMap<String, ReturnsLedger.SongDays>()
+        val sittings = SittingFinder()
+        var withoutAlbum = 0
 
         for (r in rows) {
             total += 1
-            if (r.listenedAt > 0L) { val local = r.listenedAt + tz.getOffset(r.listenedAt * 1000L) / 1000L; val day = local - Math.floorMod(local, 86_400L); dayCounts[day] = (dayCounts[day] ?: 0) + 1 }
+            var today = Long.MIN_VALUE
+            var hour = 0
+            if (r.listenedAt > 0L) { val local = r.listenedAt + tz.getOffset(r.listenedAt * 1000L) / 1000L; val day = local - Math.floorMod(local, 86_400L); today = Math.floorDiv(local, 86_400L); hour = (Math.floorMod(local, 86_400L) / 3_600L).toInt(); dayCounts[day] = (dayCounts[day] ?: 0) + 1 }
             totalMs += if (r.durationMs > 0L) r.durationMs else 210_000L
             artistCounts[r.normArtist] = (artistCounts[r.normArtist] ?: 0) + 1
             artistDisplay.putIfAbsent(r.normArtist, r.artist)
 
             val tKey = "${r.normArtist}|${r.normTitle}"
-            trackCounts[tKey] = (trackCounts[tKey] ?: 0) + 1
-            val prev = trackSample[tKey]
-            if (prev == null || (prev.spotifyUri.isEmpty() && r.spotifyUri.isNotEmpty()) ||
-                (prev.recordingMbid.isEmpty() && r.recordingMbid.isNotEmpty())
-            ) {
-                trackSample[tKey] = r
-            }
+            songs.getOrPut(tKey) { ReturnsLedger.SongDays(r) }.add(r, today)
 
-            val attributedPlayer = normalizeAttributedPlayer(r)
+            if (r.album.isNotBlank()) {
+                val same = lastAlbum?.takeIf { it.sample.album == r.album && it.sample.releaseMbid == r.releaseMbid && it.sample.normArtist == r.normArtist }
+                    ?: albumPlays.getOrPut(r.normArtist) { HashMap(4) }.getOrPut(r.album + "\u0000" + r.releaseMbid) { AlbumPlays(r) }
+                same.add(today, songIds.getOrPut(r.normTitle) { songIds.size }, r.listenedAt)
+                lastAlbum = same
+            } else withoutAlbum++
+            sittings.add(r)
+
+            val fromSpotify = r.spotifyUri.isNotEmpty() && "spotify" in r.spotifyUri.lowercase(Locale.US)
+            val names = if (fromSpotify) playerOfSpotify else playerOf
+            val attributedPlayer = names.getOrPut(r.source) { normalizeAttributedPlayer(r).orEmpty() }.ifEmpty { null }
             if (attributedPlayer != null) {
                 playerCounts[attributedPlayer] = (playerCounts[attributedPlayer] ?: 0) + 1
             }
             val src = attributedPlayer ?: r.source
 
-            val cached = artistTags[r.normArtist]
-            val combinedTags = ((cached?.tags ?: emptyList()) + r.genres).distinct()
-            val memoKey = "${r.normArtist}|$src|${r.genres.joinToString(",")}"
-            val enaoMemoKey = "${r.normArtist}|${r.genres.joinToString(",")}"
-            // containsKey, not getOrPut: "no coordinate" is an answer worth remembering too.
-            if (!artistEnaoMemo.containsKey(enaoMemoKey)) {
-                artistEnaoMemo[enaoMemoKey] = if (cached?.enaoX != null && cached.enaoY != null) {
-                    EnaoCoord(cached.enaoX, cached.enaoY, cached.enaoCluster.removeSuffix("|dg"))
-                } else {
-                    enaoLookup(combinedTags)
-                }
+            // Tags belong to the artist, so they are worked out once per artist (and per set of tags stored with the play).
+            val artist = (if (r.genres.isEmpty()) plainArtists else taggedArtists.getOrPut(r.genres) { HashMap() }).getOrPut(r.normArtist) {
+                val cached = artistTags[r.normArtist]
+                val tags = ((cached?.tags ?: emptyList()) + r.genres).distinct()
+                val (broad, specific) = TagEnrichmentEngine.splitGenresAndStyles(tags)
+                ArtistFacts(tags, if (cached?.enaoX != null && cached.enaoY != null) EnaoCoord(cached.enaoX, cached.enaoY, cached.enaoCluster.removeSuffix("|dg")) else enaoLookup(tags), broad.take(3), specific.take(4))
             }
-            val enao = artistEnaoMemo[enaoMemoKey]
-            if (enao != null) {
-                sumEnaoX += enao.x
-                sumEnaoY += enao.y
-                enaoSamples += 1
-            }
-
-            val pillar = artistPillarMemo.getOrPut(memoKey) {
-                TagEnrichmentEngine.derivePillar(combinedTags, r.genres, enao, pillars, src)
+            artist.enao?.let { sumEnaoX += it.x; sumEnaoY += it.y; enaoSamples += 1 }
+            val (pillar, theme) = artist.groups.getOrPut(src) {
+                TagEnrichmentEngine.derivePillar(artist.tags, r.genres, artist.enao, pillars, src) to TagEnrichmentEngine.deriveTheme(artist.tags, artist.enao, src)
             }
             pillarCounts[pillar] = (pillarCounts[pillar] ?: 0) + 1
-
-            val theme = artistThemeMemo.getOrPut(memoKey) {
-                TagEnrichmentEngine.deriveTheme(combinedTags, enao, src)
-            }
             themeCounts[theme] = (themeCounts[theme] ?: 0) + 1
+            if (artist.genres.isNotEmpty()) tagged += 1
+            for (g in artist.genres) genreCounts[g] = (genreCounts[g] ?: 0) + 1
+            for (st in artist.styles) styleCounts[st] = (styleCounts[st] ?: 0) + 1
 
-            val (broadGenres, specificStyles) = splitMemo.getOrPut(enaoMemoKey) { TagEnrichmentEngine.splitGenresAndStyles(combinedTags) }
-            if (broadGenres.isNotEmpty()) tagged += 1
-            for (g in broadGenres.take(3)) {
-                genreCounts[g] = (genreCounts[g] ?: 0) + 1
-            }
-            for (st in specificStyles.take(4)) {
-                styleCounts[st] = (styleCounts[st] ?: 0) + 1
-            }
-
-            cal.timeInMillis = r.listenedAt * 1000L
-            hourCounts[cal.get(Calendar.HOUR_OF_DAY)] += 1
+            hourCounts[hour] += 1
         }
 
         if (total == 0) {
@@ -184,10 +197,13 @@ object TrendsCalculator {
             CountShare(artistDisplay[k] ?: k, v, pctOf(v, total))
         }
 
-        val topTracks = trackCounts.entries.filter { e -> trackSample[e.key]?.let { TrendsQa.realTrack(it.artist, it.title) } == true }.sortedByDescending { it.value }.take(10).mapNotNull { (k, v) ->
-            val s = trackSample[k] ?: return@mapNotNull null
-            TopTrackSummary(s.artist, s.title, v, s.spotifyUri, s.recordingMbid)
+        val topTracks = songs.values.filter { TrendsQa.realTrack(it.best.artist, it.best.title) }.sortedByDescending { it.plays }.take(10).map { t ->
+            val b = t.best
+            TopTrackSummary(b.artist, b.title, t.plays, b.spotifyUri, b.recordingMbid, TextFix.line(b.album))
         }
+
+        val groups = lazy { AlbumGroups(albumPlays.values.flatMap { it.values }) }
+        val topAlbums = groups.value.top(6).map { a -> a.sample.let { TopAlbumSummary(TextFix.line(it.artist), TextFix.line(it.album), a.plays, it.spotifyUri, it.recordingMbid, it.releaseMbid) } }
 
         val attributedTotal = playerCounts.values.sum().coerceAtLeast(1)
         val playersList = playerCounts.entries.sortedByDescending { it.value }.take(6).map { (k, v) ->
@@ -197,8 +213,8 @@ object TrendsCalculator {
         return TrendsReport(
             totalListens = total,
             totalHours = totalMs / 3_600_000.0,
-            uniqueArtists = artistCounts.size,
-            uniqueTracks = trackCounts.size,
+            uniqueArtists = artistCounts.keys.count { TrendsQa.realNormalized(it) },
+            uniqueTracks = songs.size,
             pillars = toShares(pillarCounts, 10),
             themes = toShares(themeCounts, 6),
             genres = toShares(genreCounts, 10),
@@ -212,8 +228,9 @@ object TrendsCalculator {
             avgEnaoY = if (enaoSamples > 0) sumEnaoY / enaoSamples else null,
             dailyCounts = dayCounts.entries.map { it.key to it.value },
             taggedListens = tagged,
+            topAlbums = topAlbums,
             artistsByPlays = artistCounts.entries.filter { TrendsQa.realName(artistDisplay[it.key] ?: it.key) }.sortedByDescending { it.value }.take(60).mapNotNull { artistDisplay[it.key] },
-        )
+        ).also { it.genreCount = genreCounts.size; it.playerPlays = playerCounts.values.sum(); it.returns = ReturnsLedger(groups, songs, withoutAlbum, sittings.result()) }
     }
 
     fun computeEvolution(

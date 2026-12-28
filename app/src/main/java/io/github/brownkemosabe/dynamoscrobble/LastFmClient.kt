@@ -207,7 +207,7 @@ class LastFmClient(
     companion object {
         const val FOURTEEN_DAYS_SEC = 14L * 24L * 3600L
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = AppHttp.builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS)

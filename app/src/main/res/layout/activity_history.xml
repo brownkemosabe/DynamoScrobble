@@ -40,10 +40,11 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-condensed"
+                android:textStyle="bold"
                 android:text="@string/history_title"
                 android:textColor="@color/app_text_primary"
-                android:textSize="19sp" />
+                android:textSize="20sp" />
 
             <TextView
                 android:id="@+id/tv_history_count"
@@ -106,7 +107,7 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_hist_all"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Dynamo.Chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true"
@@ -114,42 +115,42 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_hist_local"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Dynamo.Chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/history_src_local" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_hist_spotify"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Dynamo.Chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/history_src_spotify" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_hist_ytm"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Dynamo.Chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/history_src_ytm" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_hist_tunein"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Dynamo.Chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/history_src_tunein" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_hist_lastfm"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Dynamo.Chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/history_src_lastfm" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_hist_apple"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Dynamo.Chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/history_src_apple" />
@@ -204,7 +205,7 @@
                 android:paddingEnd="12dp"
                 android:paddingBottom="6dp"
                 android:textColor="@color/app_text_primary"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>

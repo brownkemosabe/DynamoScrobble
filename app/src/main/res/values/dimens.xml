@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Trends: one gap between sections, one from a heading to what it names -->
+    <dimen name="gap_section">32dp</dimen>
+    <dimen name="gap_section_with_button">20dp</dimen>
+    <dimen name="gap_heading">12dp</dimen>
+    <dimen name="gap_small">4dp</dimen>
+</resources>

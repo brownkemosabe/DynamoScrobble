@@ -28,7 +28,7 @@ object ReleaseAbout {
 
     /** True when the text last resolved for this pick came from Discogs. */
     fun fromDiscogs(pick: DiscoveryPick): Boolean = keyFor(pick) in discogsKeys
-    private val http = OkHttpClient.Builder()
+    private val http = AppHttp.builder()
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
 
     /** Whether the sheet should look up artist text at all: only for artist picks. */

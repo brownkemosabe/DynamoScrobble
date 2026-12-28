@@ -1,0 +1,141 @@
+package io.github.brownkemosabe.dynamoscrobble
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.preference.PreferenceManager
+
+/**
+ * The one rule for what counts as music, for every source and every figure. It never deletes a play: what it leaves out stays in the
+ * history. Not being on MusicBrainz is never a reason to leave something out, or small and local bands would vanish.
+ */
+object MusicRule {
+    /** What is known about one artist or channel across the whole history. */
+    data class Channel(val artist: String, val name: String, val plays: Int, val videoPlays: Int, val matched: Boolean, val spokenTitles: Int,
+        /** Plays left out one by one because of their own title or name. */ val leftOutSingly: Int = 0) {
+        /** The answer without the listener: the channel is spoken, or not one of its plays counts. */
+        val music get() = !isSpokenChannel(this) && leftOutSingly < plays
+    }
+
+    private val PODCAST = Regex("\\bpodcasts?\\b", RegexOption.IGNORE_CASE)
+    private val SPOKEN_APPS = listOf("podcast", "audible", "castbox", "pocketcasts", "antennapod", "audiobook")
+    private val VIDEO_APPS = listOf("netflix", "primevideo", "amazon.avod", "hotstar", "disney", "hbomax", "hulu")
+
+    fun isVideoSite(source: String) = source.contains("youtube", ignoreCase = true)
+
+    /** An app for talk or films. Its plays count only with a MusicBrainz id. */
+    fun spokenApp(source: String) = source.lowercase(java.util.Locale.US).let { s -> SPOKEN_APPS.any { it in s } || VIDEO_APPS.any { it in s } }
+
+    fun episodeLink(uri: String) = uri.contains("episode", ignoreCase = true) || uri.contains("spotify:show", ignoreCase = true) || uri.contains("/show/", ignoreCase = true)
+
+    /**
+     * A video channel is left out whole when none of its plays was ever matched to a recording and it either calls itself a podcast or
+     * has at least two different titles that are clearly spoken. One such title proves nothing.
+     */
+    fun isSpokenChannel(c: Channel) = c.videoPlays > 0 && !c.matched && (PODCAST.containsMatchIn(c.name) || c.spokenTitles >= 2)
+
+    fun spokenTitle(title: String) = YoutubeMusicGate.isSpokenTitle(title)
+}
+
+/** The listener's own word on a channel or artist, which beats every rule. Kept in the settings backup. */
+object MusicMarks {
+    const val NOT_MUSIC = "not_music_artists"
+    const val IS_MUSIC = "is_music_artists"
+
+    enum class Mark { NONE, MUSIC, NOT_MUSIC }
+
+    private fun prefs(c: Context) = PreferenceManager.getDefaultSharedPreferences(c)
+    fun notMusic(c: Context): Set<String> = prefs(c).getStringSet(NOT_MUSIC, null).orEmpty().toSet()
+    fun music(c: Context): Set<String> = prefs(c).getStringSet(IS_MUSIC, null).orEmpty().toSet()
+    fun of(c: Context, normArtist: String) = when (normArtist) { in notMusic(c) -> Mark.NOT_MUSIC; in music(c) -> Mark.MUSIC; else -> Mark.NONE }
+
+    fun set(c: Context, normArtist: String, mark: Mark) {
+        if (normArtist.isBlank()) return
+        prefs(c).edit()
+            .putStringSet(NOT_MUSIC, if (mark == Mark.NOT_MUSIC) notMusic(c) + normArtist else notMusic(c) - normArtist)
+            .putStringSet(IS_MUSIC, if (mark == Mark.MUSIC) music(c) + normArtist else music(c) - normArtist).apply()
+        DynamoDbHelper.get(c).marksChanged()
+    }
+}
+
+/**
+ * The plays left out of the figures, by row id, in a small table of their own so every query can ask the same question. The history
+ * itself is never changed.
+ */
+internal class LeftOutPlays(private val context: Context) {
+    @Volatile private var ids: Set<Long> = emptySet()
+    @Volatile private var madeFor: String = ""
+
+    fun ids(db: SQLiteDatabase, version: Long): Set<Long> {
+        val want = "$version|${MusicMarks.notMusic(context).hashCode()}|${MusicMarks.music(context).hashCode()}"
+        if (want == madeFor) return ids
+        synchronized(this) {
+            if (want == madeFor) return ids
+            val found = find(db, MusicMarks.notMusic(context), MusicMarks.music(context))
+            // Written only when something changed. Storage that is full must not take the figures down: it is tried again next time.
+            try {
+                db.execSQL(DDL)
+                val stored = HashSet<Long>().also { s -> db.rawQuery("SELECT id FROM left_out_plays", null).use { c -> while (c.moveToNext()) s.add(c.getLong(0)) } }
+                if (found != stored) {
+                    db.beginTransaction()
+                    try {
+                        db.execSQL("DELETE FROM left_out_plays")
+                        db.compileStatement("INSERT OR IGNORE INTO left_out_plays(id) VALUES (?)").use { st -> for (id in found) { st.bindLong(1, id); st.executeInsert() } }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                }
+            } catch (e: android.database.sqlite.SQLiteException) {
+                android.util.Log.w("Trends", "left-out plays not stored: ${e.javaClass.simpleName}")
+                ids = found
+                return found
+            }
+            ids = found
+            madeFor = want
+            return found
+        }
+    }
+
+    companion object {
+        const val DDL = "CREATE TABLE IF NOT EXISTS left_out_plays (id INTEGER PRIMARY KEY)"
+        /** Goes into the WHERE of every query behind a figure. */
+        const val COUNTS = "scrobble_history.id NOT IN (SELECT id FROM left_out_plays)"
+
+        /** Every channel heard on a video site, with what its plays say about it. */
+        fun channels(db: SQLiteDatabase): List<MusicRule.Channel> {
+            class C(val name: String) { var plays = 0; var video = 0; var matched = false; var single = 0; val spoken = HashSet<String>() }
+            val all = HashMap<String, C>()
+            db.rawQuery("SELECT norm_artist, artist, title, norm_title, source, recording_mbid FROM scrobble_history WHERE norm_artist IN " +
+                "(SELECT norm_artist FROM scrobble_history WHERE source LIKE '%youtube%') ORDER BY listened_at DESC", null).use { c ->
+                while (c.moveToNext()) {
+                    val e = all.getOrPut(c.getString(0)) { C(c.getString(1)) }
+                    e.plays++
+                    if (MusicRule.isVideoSite(c.getString(4))) { e.video++; if (MusicRule.spokenTitle(c.getString(2))) e.spoken.add(c.getString(3)) }
+                    if (c.getString(5).isNotBlank()) e.matched = true
+                    else if (!YoutubeMusicGate.countsAsMusic(c.getString(4), c.getString(1), c.getString(2), "")) e.single++
+                }
+            }
+            return all.map { (a, e) -> MusicRule.Channel(a, e.name, e.plays, e.video, e.matched, e.spoken.size, e.single) }
+        }
+
+        fun find(db: SQLiteDatabase, notMusic: Set<String>, music: Set<String>): Set<Long> {
+            val out = HashSet<Long>()
+            val whole = notMusic + channels(db).filter { MusicRule.isSpokenChannel(it) }.map { it.artist }.filter { it !in music }
+            for (a in whole) db.rawQuery("SELECT id FROM scrobble_history WHERE norm_artist = ?", arrayOf(a)).use { c -> while (c.moveToNext()) out.add(c.getLong(0)) }
+            // Single plays with a sign of their own: a video that is not music, an episode link, an app for talk or films.
+            val sources = db.rawQuery("SELECT DISTINCT source FROM scrobble_history", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+                .filter { MusicRule.isVideoSite(it) || MusicRule.spokenApp(it) }
+            val inList = sources.joinToString(",") { SQLiteDatabaseText.quote(it) }.ifEmpty { "''" }
+            db.rawQuery("SELECT id, source, artist, title, spotify_uri, norm_artist FROM scrobble_history WHERE recording_mbid = '' AND (source IN ($inList) OR spotify_uri LIKE '%episode%' OR spotify_uri LIKE '%show%')", null).use { c ->
+                while (c.moveToNext()) {
+                    if (c.getString(5) in music) continue
+                    val s = c.getString(1)
+                    if (MusicRule.spokenApp(s) || MusicRule.episodeLink(c.getString(4)) || !YoutubeMusicGate.countsAsMusic(s, c.getString(2), c.getString(3), "")) out.add(c.getLong(0))
+                }
+            }
+            return out
+        }
+    }
+}
+
+private object SQLiteDatabaseText { fun quote(s: String): String = android.database.DatabaseUtils.sqlEscapeString(s) }

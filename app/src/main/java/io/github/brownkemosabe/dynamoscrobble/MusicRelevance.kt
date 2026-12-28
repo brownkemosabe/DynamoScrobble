@@ -235,6 +235,19 @@ object ArtistGenre {
     }
 }
 
+/** The genre on a Discover card: the artist's own, never that of the artist it was recommended from. Blank when it is not known. */
+object CardGenre {
+    fun artist(p: DiscoveryPick): String = if (p.entityType == "history") HistoryKinds.personName(p.artist) else p.artist
+
+    fun of(p: DiscoveryPick, tagsOf: (String) -> List<String>?, canonGenreByKey: Map<String, String>): String =
+        // An event's headline is not an artist: "Kiss" the single is not the band.
+        if (p.entityType == "history" && p.kind != "Birthday" && p.kind != "Death" && p.artist == p.title) ""
+        else ArtistGenre.resolve(artist(p), tagsOf, canonGenreByKey).ifBlank { GenreVocab.fromTags(p.styles) }
+
+    /** Worth a lookup: it has no genre of its own, and it is about a musician rather than an event. */
+    fun wanted(p: DiscoveryPick): Boolean = p.genres.isEmpty() && (p.entityType != "history" || p.kind == "Birthday" || p.kind == "Death")
+}
+
 /** Mix rule for Today in Music History. */
 object HistoryMix {
     /** If the capped list would hold fewer than this many entries, people (births and deaths) may fill it up to [PEOPLE_FILL_MAX]. */

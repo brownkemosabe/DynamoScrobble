@@ -58,7 +58,7 @@ import io.github.brownkemosabe.dynamoscrobble.SettingsActivity.SettingsFragment
 private fun SettingsActivity.trendsStamp(rangeDays: Int): String {
     val now = System.currentTimeMillis() / 1000L
     val localNow = now + java.util.TimeZone.getDefault().getOffset(now * 1000L) / 1000L
-    return "$rangeDays|${db.historyCount()}|${db.latestHistoryTs()}|${TrendsCacheKey.hourBucketFor(rangeDays, localNow)}"
+    return "$rangeDays|${db.historyStamp()}|${java.util.TimeZone.getDefault().id}|${TrendsCacheKey.hourBucketFor(rangeDays, localNow)}"
 }
 
 /** While Trends is on screen, redraws it as soon as a play has been added since the last draw. Cheap when nothing changed. */
@@ -71,30 +71,48 @@ internal fun SettingsActivity.refreshTrendsIfStale() {
     }
 }
 
+/** Three lines at most, and none that repeats the top artists or the clock on the same page. */
+internal fun shortPalette(text: String) = text.split("\n").map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("On repeat this week") && !it.startsWith("Most of your listening") }.take(3).joinToString("\n")
+
 /** Ranges whose artists have been looked up in this run of the app. */
 private val trendsEnrichedRanges = java.util.Collections.synchronizedSet(HashSet<Int>())
 
 /** New-artist counts already worked out, by the state of the history they were read from. */
 private val trendsNewArtists = object : java.util.concurrent.ConcurrentHashMap<String, Int>() {}
 
+/** Draws one section if what it shows has changed, then lets a frame through so a full redraw never blocks a scroll. */
+private suspend fun SettingsActivity.trendsSection(host: android.view.ViewGroup, content: Any, draw: () -> Unit) {
+    if (host.childCount > 0 && trendsDrawn[host.id] == content) { ArtworkRepository.get(this).retryMissing(host); return }
+    draw()
+    trendsDrawn[host.id] = content
+    kotlinx.coroutines.android.awaitFrame()
+}
+
 internal fun SettingsActivity.renderTrends() {
     renderTrendsJob?.cancel()
+    renderProfileCard() // beside the report, not after it
     findViewById<TextView>(R.id.btn_throwbacks_shuffle).setTextColor(currentAccentColor())
     val first = lastTrendsRender == null
     val otherRange = lastTrendsRenderRange != selectedTrendsRangeDays
     if (first) showTrendsLoadingPlaceholders() else tvTrendsSyncStatus.text = getString(R.string.trends_updating)
     renderTrendsJob = lifecycleScope.launch {
+        val page = this
         // A range that is ready at once replaces the old one directly. Blanking the page first made every change of range blink.
         val blank = if (!first && otherRange) launch { kotlinx.coroutines.delay(160L); showTrendsLoadingPlaceholders() } else null
         val rangeDays = selectedTrendsRangeDays
         var stamp = ""
         var newArtists = -1
-        val (triple, throwbacks) = withContext(Dispatchers.IO) {
+        var genreGroups = emptySet<String>()
+        var version = 0L
+        lateinit var throwbacksD: kotlinx.coroutines.Deferred<List<DiscoveryPick>>
+        val triple = withContext(Dispatchers.IO) {
             ensureActive()
+            version = db.historyVersion.value
             val now = System.currentTimeMillis() / 1000L
             tagEngine.purgeLegacyTags() // before reading, so old tags are never drawn and then taken away
             val tagsMap = db.getAllArtistTagsMap()
             val pillars = db.getUserPillars()
+            genreGroups = pillars.map { it.name }.toSet()
             stamp = trendsStamp(rangeDays) // read first: a play that lands during the work triggers another draw
             val histCount = db.historyCount()
             // Buckets and reuse follow the phone's clock, so yesterday's window is not kept past local midnight.
@@ -104,23 +122,22 @@ internal fun SettingsActivity.renderTrends() {
                 rangeDays = rangeDays,
                 historyCount = histCount,
                 newestListenedAt = db.latestHistoryTs(),
-                tagCount = tagsMap.size,
+                tagCount = tagsMap.hashCode(),
                 pillarsHash = pillars.hashCode(),
                 hourBucket = TrendsCacheKey.hourBucketFor(rangeDays, localNow),
+                state = "${db.historyVersion.value}|${java.util.TimeZone.getDefault().id}",
             )
-            // Throwbacks are a whole-history pick: reuse them unless the shuffle seed or the history changed.
-            // Worked out alongside the report, so the screen does not wait for one and then the other.
-            val picksD = async {
-                if (throwbackSeed == cachedThrowbacksSeed && histCount == cachedThrowbacksCount && today == cachedThrowbacksDay) {
-                    cachedThrowbacks
-                } else {
-                    discoveryEngine.generateLocalPicks(throwbackSeed).also {
-                        cachedThrowbacks = it
-                        cachedThrowbacksSeed = throwbackSeed
-                        cachedThrowbacksCount = histCount
-                        cachedThrowbacksDay = today
-                    }
-                }
+            // Throwbacks search the whole history: reuse them unless the shuffle seed or the history changed. They stand last on the
+            // page and are drawn when they are ready; nothing above waits for them.
+            val seed = throwbackSeed; val forVersion = version
+            throwbacksD = page.async(Dispatchers.IO) {
+                if (seed == cachedThrowbacksSeed && forVersion == cachedThrowbacksVersion && today == cachedThrowbacksDay) cachedThrowbacks
+                else runCatching { discoveryEngine.generateLocalPicks(seed) }.getOrNull()?.also {
+                    cachedThrowbacks = it
+                    cachedThrowbacksSeed = seed
+                    cachedThrowbacksVersion = forVersion
+                    cachedThrowbacksDay = today
+                } ?: cachedThrowbacks
             }
             // Same range, same data: draw from memory. Changes after a sync, a range change or edited pillars.
             val computed = trendsCache.get(key) ?: run {
@@ -134,7 +151,7 @@ internal fun SettingsActivity.renderTrends() {
                 }
                 val enao: (List<String>) -> EnaoCoord? = { tags -> tagEngine.findEnaoCoord(tags) }
                 val job = coroutineContext
-                fun report(from: Long, until: Long = Long.MAX_VALUE) = db.withHistorySince(from, until) { rows -> TrendsCalculator.computeStream(rows.onEach { job.ensureActive() }.filter { YoutubeMusicGate.countsAsMusic(it.source, it.artist, it.title, it.recordingMbid) }, tagsMap, pillars, enao) }
+                fun report(from: Long, until: Long = Long.MAX_VALUE) = db.withMusicSince(from, until) { rows -> TrendsCalculator.computeStream(rows.onEach { job.ensureActive() }, tagsMap, pillars, enao) }
                 // Streamed with no row cap: every listen in the range counts, however large the history.
                 val started = android.os.SystemClock.elapsedRealtime()
                 // The three windows are independent reads, so they are worked out side by side.
@@ -160,28 +177,34 @@ internal fun SettingsActivity.renderTrends() {
                     else -> -1
                 }
             }
-            val picks = picksD.await()
-            computed to picks
+            computed
         }
         ensureActive()
+        // A play landed during the work: figures from before and after it must not meet on one page. A long import gets drawn in between.
+        if (db.historyVersion.value != version && trendsRestarts < 3) { trendsRestarts++; blank?.cancel(); renderTrends(); return@launch }
+        trendsRestarts = 0
         blank?.cancel()
         val (report, cacheCount, evolution) = triple
         trendsDrawnStamp = stamp
-        renderProfileCard(stamp.substringAfter('|').substringBeforeLast('|'))
+        renderReturns(report, rangeDays, stamp)
         // Coming back to the tab with nothing new: what is on screen is already right, so leave it alone.
         val shown = lastTrendsRender
-        if (shown != null && shown.report === report && shown.throwbacks === throwbacks && lastTrendsRenderRange == rangeDays &&
+        if (shown != null && shown.report === report && lastTrendsRenderRange == rangeDays &&
             report.totalListens > 0 && trendsClockBars.childCount > 0
         ) {
             tvTrendsSyncStatus.text = getString(R.string.ui_local_cache_plays_in_this_range, formatPlayCount(cacheCount), formatPlayCount(report.totalListens))
             refreshOnlineCard(cacheCount, rebuild = false)
+            for (id in intArrayOf(R.id.trends_albums_container, R.id.trends_top_artists_container, R.id.trends_top_tracks_container)) ArtworkRepository.get(this@renderTrends).retryMissing(findViewById(id))
+            drawThrowbacks(throwbacksD.await())
             return@launch
         }
         // That line compares the last week and month with a longer period, which says nothing about dates the listener picked.
-        tvTrendsEvolution.text = if (TrendsRange.isCustom(rangeDays)) "" else evolution.summaryLine
+        tvTrendsEvolution.text = if (TrendsRange.isCustom(rangeDays)) "" else shortPalette(evolution.summaryLine)
         findViewById<View>(R.id.card_palette).visibility = if (tvTrendsEvolution.text.isNullOrBlank()) View.GONE else View.VISIBLE
 
+        val rangeChanged = lastTrendsRenderRange != rangeDays
         if (report.totalListens == 0) {
+            trendsDrawn.clear()
             // A non-empty local history with an empty range is not the same as "nothing cached": say which it is.
             tvTrendsSyncStatus.text = if (cacheCount > 0) {
                 getString(R.string.ui_no_plays_in_range, formatPlayCount(cacheCount))
@@ -197,9 +220,8 @@ internal fun SettingsActivity.renderTrends() {
             trendsPillarsContainer.removeAllViews()
             tvTrendsPillars.visibility = View.GONE
             val exploreGenres = StarterTaste.GENRES.take(8).map { it to it.lowercase(Locale.US) }
-            val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt())
             exploreGenres.forEachIndexed { idx, (label, tag) ->
-                trendsPillarsContainer.addView(buildProportionRow(label, 25, 0, mixPalette[idx % mixPalette.size], showPercent = false) {
+                trendsPillarsContainer.addView(buildProportionRow(label, 25, 0, if (idx == 0) currentAccentColor() else getColor(R.color.app_text_secondary), showPercent = false) {
                     exploreTagInDiscover(tag, label)
                 })
             }
@@ -215,15 +237,19 @@ internal fun SettingsActivity.renderTrends() {
             }
             trendsPlayersBar.removeAllViews()
             trendsPlayersLegend.removeAllViews()
+            findViewById<LinearLayout>(R.id.trends_albums_container).removeAllViews()
             trendsTopArtistsContainer.removeAllViews()
             trendsTopTracksContainer.removeAllViews()
             trendsThrowbacksContainer.removeAllViews()
-            lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution, throwbacks)
+            lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution)
             lastTrendsRenderRange = rangeDays
             renderListenBrainzStatsCard(findViewById<LinearLayout>(R.id.lb_stats_container))
             return@launch
         }
         if (isFinishing || isDestroyed) return@launch
+        // Sections are drawn over several frames. Until the last one is in, the page belongs to no range, so a draw that is cut
+        // short is never taken for a finished one.
+        lastTrendsRenderRange = Int.MIN_VALUE
 
         tvTrendsSyncStatus.text = getString(
             R.string.ui_local_cache_plays_in_this_range,
@@ -231,73 +257,84 @@ internal fun SettingsActivity.renderTrends() {
             formatPlayCount(report.totalListens),
         )
         tvKpiListens.text = formatPlayCount(report.totalListens)
-        tvKpiHours.text = String.format(Locale.US, getString(R.string.ui_1fh), report.totalHours)
+        // From a thousand hours on, a tenth says nothing and takes room from the next figure.
+        tvKpiHours.text = if (report.totalHours >= 1_000) formatPlayCount(Math.round(report.totalHours).toInt()) + "h" else String.format(Locale.US, getString(R.string.ui_1fh), report.totalHours)
         tvKpiArtists.text = formatPlayCount(report.uniqueArtists)
         // How far the listener ranged: artists met for the first time, or over a whole history, how many genres.
-        val genresHeard = report.genres.count { !it.name.equals("Unclassified", true) }
+        val genresHeard = report.genreCount
         tvKpiPeak.text = formatPlayCount(if (newArtists >= 0) newArtists else genresHeard)
+        tvKpiPeak.setTextColor(if (newArtists > 0) currentNewColor() else getColor(R.color.app_text_primary))
         findViewById<TextView>(R.id.tv_kpi_discovery_label).setText(if (newArtists >= 0) R.string.week_new_artists else R.string.kpi_genres)
         findViewById<TextView>(R.id.tv_clock_caption).text = report.peakHour?.takeIf { report.totalListens > 0 }?.let { getString(R.string.clock_busiest, String.format(Locale.US, "%02d:00", it)) }.orEmpty()
 
+        val albumsHost = findViewById<LinearLayout>(R.id.trends_albums_container)
+        trendsSection(albumsHost, report.topAlbums) { drawTopAlbums(albumsHost, report.topAlbums) }
+
         // 1. 24-Hour Listening Clock
-        trendsClockBars.removeAllViews()
-        val maxHourCount = (report.hourlyCounts.maxOrNull() ?: 1).coerceAtLeast(1)
-        for (h in 0 until 24) {
-            val c = report.hourlyCounts.getOrElse(h) { 0 }
-            val bar = View(this@renderTrends)
-            val hDp = if (c == 0) 4 else (8 + (52 * c / maxHourCount))
-            val lp = LinearLayout.LayoutParams(0, dp(hDp), 1f).apply {
-                marginStart = dp(1)
-                marginEnd = dp(1)
+        trendsSection(trendsClockBars, report.hourlyCounts to report.peakHour) {
+            trendsClockBars.removeAllViews()
+            val maxHourCount = (report.hourlyCounts.maxOrNull() ?: 1).coerceAtLeast(1)
+            for (h in 0 until 24) {
+                val c = report.hourlyCounts.getOrElse(h) { 0 }
+                val bar = View(this@renderTrends)
+                val hDp = if (c == 0) 4 else (8 + (52 * c / maxHourCount))
+                val lp = LinearLayout.LayoutParams(0, dp(hDp), 1f).apply {
+                    marginStart = dp(1)
+                    marginEnd = dp(1)
+                }
+                bar.layoutParams = lp
+                val isPeak = h == report.peakHour && c > 0
+                val bg = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(3).toFloat()
+                    setColor(if (isPeak) currentAccentColor() else if (c > 0) 0xFF636B87.toInt() else 0xFF181A22.toInt())
+                }
+                bar.background = bg
+                trendsClockBars.addView(bar)
             }
-            bar.layoutParams = lp
-            val isPeak = h == report.peakHour && c > 0
-            val bg = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(3).toFloat()
-                setColor(if (isPeak) currentAccentColor() else if (c > 0) 0xFF3E4458.toInt() else 0xFF181A22.toInt())
-            }
-            bar.background = bg
-            trendsClockBars.addView(bar)
         }
 
         // 1b. Listening activity strip: plays per day, folded into at most 30 bars.
-        renderActivityStrip(report.dailyCounts, rangeDays)
-
-        // 2. Standard Genres (canonical broad genres only, never blended with specific styles)
-        trendsPillarsContainer.removeAllViews()
-        tvTrendsPillars.visibility = View.GONE
-        if (report.taggedListens < report.totalListens) {
-            trendsPillarsContainer.addView(TextView(this@renderTrends).apply {
-                text = "Genres are known for ${formatPlayCount(report.taggedListens)} of ${formatPlayCount(report.totalListens)} plays"
-                setTextColor(getColor(R.color.app_text_secondary))
-                textSize = 11f
-            })
+        trendsSection(findViewById<LinearLayout>(R.id.trends_activity_bars), Triple(report.dailyCounts, rangeDays, java.time.LocalDate.now())) {
+            renderActivityStrip(report.dailyCounts, rangeDays)
         }
-        val mixPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF5B9BD5.toInt(), 0xFF6FCF97.toInt(), 0xFFBB6BD9.toInt(), 0xFFF2C94C.toInt())
-        val genreGroups = db.getUserPillars().map { it.name }.toSet()
+
         val mixItems = TrendsCalculator.headlineGenres(report, genreGroups).take(8)
-        mixItems.forEachIndexed { idx, item ->
-            trendsPillarsContainer.addView(buildProportionRow(item.name, item.percent, item.count, mixPalette[idx % mixPalette.size], totalCount = report.totalListens) {
-                val tag = item.name.lowercase(Locale.US)
-                exploreTagInDiscover(tag, item.name)
-            })
+        // 2. Standard Genres (canonical broad genres only, never blended with specific styles)
+        trendsSection(trendsPillarsContainer, Triple(mixItems, report.taggedListens, report.totalListens)) {
+            trendsPillarsContainer.removeAllViews()
+            tvTrendsPillars.visibility = View.GONE
+            if (report.taggedListens < report.totalListens) {
+                trendsPillarsContainer.addView(TextView(this@renderTrends).apply {
+                    text = "Genres are known for ${formatPlayCount(report.taggedListens)} of ${formatPlayCount(report.totalListens)} plays"
+                    setTextColor(getColor(R.color.app_text_secondary))
+                    textSize = 12f
+                })
+            }
+            mixItems.forEachIndexed { idx, item ->
+                trendsPillarsContainer.addView(buildProportionRow(item.name, TrendsCalculator.pctOf(item.count, mixItems[0].count), item.count, if (idx == 0) currentAccentColor() else getColor(R.color.app_text_secondary), totalCount = report.taggedListens) {
+                    val tag = item.name.lowercase(Locale.US)
+                    exploreTagInDiscover(tag, item.name)
+                })
+            }
         }
 
+        val styleChips = report.styles.ifEmpty { report.genres.filter { it.name !in genreGroups } }.take(10)
         // 3. Specific Styles Chip Cloud (strictly subgenres/styles, separate from broad Standard Genres)
-        trendsGenresChips.removeAllViews()
-        val styleChips = report.styles.ifEmpty {
-            report.genres.filter { it.name !in genreGroups }
-        }
-        styleChips.take(10).forEach { st ->
-            val chip = com.google.android.material.chip.Chip(this@renderTrends).apply {
-                text = "${st.name} (${st.count})"
-                isCheckable = false
-                textSize = 12f
-                setOnClickListener {
-                    showSubgenreDeepDiveSheet(st.name)
+        trendsSection(trendsGenresChips, styleChips) {
+            trendsGenresChips.removeAllViews()
+            styleChips.forEach { st ->
+                val chip = com.google.android.material.chip.Chip(this@renderTrends).apply {
+                    text = "${st.name} (${formatPlayCount(st.count)})"
+                    isCheckable = false
+                    textSize = 14f
+                    chipStrokeWidth = 0f
+                    chipBackgroundColor = ColorStateList.valueOf(getColor(R.color.app_card_alt))
+                    setOnClickListener {
+                        showSubgenreDeepDiveSheet(st.name)
+                    }
                 }
+                trendsGenresChips.addView(chip)
             }
-            trendsGenresChips.addView(chip)
         }
 
         // Auto-classify untagged active-range artists once per session
@@ -321,150 +358,110 @@ internal fun SettingsActivity.renderTrends() {
         }
 
         // 4. Players Stacked Horizontal Bar + Legend
-        trendsPlayersBar.removeAllViews()
-        trendsPlayersLegend.removeAllViews()
-        val playerPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF1DB954.toInt(), 0xFFFF4B4B.toInt(), 0xFF5B9BD5.toInt(), 0xFFBB6BD9.toInt())
-        report.players.take(5).forEachIndexed { idx, pl ->
-            // A player keeps its colour whatever its place in the list.
-            val color = when (pl.name) { "Spotify" -> playerPalette[1]; "YouTube Music" -> playerPalette[2]; else -> intArrayOf(playerPalette[0], playerPalette[3], playerPalette[4])[idx % 3] }
-            val seg = View(this@renderTrends).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, pl.count.coerceAtLeast(1).toFloat()).apply {
-                    if (idx > 0) marginStart = dp(2)
+        trendsSection(trendsPlayersLegend, report.players to report.totalListens) {
+            trendsPlayersBar.removeAllViews()
+            trendsPlayersLegend.removeAllViews()
+            val playerPalette = intArrayOf(0xFFF0834B.toInt(), 0xFF1DB954.toInt(), 0xFFFF4B4B.toInt(), 0xFF5B9BD5.toInt(), 0xFFBB6BD9.toInt())
+            report.players.take(5).forEachIndexed { idx, pl ->
+                // A player keeps its colour whatever its place in the list.
+                val color = when (pl.name) { "Spotify" -> playerPalette[1]; "YouTube Music" -> playerPalette[2]; else -> intArrayOf(playerPalette[0], playerPalette[3], playerPalette[4])[idx % 3] }
+                val seg = View(this@renderTrends).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, pl.count.coerceAtLeast(1).toFloat()).apply {
+                        if (idx > 0) marginStart = dp(2)
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(4).toFloat()
+                        setColor(color)
+                    }
                 }
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(4).toFloat()
-                    setColor(color)
-                }
-            }
-            trendsPlayersBar.addView(seg)
+                trendsPlayersBar.addView(seg)
 
-            val row = LinearLayout(this@renderTrends).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            val dot = View(this@renderTrends).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(color)
+                val row = LinearLayout(this@renderTrends).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(3), 0, dp(3))
                 }
-            }
-            val lbl = TextView(this@renderTrends).apply {
-                text = pl.name
-                setTextColor(getColor(R.color.app_text_primary))
-                textSize = 13f
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val valTxt = TextView(this@renderTrends).apply {
-                text = "${TrendsCalculator.formatShare(pl.count, report.players.sumOf { it.count })} (${formatPlayCount(pl.count)})"
-                setTextColor(getColor(R.color.app_text_secondary))
-                textSize = 12f
-            }
-            row.minimumHeight = dp(40)
-            row.isClickable = true
-            row.isFocusable = true
-            row.setOnClickListener {
-                startActivity(Intent(this@renderTrends, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_PLAYER, pl.name))
-            }
-            row.addView(dot)
-            row.addView(lbl)
-            row.addView(valTxt)
-            trendsPlayersLegend.addView(row)
-        }
-        if (report.players.isEmpty()) {
-            trendsPlayersLegend.addView(TextView(this@renderTrends).apply {
-                text = "No playback-app plays attributed in this range"
-                setTextColor(getColor(R.color.app_text_secondary))
-                textSize = 12f
-            })
-        } else {
-            val attributedSum = report.players.sumOf { it.count }
-            if (attributedSum < report.totalListens) {
-                trendsPlayersLegend.addView(TextView(this@renderTrends).apply {
-                    text = getString(R.string.ui_players_attributed_note, formatPlayCount(attributedSum), formatPlayCount(report.totalListens))
+                val dot = View(this@renderTrends).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(color)
+                    }
+                }
+                val lbl = TextView(this@renderTrends).apply {
+                    text = pl.name
+                    setTextColor(getColor(R.color.app_text_primary))
+                    textSize = 14f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val valTxt = TextView(this@renderTrends).apply {
+                    text = "${TrendsCalculator.formatShare(pl.count, report.playerPlays)} (${formatPlayCount(pl.count)})"
                     setTextColor(getColor(R.color.app_text_secondary))
-                    textSize = 11f
-                    setPadding(0, dp(6), 0, 0)
+                    textSize = 12f
+                }
+                row.minimumHeight = dp(40)
+                row.isClickable = true
+                row.isFocusable = true
+                row.setOnClickListener {
+                    startActivity(Intent(this@renderTrends, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_PLAYER, pl.name))
+                }
+                row.addView(dot)
+                row.addView(lbl)
+                row.addView(valTxt)
+                trendsPlayersLegend.addView(row)
+            }
+            if (report.players.isEmpty()) {
+                trendsPlayersLegend.addView(TextView(this@renderTrends).apply {
+                    text = "No playback-app plays attributed in this range"
+                    setTextColor(getColor(R.color.app_text_secondary))
+                    textSize = 12f
                 })
+            } else {
+                val attributedSum = report.playerPlays
+                if (attributedSum < report.totalListens) {
+                    trendsPlayersLegend.addView(TextView(this@renderTrends).apply {
+                        text = getString(R.string.ui_players_attributed_note, formatPlayCount(attributedSum), formatPlayCount(report.totalListens))
+                        setTextColor(getColor(R.color.app_text_secondary))
+                        textSize = 12f
+                        setPadding(0, dp(6), 0, 0)
+                    })
+                }
             }
         }
 
         // 5. Top Artists (ranked bars)
-        trendsTopArtistsContainer.removeAllViews()
-        val maxArt = (report.topArtists.firstOrNull()?.count ?: 1).coerceAtLeast(1)
-        report.topArtists.take(5).forEachIndexed { idx, a ->
-            val pct = ((a.count * 100.0) / maxArt).toInt().coerceIn(8, 100)
-            trendsTopArtistsContainer.addView(
-                buildProportionRow("#${idx + 1}  ${TextFix.line(a.name)}", pct, a.count, 0xFF5B9BD5.toInt(), showPercent = false) { diveDeeperOnArtist(a.name) }.also {
-                    it.contentDescription = getString(R.string.a11y_find_similar, a.name)
-                }
-            )
+        trendsSection(trendsTopArtistsContainer, report.topArtists.take(5)) {
+            trendsTopArtistsContainer.removeAllViews()
+            report.topArtists.take(5).forEachIndexed { idx, a ->
+                trendsTopArtistsContainer.addView(buildRankRow(idx + 1, "artist", a.name, TextFix.line(a.name), "", a.count, report.topArtists[0].count) { diveDeeperOnArtist(a.name) })
+            }
         }
 
         // 6. Top Tracks (1-Tap Play)
-        trendsTopTracksContainer.removeAllViews()
-        report.topTracks.take(5).forEachIndexed { idx, t ->
-            val row = LinearLayout(this@renderTrends).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, dp(5), 0, dp(5))
-            }
-            val col = LinearLayout(this@renderTrends).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val titleTv = TextView(this@renderTrends).apply {
-                text = "#${idx + 1}  ${t.title}"
-                setTextColor(getColor(R.color.app_text_primary))
-                textSize = 13f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }
-            val subTv = TextView(this@renderTrends).apply {
-                text = getString(R.string.ui_plays, t.artist, formatPlayCount(t.count))
-                setTextColor(getColor(R.color.app_text_secondary))
-                textSize = 11f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }
-            col.addView(titleTv)
-            col.addView(subTv)
-            // Bar scaled to the most-played track (longest bar = 100%), so the differences are readable.
-            val topCount = report.topTracks.firstOrNull()?.count ?: t.count
-            val share = TrendsCalculator.pctOf(t.count, topCount)
-            val bar = LinearLayout(this@renderTrends).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply { topMargin = dp(4) }
-                weightSum = 100f
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(0xFF232838.toInt()) }
-                addView(View(this@renderTrends).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, share.toFloat())
-                    background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(currentAccentColor()) }
+        trendsSection(trendsTopTracksContainer, report.topTracks.take(5)) {
+            trendsTopTracksContainer.removeAllViews()
+            report.topTracks.take(5).forEachIndexed { idx, t ->
+                trendsTopTracksContainer.addView(buildRankRow(idx + 1, "album", t.artist, TextFix.line(t.title), TextFix.line(t.artist), t.count, report.topTracks[0].count,
+                    t.album, ArtHints(t.spotifyUri, t.recordingMbid, albumKnown = t.album.isNotBlank(), track = t.title)) {
+                    showSongSheet(SongRef(t.artist, t.title, "", t.spotifyUri)) { launchTrackWithPreference(t.artist, t.title, "", t.spotifyUri) }
                 })
             }
-            col.addView(bar)
-            val playBtn = MaterialButton(this@renderTrends, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = getString(R.string.card_play)
-                textSize = 11f
-                minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                insetTop = 0
-                insetBottom = 0
-                setPadding(dp(10), 0, dp(10), 0)
-                setOnClickListener { launchTrackWithPreference(t.artist, t.title, "", t.spotifyUri) }
-            }
-            col.setOnClickListener { showSongSheet(SongRef(t.artist, t.title, "", t.spotifyUri)) { launchTrackWithPreference(t.artist, t.title, "", t.spotifyUri) } }
-            DesignMotion.pressFeedback(col)
-            row.addView(col)
-            row.addView(playBtn)
-            trendsTopTracksContainer.addView(row)
         }
 
-        // 7. Throwbacks & Radio Catch (historical plays & TuneIn catches)
+        lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution)
+        lastTrendsRenderRange = rangeDays
+        refreshOnlineCard(cacheCount, rebuild = rangeChanged)
+        drawThrowbacks(throwbacksD.await())
+    }
+}
+
+/** Old favourites and songs caught on the radio, the last section of Trends. */
+private suspend fun SettingsActivity.drawThrowbacks(throwbacks: List<DiscoveryPick>) {
+    trendsSection(trendsThrowbacksContainer, throwbacks) {
         trendsThrowbacksContainer.removeAllViews()
         if (throwbacks.isEmpty()) {
             trendsThrowbacksContainer.addView(
-                TextView(this@renderTrends).apply {
+                TextView(this@drawThrowbacks).apply {
                     text = getString(R.string.ui_no_90_day_throwbacks_or_tunein)
                     setTextColor(getColor(R.color.app_text_secondary))
                     textSize = 12f
@@ -475,49 +472,12 @@ internal fun SettingsActivity.renderTrends() {
             val old = throwbacks.filter { it.lane != "Radio Catch" }
             val shownOld = old.take(maxOf(3, 6 - radio.size))
             (shownOld + radio.take(6 - shownOld.size)).forEach { tb ->
-                val row = LinearLayout(this@renderTrends).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(5), 0, dp(5))
-                }
-                val col = LinearLayout(this@renderTrends).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                col.addView(TextView(this@renderTrends).apply {
-                    text = tb.title
-                    setTextColor(getColor(R.color.app_text_primary))
-                    textSize = 13f
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
+                trendsThrowbacksContainer.addView(buildRankRow(0, "album", tb.artist, TextFix.line(tb.title), TextFix.joinMeta(TextFix.line(tb.artist), tb.reason), 0, 1,
+                    tb.album, ArtHints(tb.spotifyUri, tb.recordingMbid, albumKnown = tb.album.isNotBlank(), track = tb.title)) {
+                    showSongSheet(SongRef(tb.artist, tb.title, tb.album, tb.spotifyUri)) { launchTrackWithPreference(tb.artist, tb.title, tb.album, tb.spotifyUri) }
                 })
-                col.addView(TextView(this@renderTrends).apply {
-                    text = TextFix.joinMeta(tb.artist, tb.reason)
-                    setTextColor(getColor(R.color.app_text_secondary))
-                    textSize = 11f
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-                val playBtn = MaterialButton(this@renderTrends, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    text = getString(R.string.card_play)
-                    textSize = 11f
-                    minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                    insetTop = 0
-                    insetBottom = 0
-                    setPadding(dp(10), 0, dp(10), 0)
-                    setOnClickListener { launchTrackWithPreference(tb.artist, tb.title, tb.album, tb.spotifyUri) }
-                }
-                col.setOnClickListener { showSongSheet(SongRef(tb.artist, tb.title, tb.album, tb.spotifyUri)) { launchTrackWithPreference(tb.artist, tb.title, tb.album, tb.spotifyUri) } }
-                DesignMotion.pressFeedback(col)
-                row.addView(col)
-                row.addView(playBtn)
-                trendsThrowbacksContainer.addView(row)
             }
         }
-        lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution, throwbacks)
-        val rangeChanged = lastTrendsRenderRange != rangeDays
-        lastTrendsRenderRange = rangeDays
-        refreshOnlineCard(cacheCount, rebuild = rangeChanged)
     }
 }
 
@@ -530,8 +490,7 @@ private fun SettingsActivity.refreshOnlineCard(phonePlays: Int, rebuild: Boolean
     }
     // Keep the space while it reloads, so the page does not jump under a reader.
     host.minimumHeight = host.height
-    renderListenBrainzStatsCard(host)
-    host.postDelayed({ host.minimumHeight = 0 }, 4_000L)
+    renderListenBrainzStatsCard(host) // lets the height go once its charts are in
 }
 
 /** The last completed Trends draw, kept on screen while a refresh computes. */
@@ -539,7 +498,6 @@ internal data class TrendsRenderSnapshot(
     val report: TrendsReport,
     val historyCount: Int,
     val evolution: EvolutionSnapshot,
-    val throwbacks: List<DiscoveryPick>,
 )
 
 /** Loading placeholders: never the XML defaults dressed up as real zeros. */
@@ -551,10 +509,14 @@ internal fun SettingsActivity.showTrendsLoadingPlaceholders() {
     tvTrendsSyncStatus.text = getString(R.string.trends_loading)
     // Palette and evolution lines describe the old range; clear them rather than show stale wording.
     tvTrendsEvolution.text = ""
+    trendsDrawn.clear()
+    returnsJob?.cancel()
+    findViewById<LinearLayout>(R.id.trends_returns_container)?.removeAllViews()
     // The previous range's charts and lists must not sit under the newly chosen chip.
     listOf(trendsClockBars, trendsPillarsContainer, trendsGenresChips, trendsPlayersBar, trendsPlayersLegend,
         trendsTopArtistsContainer, trendsTopTracksContainer, trendsThrowbacksContainer).forEach { it.removeAllViews() }
     findViewById<LinearLayout>(R.id.trends_activity_bars)?.removeAllViews()
+    findViewById<LinearLayout>(R.id.trends_albums_container)?.removeAllViews()
     findViewById<TextView>(R.id.trends_activity_caption)?.text = ""
     findViewById<LinearLayout>(R.id.lb_stats_container)?.removeAllViews()
     trendsPillarsContainer.removeAllViews()
@@ -586,7 +548,7 @@ internal fun SettingsActivity.buildProportionRow(
     val lbl = TextView(this).apply {
         text = label
         setTextColor(getColor(R.color.app_text_primary))
-        textSize = 13f
+        textSize = 14f
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
@@ -617,14 +579,14 @@ internal fun SettingsActivity.buildProportionRow(
         orientation = LinearLayout.HORIZONTAL
     }
     val fill = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, percent.coerceIn(4, 100).toFloat())
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, percent.coerceIn(1, 100).toFloat())
         background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(3).toFloat()
             setColor(barColor)
         }
     }
     val rest = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, (100 - percent.coerceIn(4, 100)).toFloat())
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, (100 - percent.coerceIn(1, 100)).toFloat())
     }
     fillRow.addView(fill)
     fillRow.addView(rest)
@@ -674,7 +636,7 @@ internal fun SettingsActivity.runSpotifyImport(uri: Uri) {
             val res = SpotifyImportParser.importFromUri(this@runSpotifyImport, uri, db) { msg ->
                 runOnUiThread { tvTrendsSyncStatus.text = msg }
             }
-            val topArtists = db.queryHistorySince(0L, limit = 3_000)
+            val topArtists = db.queryMusicSince(0L, limit = 3_000)
                 .groupBy { it.normArtist }
                 .entries.sortedByDescending { it.value.size }
                 .take(25)
@@ -711,7 +673,7 @@ internal fun SettingsActivity.runAppleMusicImport(uri: Uri) {
             val res = AppleMusicImportParser.importFromUri(this@runAppleMusicImport, uri, db) { msg ->
                 runOnUiThread { tvTrendsSyncStatus.text = msg }
             }
-            val topArtists = db.queryHistorySince(0L, limit = 3_000)
+            val topArtists = db.queryMusicSince(0L, limit = 3_000)
                 .groupBy { it.normArtist }
                 .entries.sortedByDescending { it.value.size }
                 .take(25)
@@ -809,7 +771,7 @@ internal fun SettingsActivity.renderActivityStrip(daily: List<Pair<Long, Int>>, 
             layoutParams = LinearLayout.LayoutParams(0, dp(hDp), 1f).apply { marginStart = dp(1); marginEnd = dp(1) }
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dp(2).toFloat()
-                setColor(if (i == peakIdx) currentAccentColor() else if (b.second > 0) 0xFF3E4458.toInt() else 0xFF181A22.toInt())
+                setColor(if (i == peakIdx) currentAccentColor() else if (b.second > 0) 0xFF636B87.toInt() else 0xFF181A22.toInt())
             }
             setOnClickListener { caption.text = label(i) }
         })

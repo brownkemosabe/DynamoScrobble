@@ -107,11 +107,15 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
             isPaused -> "Paused"
             else -> "Ready"
         }
-        tvPlaybackSource.text = "$sourceName • $stateWord"
-        tvNowPlaying.text = parsedTrack.second
         val parts = parsedTrack.second.split(" - ", limit = 2)
         val liveArtist = parts.getOrNull(0)?.trim().orEmpty()
         val liveTitle = parts.getOrNull(1)?.trim().orEmpty()
+        // Song and artist each on a line of their own; a stream that gives only one name keeps it whole.
+        tvNowPlaying.text = liveTitle.ifBlank { parsedTrack.second }
+        tvNowPlayingSub.text = if (liveTitle.isBlank()) "" else liveArtist
+        tvNowPlayingSub.visibility = if (tvNowPlayingSub.text.isBlank()) View.GONE else View.VISIBLE
+        tvPlaybackSource.text = getString(R.string.now_playing_in, stateWord, sourceName)
+        ivMusicBadge.visibility = View.VISIBLE
         ArtworkRepository.get(this).bindArtwork(
             imageView = ivMusicBadge,
             scope = lifecycleScope,
@@ -119,15 +123,7 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
             artist = liveArtist,
             albumOrTitle = s.currentAlbum.ifBlank { liveTitle },
             discogsToken = SecurePrefs.getSecret(this, "discogs_token"),
-            cornerRadiusDp = 10,
         )
-        val metaFriendly = simplifyMetadataSummary(s.currentMbidSummary, sourceName)
-        if (metaFriendly.isNotBlank()) {
-            tvNowPlayingSub.text = metaFriendly
-            tvNowPlayingSub.visibility = View.VISIBLE
-        } else {
-            tvNowPlayingSub.visibility = View.GONE
-        }
     } else {
         tvPlaybackSource.text = if (autoWakeEnabled) getString(R.string.main_auto_sleep_ready) else getString(R.string.ui_waiting_for_playback)
         tvNowPlaying.text = if (hasToken) getString(R.string.main_tracking_your_plays) else getString(R.string.ui_connect_listenbrainz_to_start)
@@ -138,9 +134,7 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
         }
         tvNowPlayingSub.visibility = View.VISIBLE
         ivMusicBadge.tag = null
-        ivMusicBadge.setImageResource(R.drawable.ic_music_note)
-        ivMusicBadge.scaleType = ImageView.ScaleType.CENTER_INSIDE
-        ivMusicBadge.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.app_on_accent_container))
+        ivMusicBadge.visibility = View.GONE
     }
 
     val persistedLast = prefs.getString("last_scrobble_summary", "").orEmpty().trim()
@@ -155,10 +149,9 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
     tvLastScrobble.text = formatLastScrobble(effectiveLast)
     if (s.queuedCount > 0) {
         tvQueueBadge.text = getString(R.string.ui_queued_sync, s.queuedCount)
-        applyPillStyle(tvQueueBadge, Tone.WARN)
+        tvQueueBadge.visibility = View.VISIBLE
     } else {
-        tvQueueBadge.text = getString(R.string.main_all_synced)
-        applyPillStyle(tvQueueBadge, Tone.IDLE)
+        tvQueueBadge.visibility = View.GONE
     }
 
     activeLogSheetTextView?.text = if (s.recentLogs.isEmpty()) {
@@ -275,9 +268,9 @@ internal fun SettingsActivity.syncNowLive(showToast: Boolean) {
                 "Live (${snap.nowPlayingSource}): ${snap.nowPlayingArtist} - ${snap.nowPlayingTrack}"
             snap.insertedCount > 0 ->
                 "Synced +${snap.insertedCount} from ListenBrainz • ${formatPlayCount(total)} plays"
-            else ->
-                "Real-time ListenBrainz sync active • ${formatPlayCount(total)} plays"
+            else -> ""
         }
+        tvNowLbLive.visibility = if (tvNowLbLive.text.isBlank()) View.GONE else View.VISIBLE
         renderNowLiveHistory()
         refreshTrendsIfStale()
         if (showToast) {
@@ -321,7 +314,7 @@ internal fun SettingsActivity.renderNowLiveHistory() {
 
     nowHistoryJob?.cancel()
     nowHistoryJob = lifecycleScope.launch {
-        val (todayCount, rawRecent, dgToken) = withContext(Dispatchers.IO) {
+        val (todayCount, recent, dgToken) = withContext(Dispatchers.IO) {
             val cal = java.util.Calendar.getInstance().apply {
                 set(java.util.Calendar.HOUR_OF_DAY, 0)
                 set(java.util.Calendar.MINUTE, 0)
@@ -330,7 +323,8 @@ internal fun SettingsActivity.renderNowLiveHistory() {
             }
             val startOfDaySec = cal.timeInMillis / 1000L
             // The key is unlocked once here, off the main thread, not once per row while drawing.
-            Triple(db.historyCountSince(startOfDaySec), db.queryHistorySince(0L, limit = 24), SecurePrefs.getSecret(this@renderNowLiveHistory, "discogs_token"))
+            val raw = db.queryHistorySince(0L, limit = RECENT_ROWS)
+            Triple(db.musicCountSince(startOfDaySec), PlayRun.group(collapseCrossSourceDuplicates(raw, maxItems = RECENT_ROWS), max = 8, more = raw.size == RECENT_ROWS), SecurePrefs.getSecret(this@renderNowLiveHistory, "discogs_token"))
         }
         if (isFinishing || isDestroyed) return@launch
         tvNowTodayCount.text = if (todayCount == 1) {
@@ -338,37 +332,39 @@ internal fun SettingsActivity.renderNowLiveHistory() {
         } else {
             getString(R.string.now_today_scrobbles, formatPlayCount(todayCount))
         }
-        val recent = collapseCrossSourceDuplicates(rawRecent, maxItems = 8)
         val nowSec = System.currentTimeMillis() / 1000L
         // Same plays as last time: refresh the times (and any missing cover) in place instead of rebuilding the list.
-        if (recent.isNotEmpty() && recent == nowShownRows && nowLiveHistoryContainer.childCount == recent.size) {
-            recent.forEachIndexed { i, r ->
-                val row = nowLiveHistoryContainer.getChildAt(i) as? LinearLayout ?: return@forEachIndexed
-                (row.getChildAt(3) as? TextView)?.let { tv -> agoText(nowSec, r.listenedAt).let { if (tv.text.toString() != it) tv.text = it } }
-                (row.getChildAt(0) as? ImageView)?.let {
+        val heartsNow = Marks.all(this@renderNowLiveHistory, Marks.HEARTS).hashCode()
+        if (recent.isNotEmpty() && recent == nowShownRuns && heartsNow == nowShownHearts && nowLiveHistoryContainer.childCount == recent.size) {
+            recent.forEachIndexed { i, run ->
+                val row = nowLiveHistoryContainer.getChildAt(i)
+                row.findViewWithTag<TextView>(TIME_TAG)?.let { tv -> agoText(nowSec, run.latest.listenedAt).let { if (tv.text.toString() != it) tv.text = it } }
+                row.findViewById<ImageView>(R.id.iv_run_art)?.let {
                     // A search still running is left to finish; restarting it on every tick would mean it never does.
-                    if (it.imageTintList != null && !ArtworkRepository.get(this@renderNowLiveHistory).isLoading(it)) bindNowArt(it, r, dgToken)
+                    if (it.imageTintList != null && !ArtworkRepository.get(this@renderNowLiveHistory).isLoading(it)) bindNowArt(it, run.latest, dgToken)
                 }
             }
             return@launch
         }
-        nowShownRows = recent
+        nowShownRuns = recent
+        nowShownHearts = heartsNow
         nowLiveHistoryContainer.removeAllViews()
         if (recent.isEmpty()) {
             nowLiveHistoryContainer.addView(
                 TextView(this@renderNowLiveHistory).apply {
                     text = getString(R.string.ui_no_recent_scrobbles_yet_play_a)
                     setTextColor(getColor(R.color.app_text_secondary))
-                    textSize = 12f
+                    textSize = 14f
                 }
             )
             return@launch
         }
-        for (row in recent) {
-            nowLiveHistoryContainer.addView(buildHistoryFeedRow(row, nowSec, dgToken))
-        }
+        for (run in recent) nowLiveHistoryContainer.addView(buildRunRow(run, nowSec, dgToken))
     }
 }
+
+private const val TIME_TAG = "run_time"
+private const val RECENT_ROWS = 120
 
 private fun agoText(nowSec: Long, listenedAt: Long): String {
     val agoSec = (nowSec - listenedAt).coerceAtLeast(0L)
@@ -387,98 +383,87 @@ private fun SettingsActivity.bindNowArt(art: ImageView, r: HistoryListenRow, dgT
     artist = r.artist,
     albumOrTitle = r.album.ifBlank { r.title },
     discogsToken = dgToken,
-    cornerRadiusDp = 8,
     hints = ArtHints(r.spotifyUri, r.recordingMbid, r.releaseMbid, albumKnown = r.album.isNotBlank(), track = r.title),
 )
 
-internal fun SettingsActivity.buildHistoryFeedRow(r: HistoryListenRow, nowSec: Long, dgToken: String): LinearLayout {
-    val row = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
+/** One play, or one sitting with an album that opens to its songs. */
+private fun SettingsActivity.buildRunRow(run: PlayRun, nowSec: Long, dgToken: String): View {
+    val hearts = Marks.all(this, Marks.HEARTS).mapTo(HashSet()) { it.key }
+    val r = run.latest
+    val single = run.plays.size == 1
+    fun line(value: String, sp: Float, colour: Int) = TextView(this).apply {
+        text = value
+        textSize = sp
+        setTextColor(getColor(colour))
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    fun open(p: HistoryListenRow) = showSongSheet(SongRef(p)) { launchTrackWithPreference(p.artist, p.title, p.album, p.spotifyUri) }
+    val songs = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = View.GONE
+        setPadding(dp(68), 0, 0, dp(8))
+    }
+    val art = ImageView(this).apply { id = R.id.iv_run_art }
+    val head = LinearLayout(this).apply {
         gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(0, dp(6), 0, dp(6))
+        minimumHeight = dp(72)
         isClickable = true
         isFocusable = true
         DesignMotion.pressFeedback(this)
-        setOnClickListener { showSongSheet(SongRef(r)) { launchTrackWithPreference(r.artist, r.title, r.album, r.spotifyUri) } }
-    }
-    val art = ImageView(this).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) }
-        setBackgroundColor(getColor(R.color.app_card_alt))
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
-        setImageResource(R.drawable.ic_music_note)
+        addView(art, LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(12) })
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(line(TextFix.line(if (single) r.title else r.album), 16f, R.color.app_text_primary))
+            addView(line(if (single) TextFix.joinMeta(TextFix.line(r.artist), TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri))
+                else TextFix.joinMeta(resources.getQuantityString(R.plurals.now_run, run.plays.size, formatPlayCount(run.plays.size) + if (run.goesOn) "+" else ""), TextFix.line(r.artist)), 14f, R.color.app_text_secondary))
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(line(agoText(nowSec, r.listenedAt), 14f, R.color.app_text_secondary).apply { tag = TIME_TAG; fontFeatureSettings = "tnum"; setPadding(dp(8), 0, 0, 0) })
+        // A single play has its heart here; an album run has one on each song inside.
+        if (single) addView(songHeart(r, hearts))
     }
     bindNowArt(art, r, dgToken)
-    val badgeColor = when {
-        r.source.contains("Spotify", true) -> 0xFF1DB954.toInt()
-        LocalPlayers.isLocalLabel(r.source) -> 0xFFF0834B.toInt()
-        r.source.contains("YouTube", true) -> 0xFFFF4B4B.toInt()
-        r.source.contains("TuneIn", true) -> 0xFFA78BFA.toInt()
-        else -> currentAccentColor()
+    fun say(label: Int) = androidx.core.view.ViewCompat.replaceAccessibilityAction(head,
+        androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, getString(label), null)
+    fun show(visible: Boolean) {
+        if (visible && songs.childCount == 0) for (p in run.plays) songs.addView(LinearLayout(this@buildRunRow).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(line(TextFix.line(p.title), 16f, R.color.app_text_primary).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minHeight = dp(48)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { open(p) }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(songHeart(p, hearts))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        songs.visibility = if (visible) View.VISIBLE else View.GONE
+        say(if (visible) R.string.a11y_hide_songs else R.string.a11y_show_songs)
     }
-    val dot = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
-        background = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(badgeColor)
-        }
-        contentDescription = getString(R.string.a11y_played_from, TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri))
+    // An opened run stays open when a new play redraws the list.
+    if (!single) { val wasOpen = run.keys.any { it in nowOpenRuns }; if (wasOpen) nowOpenRuns.addAll(run.keys); show(wasOpen) }
+    head.setOnClickListener {
+        if (single) { open(r); return@setOnClickListener }
+        val opening = songs.visibility != View.VISIBLE
+        if (opening) nowOpenRuns.addAll(run.keys) else nowOpenRuns.removeAll(run.keys.toSet())
+        show(opening)
     }
-    val col = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-    }
-    col.addView(TextView(this).apply {
-        text = TextFix.line(r.title)
-        setTextColor(getColor(R.color.app_text_primary))
-        textSize = 14f
-        maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
-    })
-    col.addView(TextView(this).apply {
-        text = TextFix.joinMeta(r.artist, TrendsCalculator.formatPlayerDisplay(r.source, r.spotifyUri))
-        setTextColor(getColor(R.color.app_text_secondary))
-        textSize = 12f
-        maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
-    })
-    val timeTv = TextView(this).apply {
-        text = agoText(nowSec, r.listenedAt)
-        setTextColor(getColor(R.color.app_text_secondary))
-        textSize = 11f
-        setPadding(dp(8), 0, 0, 0)
-    }
-    row.addView(art)
-    row.addView(dot)
-    row.addView(col)
-    row.addView(timeTv)
-    return row
+    return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(head); addView(songs) }
 }
 
 internal fun SettingsActivity.showAllHistorySheet() {
     startActivity(Intent(this, HistoryActivity::class.java))
 }
 
-internal fun SettingsActivity.applyPillStyle(view: TextView, tone: Tone) {
-    val (bgRes, fgRes) = when (tone) {
-        Tone.OK -> R.color.app_ok_bg to R.color.app_ok_fg
-        Tone.WARN -> R.color.app_warn_bg to R.color.app_warn_fg
-        Tone.IDLE -> R.color.app_idle_bg to R.color.app_idle_fg
-    }
-    view.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, bgRes))
-    view.setTextColor(ContextCompat.getColor(this, fgRes))
-}
+/** Plain words. Only something the listener should act on takes a colour. */
+private fun SettingsActivity.toneColour(tone: Tone) = getColor(if (tone == Tone.WARN) R.color.app_warn_fg else R.color.app_text_secondary)
+
+internal fun SettingsActivity.applyPillStyle(view: TextView, tone: Tone) = view.setTextColor(toneColour(tone))
 
 internal fun SettingsActivity.applyAccountPillStyle(tone: Tone, label: String) {
-    val (bgRes, fgRes) = when (tone) {
-        Tone.OK -> R.color.app_ok_bg to R.color.app_ok_fg
-        Tone.WARN -> R.color.app_warn_bg to R.color.app_warn_fg
-        Tone.IDLE -> R.color.app_idle_bg to R.color.app_idle_fg
-    }
-    val fg = ContextCompat.getColor(this, fgRes)
-    pillAccount.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, bgRes))
-    tvAccountPill.setTextColor(fg)
+    tvAccountPill.setTextColor(toneColour(tone))
     tvAccountPill.text = label
-    ivAccountIcon.imageTintList = ColorStateList.valueOf(fg)
+    ivAccountIcon.imageTintList = ColorStateList.valueOf(toneColour(tone))
 }
 
 internal fun SettingsActivity.parseBracketPrefixed(raw: String): Pair<String?, String> {
@@ -488,23 +473,6 @@ internal fun SettingsActivity.parseBracketPrefixed(raw: String): Pair<String?, S
         if (end > 1) return trimmed.substring(1, end).trim() to trimmed.substring(end + 1).trim()
     }
     return null to trimmed
-}
-
-internal fun SettingsActivity.simplifyMetadataSummary(raw: String, sourceName: String): String {
-    if (raw == "-" || raw.isBlank()) return ""
-    return when {
-        raw.contains("File tags read", ignoreCase = true) -> {
-            val hasMbid = Regex("ArtMBIDs:\\s*[1-9]").containsMatchIn(raw) ||
-                (raw.contains("RecMBID:") && !raw.contains("RecMBID: none")) ||
-                (raw.contains("RelMBID:") && !raw.contains("RelMBID: none"))
-            if (hasMbid) "Local audio tags & MusicBrainz IDs ready" else "Local audio tags read"
-        }
-        raw.contains("live stream", ignoreCase = true) -> "Live radio stream (scrobbles after 30s)"
-        sourceName.contains("YouTube", ignoreCase = true) ||
-            sourceName.contains("Spotify", ignoreCase = true) ||
-            sourceName.contains("Apple", ignoreCase = true) -> "Media playback stream"
-        else -> ""
-    }
 }
 
 internal fun SettingsActivity.formatLastScrobble(raw: String): String = formatLastScrobbleLine(raw)

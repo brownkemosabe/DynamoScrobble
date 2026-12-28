@@ -35,7 +35,7 @@
                 android:paddingBottom="3dp"
                 android:text="@string/card_for_you"
                 android:textColor="@color/app_on_accent_container"
-                android:textSize="11sp" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/tv_pick_reason"
@@ -89,7 +89,7 @@
                     android:layout_marginTop="2dp"
                     android:text="@string/card_artist_name"
                     android:textColor="@color/app_text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
 

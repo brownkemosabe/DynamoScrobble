@@ -15,41 +15,18 @@
         android:gravity="center_vertical"
         android:minHeight="56dp"
         android:orientation="horizontal"
-        android:paddingStart="20dp"
+        android:paddingStart="16dp"
         android:paddingTop="8dp"
         android:paddingEnd="8dp"
         android:paddingBottom="6dp">
 
-        <ImageView
-            android:id="@+id/iv_header_glyph"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginEnd="10dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/ic_dynamo_glyph" />
-
-        <LinearLayout
+        <TextView
+            android:id="@+id/tv_top_title"
+            style="@style/Text.Dynamo.Screen"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:text="@string/title_activity_settings"
-                android:textColor="@color/app_text_primary"
-                android:textSize="20sp" />
-
-            <TextView
-                android:id="@+id/tv_header_subtitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/main_your_listening_tracked"
-                android:textColor="@color/app_text_secondary"
-                android:textSize="12sp" />
-        </LinearLayout>
+            android:accessibilityHeading="true" />
 
         <ImageButton
             android:id="@+id/btn_open_settings"
@@ -83,287 +60,210 @@
                 android:paddingTop="6dp"
                 android:paddingBottom="96dp">
 
-                <!-- Now Playing & Scrobbler Status Card -->
-                <com.google.android.material.card.MaterialCardView
+                <!-- What is playing: cover and words side by side, no box -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_marginEnd="16dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="18dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
+
+                    <ImageView
+                        android:id="@+id/iv_music_badge"
+                        android:layout_width="136dp"
+                        android:layout_height="136dp"
+                        android:layout_marginEnd="16dp"
+                        android:background="@color/app_card_alt"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_music_note" />
 
                     <LinearLayout
-                        android:layout_width="match_parent"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="16dp">
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                        <LinearLayout
+                        <TextView
+                            android:id="@+id/tv_now_playing"
+                            style="@style/Text.Dynamo.Lead"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:ellipsize="end"
+                            android:maxLines="3"
+                            android:text="@string/main_tracking_your_plays" />
 
-                            <TextView
-                                android:id="@+id/pill_service_state"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="@drawable/bg_status_pill"
-                                android:fontFamily="sans-serif-medium"
-                                android:paddingStart="10dp"
-                                android:paddingTop="4dp"
-                                android:paddingEnd="10dp"
-                                android:paddingBottom="4dp"
-                                android:text="@string/main_auto_sleep_ready"
-                                android:textColor="@color/app_idle_fg"
-                                android:textSize="12sp" />
-
-                            <View
-                                android:layout_width="0dp"
-                                android:layout_height="0dp"
-                                android:layout_weight="1" />
-
-                            <LinearLayout
-                                android:id="@+id/pill_account"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="@drawable/bg_status_pill_touch"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:minHeight="48dp"
-                                android:orientation="horizontal"
-                                android:paddingStart="10dp"
-                                android:paddingTop="4dp"
-                                android:paddingEnd="10dp"
-                                android:paddingBottom="4dp">
-
-                                <ImageView
-                                    android:id="@+id/iv_account_icon"
-                                    android:layout_width="14dp"
-                                    android:layout_height="14dp"
-                                    android:layout_marginEnd="5dp"
-                                    android:importantForAccessibility="no"
-                                    android:src="@drawable/ic_person"
-                                    app:tint="@color/app_idle_fg" />
-
-                                <TextView
-                                    android:id="@+id/tv_account_pill"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:ellipsize="end"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:maxLines="1"
-                                    android:text="@string/main_connect_account"
-                                    android:textColor="@color/app_idle_fg"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <LinearLayout
+                        <TextView
+                            android:id="@+id/tv_now_playing_sub"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="14dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:layout_marginTop="4dp"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:text="@string/main_play_a_song_in_any_enabled_player"
+                            android:textColor="@color/app_text_primary"
+                            android:textSize="16sp" />
 
-                            <ImageView
-                                android:id="@+id/iv_music_badge"
-                                android:layout_width="54dp"
-                                android:layout_height="54dp"
-                                android:layout_marginEnd="12dp"
-                                android:background="@drawable/bg_status_pill"
-                                android:backgroundTint="@color/app_accent_container"
-                                android:importantForAccessibility="no"
-                                android:scaleType="centerInside"
-                                android:src="@drawable/ic_music_note"
-                                app:tint="@color/app_on_accent_container" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:id="@+id/tv_playback_source"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/main_waiting_for_music"
-                                    android:textColor="@color/app_text_secondary"
-                                    android:textSize="12sp" />
-
-                                <TextView
-                                    android:id="@+id/tv_now_playing"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:ellipsize="end"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:maxLines="2"
-                                    android:text="@string/main_tracking_your_plays"
-                                    android:textColor="@color/app_text_primary"
-                                    android:textSize="17sp" />
-
-                                <TextView
-                                    android:id="@+id/tv_now_playing_sub"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:ellipsize="end"
-                                    android:maxLines="2"
-                                    android:text="@string/main_play_a_song_in_any_enabled_player"
-                                    android:textColor="@color/app_text_secondary"
-                                    android:textSize="13sp" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginTop="14dp"
-                            android:layout_marginBottom="10dp"
-                            android:background="@color/app_stroke" />
-
-                        <LinearLayout
+                        <TextView
+                            android:id="@+id/tv_playback_source"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/main_last_scrobble"
-                                    android:textColor="@color/app_text_secondary"
-                                    android:textSize="11sp" />
-
-                                <TextView
-                                    android:id="@+id/tv_last_scrobble"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="1dp"
-                                    android:ellipsize="end"
-                                    android:maxLines="2"
-                                    android:text="@string/main_none_yet"
-                                    android:textColor="@color/app_text_primary"
-                                    android:textSize="13sp" />
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/tv_queue_badge"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:background="@drawable/bg_status_pill"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:foreground="?attr/selectableItemBackgroundBorderless"
-                                android:fontFamily="sans-serif-medium"
-                                android:gravity="center"
-                                android:paddingStart="10dp"
-                                android:paddingTop="4dp"
-                                android:paddingEnd="10dp"
-                                android:paddingBottom="4dp"
-                                android:text="@string/main_all_synced"
-                                android:textColor="@color/app_idle_fg"
-                                android:textSize="12sp" />
-                        </LinearLayout>
+                            android:layout_marginTop="4dp"
+                            android:text="@string/main_waiting_for_music"
+                            android:textColor="@color/app_text_secondary"
+                            android:textSize="14sp" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
 
-                <!-- Today's Session & Scrobble Destinations Pulse -->
-                <com.google.android.material.card.MaterialCardView
+                <!-- Scrobbling state: says something only when there is something to do -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginEnd="16dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="18dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
+
+                    <TextView
+                        android:id="@+id/pill_service_state"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/main_auto_sleep_ready"
+                        android:textColor="@color/app_text_secondary"
+                        android:textSize="14sp" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1" />
 
                     <LinearLayout
-                        android:layout_width="match_parent"
+                        android:id="@+id/pill_account"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingStart="16dp"
-                        android:paddingTop="10dp"
-                        android:paddingEnd="10dp"
-                        android:paddingBottom="10dp">
+                        android:minHeight="48dp"
+                        android:orientation="horizontal">
 
-                        <LinearLayout
-                            android:id="@+id/now_session_info_area"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:background="?attr/selectableItemBackground"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:orientation="vertical"
-                            android:paddingEnd="8dp">
+                        <ImageView
+                            android:id="@+id/iv_account_icon"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:layout_marginEnd="6dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_person"
+                            app:tint="@color/app_text_secondary" />
 
-                            <TextView
-                                android:id="@+id/tv_now_today_count"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:textColor="@color/app_text_primary"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:id="@+id/tv_now_active_targets"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:ellipsize="end"
-                                android:maxLines="2"
-                                android:textColor="@color/app_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_now_activity"
-                            style="@style/Widget.Material3.Button.TextButton"
+                        <TextView
+                            android:id="@+id/tv_account_pill"
                             android:layout_width="wrap_content"
-                            android:layout_height="48dp"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:text="@string/now_activity"
-                            android:textSize="12sp" />
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/main_connect_account"
+                            android:textColor="@color/app_text_secondary"
+                            android:textSize="14sp" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_queue_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:text="@string/main_all_synced"
+                    android:textColor="@color/app_warn_fg"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
+                <!-- The last play is the first row below; kept for the walkthrough and for a queue that is still waiting -->
+                <TextView
+                    android:id="@+id/tv_last_scrobble"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/main_none_yet"
+                    android:visibility="gone" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:background="@color/app_stroke" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="4dp">
+
+                    <LinearLayout
+                        android:id="@+id/now_session_info_area"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:minHeight="48dp"
+                        android:orientation="vertical"
+                        android:paddingEnd="8dp">
+
+                        <TextView
+                            android:id="@+id/tv_now_today_count"
+                            style="@style/Text.Dynamo.Section"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+
+                        <TextView
+                            android:id="@+id/tv_now_active_targets"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textColor="@color/app_text_secondary"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_now_activity"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="@string/now_activity"
+                        android:textSize="14sp" />
+                </LinearLayout>
 
                 <!-- Live Real-Time Scrobble History (Local + Synced from ListenBrainz) -->
-                <com.google.android.material.card.MaterialCardView
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
                     android:layout_marginTop="12dp"
-                    android:layout_marginEnd="16dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="18dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginEnd="16dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="16dp">
+                        android:paddingTop="4dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -372,13 +272,12 @@
                             android:orientation="horizontal">
 
                             <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="@string/main_recently_played"
-                                android:textColor="@color/app_text_primary"
-                                android:textSize="15sp" />
+                                android:text="@string/main_recently_played" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btn_now_sync_live"
@@ -408,7 +307,8 @@
                             android:layout_marginTop="2dp"
                             android:text="@string/main_local_plays_real_time_listenbrainz"
                             android:textColor="@color/app_text_secondary"
-                            android:textSize="11sp" />
+                            android:textSize="12sp"
+                            android:visibility="gone" />
 
                         <LinearLayout
                             android:id="@+id/now_live_history_container"
@@ -417,7 +317,7 @@
                             android:layout_marginTop="8dp"
                             android:orientation="vertical" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
 
                 <!-- Quick Setup Card -->
                 <com.google.android.material.card.MaterialCardView
@@ -456,7 +356,7 @@
                             android:layout_marginBottom="12dp"
                             android:text="@string/main_complete_these_steps_once_to_start"
                             android:textColor="@color/app_text_secondary"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
 
                         <LinearLayout
                             android:id="@+id/setup_row_token"
@@ -636,13 +536,20 @@
                 android:paddingStart="16dp"
                 android:paddingTop="16dp"
                 android:paddingEnd="16dp"
-                android:paddingBottom="96dp">
+                android:paddingBottom="96dp"
+                android:clipChildren="false"
+                android:clipToPadding="false">
 
                 <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="0dp"
-                    android:scrollbars="none">
+                    android:scrollbars="none"
+                    android:layout_marginStart="-16dp"
+                    android:layout_marginEnd="-16dp"
+                    android:clipToPadding="false"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/chip_group_range"
@@ -653,7 +560,7 @@
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_7d"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
@@ -661,28 +568,28 @@
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_30d"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_30_days" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_1y"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_1_year" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_all"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_all_time" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_custom"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/trends_custom_chip" />
@@ -713,149 +620,173 @@
                         app:icon="@drawable/ic_sync" />
                 </LinearLayout>
 
-                <!-- 2x2 KPI Stat Grid -->
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <!-- One figure leads; the other three stand in a row under it -->
+                <TextView
+                    android:id="@+id/tv_kpi_listens"
+                    style="@style/Text.Dynamo.Hero"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="4dp"
+                    android:text="@string/trends_placeholder" />
 
-                    <com.google.android.material.card.MaterialCardView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="5dp"
-                        android:layout_weight="1"
-                        app:cardBackgroundColor="@color/app_card"
-                        app:cardCornerRadius="14dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/app_stroke"
-                        app:strokeWidth="1dp">
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="12dp">
-                            <TextView
-                                android:id="@+id/tv_kpi_listens"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="@string/trends_placeholder"
-                                android:textColor="@color/app_accent"
-                                android:textSize="22sp" />
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/main_plays"
-                                android:textColor="@color/app_text_secondary"
-                                android:textSize="11sp" />
-                        </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
-
-                    <com.google.android.material.card.MaterialCardView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="1"
-                        app:cardBackgroundColor="@color/app_card"
-                        app:cardCornerRadius="14dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/app_stroke"
-                        app:strokeWidth="1dp">
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="12dp">
-                            <TextView
-                                android:id="@+id/tv_kpi_hours"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="@string/trends_placeholder"
-                                android:textColor="@color/app_text_primary"
-                                android:textSize="22sp" />
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/main_listening_time"
-                                android:textColor="@color/app_text_secondary"
-                                android:textSize="11sp" />
-                        </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
-                </LinearLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/main_plays"
+                    android:textColor="@color/app_text_secondary"
+                    android:textSize="16sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="16dp"
+                    android:baselineAligned="false"
                     android:orientation="horizontal">
 
-                    <com.google.android.material.card.MaterialCardView
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="5dp"
                         android:layout_weight="1"
-                        app:cardBackgroundColor="@color/app_card"
-                        app:cardCornerRadius="14dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/app_stroke"
-                        app:strokeWidth="1dp">
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="12dp">
-                            <TextView
-                                android:id="@+id/tv_kpi_artists"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="@string/trends_placeholder"
-                                android:textColor="@color/app_text_primary"
-                                android:textSize="22sp" />
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/main_unique_artists"
-                                android:textColor="@color/app_text_secondary"
-                                android:textSize="11sp" />
-                        </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
+                        android:orientation="vertical">
 
-                    <com.google.android.material.card.MaterialCardView
+                        <TextView
+                            android:id="@+id/tv_kpi_hours"
+                            style="@style/Text.Dynamo.Figure"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/trends_placeholder" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/main_listening_time"
+                            android:textColor="@color/app_text_secondary"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
                         android:layout_weight="1"
-                        app:cardBackgroundColor="@color/app_card"
-                        app:cardCornerRadius="14dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/app_stroke"
-                        app:strokeWidth="1dp">
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_kpi_artists"
+                            style="@style/Text.Dynamo.Figure"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/trends_placeholder" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/main_unique_artists"
+                            android:textColor="@color/app_text_secondary"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_kpi_peak"
+                            style="@style/Text.Dynamo.Figure"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/trends_placeholder" />
+
+                        <TextView
+                            android:id="@+id/tv_kpi_discovery_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/week_new_artists"
+                            android:textColor="@color/app_text_secondary"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- The albums played most in this range, in order (TrendsRanks.kt) -->
+                <LinearLayout
+                    android:id="@+id/trends_albums_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_section"
+                    android:orientation="vertical" />
+
+                <!-- Top Artists -->
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_section">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="0dp">
+                        <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/main_top_artists" />
+                        <LinearLayout
+                            android:id="@+id/trends_top_artists_container"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/gap_heading"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- Top Tracks (1-Tap Play) -->
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_section_with_button">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="0dp">
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="12dp">
+                            android:gravity="center_vertical">
                             <TextView
-                                android:id="@+id/tv_kpi_peak"
-                                android:layout_width="wrap_content"
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="@string/trends_placeholder"
-                                android:textColor="@color/app_text_primary"
-                                android:textSize="22sp" />
-                            <TextView
-                                android:id="@+id/tv_kpi_discovery_label"
+                                android:layout_weight="1"
+                                android:text="@string/main_top_tracks" />
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_trends_playlist"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:minWidth="48dp"
+                                android:paddingEnd="0dp"
                                 android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/week_new_artists"
-                                android:textColor="@color/app_text_secondary"
-                                android:textSize="11sp" />
+                                android:layout_height="48dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="@string/pl_make_from_range" />
                         </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
-                </LinearLayout>
+                        <LinearLayout
+                            android:id="@+id/trends_top_tracks_container"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/gap_small"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- What brings the listener back: days, not plays (ReturnsPanel.kt) -->
+                <LinearLayout
+                    android:id="@+id/trends_returns_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_section"
+                    android:orientation="vertical" />
 
                 <!-- All-time profile: streaks, library size, most-played song this week (ProfileCard.kt) -->
                 <LinearLayout
@@ -869,37 +800,31 @@
                     android:id="@+id/lb_stats_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="@dimen/gap_section"
                     android:orientation="vertical" />
 
                 <!-- Listening activity over the selected range -->
-                <com.google.android.material.card.MaterialCardView
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginTop="@dimen/gap_section">
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="14dp">
+                        android:paddingTop="0dp">
                         <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
                             android:id="@+id/trends_activity_title"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="@string/trends_activity_title"
-                            android:textColor="@color/app_text_primary"
-                            android:textSize="14sp" />
+                            android:text="@string/trends_activity_title" />
                         <LinearLayout
                             android:id="@+id/trends_activity_bars"
                             android:layout_width="match_parent"
                             android:layout_height="56dp"
-                            android:layout_marginTop="10dp"
+                            android:layout_marginTop="@dimen/gap_heading"
                             android:gravity="bottom"
                             android:orientation="horizontal" />
                         <TextView
@@ -908,37 +833,31 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:textColor="@color/app_text_secondary"
-                            android:textSize="11sp" />
+                            android:textSize="12sp" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
 
                 <!-- 24-Hour Listening Clock -->
-                <com.google.android.material.card.MaterialCardView
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginTop="@dimen/gap_section">
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="14dp">
+                        android:paddingTop="0dp">
                         <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="@string/main_listening_clock_24h"
-                            android:textColor="@color/app_text_primary"
-                            android:textSize="14sp" />
+                            android:text="@string/main_listening_clock_24h" />
                         <LinearLayout
                             android:id="@+id/trends_clock_bars"
                             android:layout_width="match_parent"
                             android:layout_height="68dp"
-                            android:layout_marginTop="10dp"
+                            android:layout_marginTop="@dimen/gap_heading"
                             android:gravity="bottom"
                             android:orientation="horizontal" />
                         <LinearLayout
@@ -946,10 +865,10 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:orientation="horizontal">
-                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_12a" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
-                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_6a" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
-                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_12p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
-                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_6p_11p" android:textColor="@color/app_text_secondary" android:textSize="10sp" />
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_12a" android:textColor="@color/app_text_secondary" android:textSize="12sp" />
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_6a" android:textColor="@color/app_text_secondary" android:textSize="12sp" />
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_12p" android:textColor="@color/app_text_secondary" android:textSize="12sp" />
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/main_6p_11p" android:textColor="@color/app_text_secondary" android:textSize="12sp" />
                         </LinearLayout>
                         <TextView
                             android:id="@+id/tv_clock_caption"
@@ -959,31 +878,25 @@
                             android:textColor="@color/app_text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
 
                 <!-- Taste Evolution & Sonic Trajectory (7d vs 30d) -->
-                <com.google.android.material.card.MaterialCardView
+                <FrameLayout
                     android:id="@+id/card_palette"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginTop="@dimen/gap_section">
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="14dp">
+                        android:paddingTop="0dp">
                         <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="@string/main_how_your_taste_is_shifting"
-                            android:textColor="@color/app_text_primary"
-                            android:textSize="14sp" />
+                            android:text="@string/main_how_your_taste_is_shifting" />
                         <TextView
                             android:id="@+id/tv_trends_evolution"
                             android:layout_width="match_parent"
@@ -991,26 +904,22 @@
                             android:layout_marginTop="6dp"
                             android:text="@string/main_computing_your_sonic_trajectory"
                             android:textColor="@color/app_text_secondary"
-                            android:textSize="13sp" />
+                            android:textSize="14sp"
+                            android:lineSpacingExtra="4dp" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
 
                 <!-- Your Music Mix (Pillars & Moods) -->
-                <com.google.android.material.card.MaterialCardView
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginTop="@dimen/gap_section_with_button">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="16dp">
+                        android:paddingTop="0dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -1019,17 +928,18 @@
                             android:orientation="horizontal">
 
                             <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="@string/main_your_music_mix"
-                                android:textColor="@color/app_text_primary"
-                                android:textSize="15sp" />
+                                android:text="@string/main_your_music_mix" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btn_edit_pillars"
                                 style="@style/Widget.Material3.Button.TextButton"
+                                android:minWidth="48dp"
+                                android:paddingEnd="0dp"
                                 android:layout_width="wrap_content"
                                 android:layout_height="48dp"
                                 android:insetTop="0dp"
@@ -1043,13 +953,13 @@
                             android:layout_height="wrap_content"
                             android:text="@string/main_tap_any_style_below_to_explore_mat"
                             android:textColor="@color/app_text_secondary"
-                            android:textSize="11sp" />
+                            android:textSize="12sp" />
 
                         <LinearLayout
                             android:id="@+id/trends_pillars_container"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="@dimen/gap_small"
                             android:orientation="vertical" />
 
                         <TextView
@@ -1062,181 +972,87 @@
                             android:textSize="12sp"
                             android:visibility="gone" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
 
                 <!-- Top Genres Chip Cloud -->
-                <com.google.android.material.card.MaterialCardView
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginTop="@dimen/gap_section">
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="14dp">
+                        android:paddingTop="0dp">
                         <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="@string/main_top_genres_styles"
-                            android:textColor="@color/app_text_primary"
-                            android:textSize="14sp" />
+                            android:text="@string/main_top_genres_styles" />
                         <com.google.android.material.chip.ChipGroup
                             android:id="@+id/trends_genres_chips"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="@dimen/gap_heading"
                             app:chipSpacingHorizontal="6dp"
-                            app:chipSpacingVertical="4dp" />
+                            app:chipSpacingVertical="-8dp" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
 
                 <!-- Players Breakdown Bar -->
-                <com.google.android.material.card.MaterialCardView
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginTop="@dimen/gap_section">
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="14dp">
+                        android:paddingTop="0dp">
                         <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="@string/main_players"
-                            android:textColor="@color/app_text_primary"
-                            android:textSize="14sp" />
+                            android:text="@string/main_players" />
                         <LinearLayout
                             android:id="@+id/trends_players_bar"
                             android:layout_width="match_parent"
                             android:layout_height="12dp"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="@dimen/gap_heading"
                             android:orientation="horizontal" />
                         <LinearLayout
                             android:id="@+id/trends_players_legend"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="@dimen/gap_heading"
                             android:orientation="vertical" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- Top Artists -->
-                <com.google.android.material.card.MaterialCardView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="@string/main_top_artists"
-                            android:textColor="@color/app_text_primary"
-                            android:textSize="14sp" />
-                        <LinearLayout
-                            android:id="@+id/trends_top_artists_container"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="vertical" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- Top Tracks (1-Tap Play) -->
-                <com.google.android.material.card.MaterialCardView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical">
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="@string/main_top_tracks"
-                                android:textColor="@color/app_text_primary"
-                                android:textSize="14sp" />
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_trends_playlist"
-                                style="@style/Widget.Material3.Button.TextButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="48dp"
-                                android:insetTop="0dp"
-                                android:insetBottom="0dp"
-                                android:text="@string/pl_make_from_range" />
-                        </LinearLayout>
-                        <LinearLayout
-                            android:id="@+id/trends_top_tracks_container"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="vertical" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
 
                 <!-- Throwbacks & Radio Catch (belongs to your Trends/History) -->
-                <com.google.android.material.card.MaterialCardView
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:cardBackgroundColor="@color/app_card"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="@color/app_stroke"
-                    app:strokeWidth="1dp">
+                    android:layout_marginTop="@dimen/gap_section_with_button">
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="14dp">
+                        android:paddingTop="0dp">
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
                             <TextView
+                            style="@style/Text.Dynamo.Section"
+                            android:accessibilityHeading="true"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="@string/main_throwbacks_radio_catch"
-                                android:textColor="@color/app_text_primary"
-                                android:textSize="14sp" />
+                                android:text="@string/main_throwbacks_radio_catch" />
                             <TextView
                                 android:id="@+id/btn_throwbacks_shuffle"
                                 android:layout_width="wrap_content"
@@ -1244,20 +1060,20 @@
                                 android:gravity="center"
                                 android:minWidth="48dp"
                                 android:paddingStart="12dp"
-                                android:paddingEnd="4dp"
+                                android:paddingEnd="0dp"
                                 android:text="@string/ui_shuffle"
                                 android:textColor="@color/app_accent"
-                                android:textSize="13sp"
+                                android:textSize="14sp"
                                 android:fontFamily="sans-serif-medium" />
                         </LinearLayout>
                         <LinearLayout
                             android:id="@+id/trends_throwbacks_container"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="@dimen/gap_small"
                             android:orientation="vertical" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
 
@@ -1276,7 +1092,9 @@
                 android:paddingStart="16dp"
                 android:paddingTop="16dp"
                 android:paddingEnd="16dp"
-                android:paddingBottom="96dp">
+                android:paddingBottom="96dp"
+                android:clipChildren="false"
+                android:clipToPadding="false">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -1292,18 +1110,18 @@
                         android:layout_weight="1"
                         android:text="@string/main_recommendations_listening_list"
                         android:textColor="@color/app_text_secondary"
-                        android:textSize="13sp" />
+                        android:textSize="12sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_discover_refresh"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="48dp"
                         android:insetTop="6dp"
                         android:insetBottom="6dp"
                         android:minWidth="96dp"
                         android:text="@string/main_refresh"
-                        android:textSize="13sp" />
+                        android:textSize="14sp" />
                 </LinearLayout>
 
                 <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -1338,7 +1156,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:text="@string/ob_banner_title"
                             android:textColor="@color/app_text_primary"
-                            android:textSize="15sp" />
+                            android:textSize="16sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -1347,7 +1165,7 @@
                             android:lineSpacingExtra="2dp"
                             android:text="@string/ob_banner_body"
                             android:textColor="@color/app_text_secondary"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -1381,7 +1199,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:scrollbars="none">
+                    android:scrollbars="none"
+                    android:layout_marginStart="-16dp"
+                    android:layout_marginEnd="-16dp"
+                    android:clipToPadding="false"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/chip_group_discover"
@@ -1392,7 +1215,7 @@
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_all"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
@@ -1400,63 +1223,77 @@
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_list"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_listening_list" />
 
                         <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_disc_loved"
+                            style="@style/Widget.Dynamo.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/disc_chip_loved" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_disc_shelf"
+                            style="@style/Widget.Dynamo.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/disc_chip_shelf" />
+
+                        <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_history"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/disc_chip_today_history" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_artists"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/disc_chip_artists" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_albums"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/disc_chip_albums" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_deepcuts"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_deep_cuts" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_foryou"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/disc_chip_styles_eras" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_lateral"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_new_releases" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_rediscover"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_because_you_listen" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_disc_cf"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Dynamo.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/main_listeners_like_you" />
@@ -1464,6 +1301,7 @@
                 </HorizontalScrollView>
 
                 <LinearLayout
+                    android:clipChildren="false"
                     android:id="@+id/discover_cards_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1515,7 +1353,7 @@
                         android:fontFamily="sans-serif-medium"
                         android:text="@string/ui_settings"
                         android:textColor="@color/app_text_primary"
-                        android:textSize="18sp" />
+                        android:textSize="20sp" />
                 </LinearLayout>
 
                 <androidx.fragment.app.FragmentContainerView

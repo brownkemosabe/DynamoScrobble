@@ -194,12 +194,23 @@ internal class FastCovers(
             out.toList()
         }.getOrNull()
 
-        /** The cover on a track's public page, only if the page names the same song. */
+        /** Notes about a recording that do not make it another song: "2011 Remaster", "(feat. X)", "Mono". A live take or a remix is another. */
+        private val SAME_SONG = Regex("\\s*(?:[-\u2013\u2014]\\s*(?:\\d{4}\\s+)?(?:digital\\s+)?remaster(?:ed)?(?:\\s+\\d{4})?(?:\\s+version)?|[-\u2013\u2014]\\s*(?:mono|stereo|album version|single version)|[(\\[][^)\\]]*(?:remaster|feat\\.?|ft\\.?|featuring|with|mono|stereo|album version|single version)\\b[^)\\]]*[)\\]])\\s*$", RegexOption.IGNORE_CASE)
+
+        fun songKey(title: String): String = TrackNormalizer.albumKey(withoutSameSongNotes(title))
+
+        fun withoutSameSongNotes(title: String): String {
+            var t = title.trim()
+            repeat(3) { t = t.replace(SAME_SONG, "") }
+            return t
+        }
+
+        /** The cover on a track's public page, only if the page names the same song. The page does not name the artist, so a title inside another ("Home" in "Coming Home") proves nothing. */
         fun oEmbedCover(json: String, title: String): String? = runCatching {
             val o = JSONObject(json)
             val img = o.optString("thumbnail_url", "")
-            val got = TrackNormalizer.normalizeTitle(o.optString("title", "")); val want = TrackNormalizer.normalizeTitle(title)
-            img.takeIf { it.startsWith("https://") && got.isNotBlank() && want.isNotBlank() && (got == want || " $want " in " $got " || " $got " in " $want ") }
+            val got = songKey(o.optString("title", "")); val want = songKey(title)
+            img.takeIf { it.startsWith("https://") && got.isNotBlank() && got == want }
         }.getOrNull()
 
         private val BANDCAMP = Regex("https?://([a-z0-9-]+\\.bandcamp\\.com/album/[A-Za-z0-9_-]+)")

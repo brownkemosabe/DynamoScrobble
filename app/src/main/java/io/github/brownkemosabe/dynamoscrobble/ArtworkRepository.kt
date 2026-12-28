@@ -4,7 +4,6 @@ import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Outline
 import android.media.MediaMetadata
 import android.net.Uri
 import android.os.Build
@@ -12,7 +11,6 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.widget.ImageView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -88,7 +86,7 @@ class ArtworkRepository private constructor(context: Context) {
         val now = System.currentTimeMillis()
         if (now - warmedAt < 4 * 60_000L) return
         warmedAt = now
-        for (url in listOf("https://en.wikipedia.org/w/api.php", "https://upload.wikimedia.org/robots.txt", "https://labs.api.listenbrainz.org/", "https://open.spotify.com/robots.txt", "https://coverartarchive.org/", "https://api.listenbrainz.org/")) {
+        for (url in listOf("https://en.wikipedia.org/w/api.php", "https://upload.wikimedia.org/robots.txt", "https://labs.api.listenbrainz.org/", "https://open.spotify.com/robots.txt", "https://coverartarchive.org/", "https://api.listenbrainz.org/", "https://musicbrainz.org/robots.txt")) {
             val req = Request.Builder().url(url).head().header("User-Agent", AppMeta.USER_AGENT).build()
             httpClient.newCall(req).enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { warmedAt = 0L }
@@ -100,13 +98,9 @@ class ArtworkRepository private constructor(context: Context) {
     private val thumbDir = File(appContext.cacheDir, "art_thumbs").apply { mkdirs() }
     private val httpCacheDir = File(appContext.cacheDir, "art_http")
     private val sourceCache by lazy { SourceCache.get(appContext) }
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient = AppHttp.builder()
         // Fixed at 300 MB: the user ceiling is enforced by eviction, never by resizing a live disk cache.
         .cache(Cache(httpCacheDir, OKHTTP_CACHE_MAX_BYTES))
-        // Opening a connection to the cover servers can take many seconds, so keep opened ones alive and reuse them.
-        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
-        .pingInterval(30, TimeUnit.SECONDS)
-        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
         .build()
@@ -234,7 +228,44 @@ class ArtworkRepository private constructor(context: Context) {
         }
     }
 
-    fun captureMediaMetadataArt(artist: String, album: String, metadata: MediaMetadata?) {
+    private val coverKeeper = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    @Volatile private var settling: Pair<String, Int>? = null
+
+    /**
+     * Saves the player's own cover, so a played album has it after a restart too. A player can announce the new song a moment before
+     * its cover, so the picture is kept only if the same album still shows the same picture a few seconds later.
+     */
+    private fun keepPlayerCover(key: String, bmp: Bitmap) {
+        val seen = key to PlayerCover.fingerprint(bmp)
+        if (settling == seen) return
+        val before = settling
+        settling = seen
+        // The picture of the album before, under a new name: wait for the player to send the right one.
+        if (before != null && before.first != key && before.second == seen.second) return
+        coverKeeper.launch {
+            kotlinx.coroutines.delay(PLAYER_COVER_SETTLE_MS)
+            if (settling == seen && !bmp.isRecycled && PlayerCover.usable(bmp.width, bmp.height) && isThisAlbumsOwn(key, seen.second)) writeThumb(key, bmp)
+        }
+    }
+
+    /**
+     * Many players send the same picture for every album without a cover. The second album that brings it gives it away: it is
+     * forgotten for the first one too and never kept again.
+     */
+    private fun isThisAlbumsOwn(key: String, print: Int): Boolean = synchronized(coverKeeper) {
+        val sp = appContext.getSharedPreferences("player_covers", Context.MODE_PRIVATE)
+        val before = sp.getString("$print", null)
+        when {
+            before == key -> true
+            // One album under several song artists, as on a compilation.
+            before.orEmpty().isNotEmpty() && before.orEmpty().substringAfterLast('|') == key.substringAfterLast('|') -> true
+            before == null -> { sp.edit().apply { if (sp.all.size > 3_000) clear() }.putString("$print", key).apply(); true }
+            else -> { if (before.isNotEmpty()) { thumbFile(before).delete(); memCache.remove(before); liveBitmaps.remove(before) }; sp.edit().putString("$print", "").apply(); false }
+        }
+    }
+
+    /** [keep]: the picture is an album cover, not a frame of a video. */
+    fun captureMediaMetadataArt(artist: String, album: String, metadata: MediaMetadata?, keep: Boolean = false) {
         if (metadata == null || artist.isBlank()) return
         val rawBmp = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -245,9 +276,18 @@ class ArtworkRepository private constructor(context: Context) {
             val key = buildCacheKey("album", artist, album)
             liveBitmaps.put(key, scaled)
             memCache.put(key, scaled)
+            if (keep && album.isNotBlank()) keepPlayerCover(key, scaled)
         } else if (!uriStr.isNullOrBlank() && uriStr.startsWith("http", ignoreCase = true)) {
             val key = buildCacheKey("album", artist, album)
             liveUris.put(key, uriStr)
+        }
+    }
+
+    /** Asks again for covers under [root] that did not arrive, for example because the phone was offline. */
+    fun retryMissing(root: android.view.ViewGroup) {
+        for (i in 0 until root.childCount) when (val v = root.getChildAt(i)) {
+            is android.view.ViewGroup -> retryMissing(v)
+            is ImageView -> if (v.imageTintList != null && !isLoading(v)) (v.getTag(R.id.cover_retry) as? Function0<*>)?.invoke()
         }
     }
 
@@ -262,11 +302,9 @@ class ArtworkRepository private constructor(context: Context) {
         albumOrTitle: String,
         directUrl: String = "",
         discogsToken: String = "",
-        cornerRadiusDp: Int = 8,
         placeholderRes: Int = R.drawable.ic_music_note,
         hints: ArtHints = ArtHints(),
     ) {
-        applyRoundedClip(imageView, cornerRadiusDp)
         imageView.animate().cancel()
         bindJobs.remove(imageView)?.cancel()
         imageView.alpha = 1f
@@ -283,6 +321,7 @@ class ArtworkRepository private constructor(context: Context) {
         }
         val key = buildCacheKey(entityType, artist, albumOrTitle)
         imageView.tag = key
+        imageView.setTag(R.id.cover_retry, { bindArtwork(imageView, scope, entityType, artist, albumOrTitle, directUrl, discogsToken, placeholderRes, hints) })
 
         val instant = memCache.get(key) ?: liveBitmaps.get(key)
         if (instant != null && !instant.isRecycled) {
@@ -368,6 +407,7 @@ class ArtworkRepository private constructor(context: Context) {
         return try {
             val bmp = resolveUncached(cacheKey, entityType, artist, albumOrTitle, directUrl, discogsToken, hints)
             if (bmp != null && !bmp.isRecycled) {
+                bmp.prepareToDraw() // hands it to the graphics chip now, not in the middle of a scroll
                 memCache.put(cacheKey, bmp)
                 writeThumb(if (directUrl.isBlank()) cacheKey else "$cacheKey|$directUrl", bmp)
             }
@@ -477,7 +517,9 @@ class ArtworkRepository private constructor(context: Context) {
             var meta: ResolvedArtworkMeta? = null
             var bmp: Bitmap? = null
             var group = ""
+            val steps = ArrayList<String>()
             search@ for ((name, lookup) in sources) {
+                val t0 = android.os.SystemClock.elapsedRealtime()
                 val found: List<ResolvedArtworkMeta> = when (name) {
                     MB_SOURCE -> fromMusicBrainz(albumOrTitle).also { group = it.firstOrNull()?.imageUrl.orEmpty().substringAfter("/release-group/", "").substringBefore('/') }
                     // Independent releases often have a Bandcamp page and no archived cover. MusicBrainz says which page is the album's own.
@@ -492,12 +534,16 @@ class ArtworkRepository private constructor(context: Context) {
                         if (name == MB_TRACK_SOURCE && m != null) fromMusicBrainz(m.albumName) else listOfNotNull(m)
                     }
                 }
+                val t1 = android.os.SystemClock.elapsedRealtime()
+                if (t1 - t0 > 5) steps.add("$name ask ${t1 - t0}")
                 for (m in found) {
                     if (m.imageUrl.isBlank()) continue
+                    val t2 = android.os.SystemClock.elapsedRealtime()
                     // The Cover Art Archive hands off to archive.org, which can be slow: give the direct path a short budget, then move on.
                     val b = downloadGate.withPermit { step { downloadBitmap(m.imageUrl, if (name == "release-id") DIRECT_COVER_BUDGET_MS else 0L) } }
+                    steps.add("$name image ${android.os.SystemClock.elapsedRealtime() - t2}${if (b == null) " none" else ""}")
                     if (b != null) {
-                        android.util.Log.i("Covers", "$name found after ${android.os.SystemClock.elapsedRealtime() - lookupStarted} ms")
+                        android.util.Log.i("Covers", "$name found after ${android.os.SystemClock.elapsedRealtime() - lookupStarted} ms (${steps.joinToString()})")
                         meta = m; bmp = b; break@search
                     }
                 }
@@ -518,6 +564,7 @@ class ArtworkRepository private constructor(context: Context) {
                 enforceCacheCeiling()
                 bmp
             } else {
+                android.util.Log.i("Covers", "nothing after ${android.os.SystemClock.elapsedRealtime() - lookupStarted} ms (${steps.joinToString()})")
                 // A network error, rate limit or failed download is not proof that no cover exists: retry next time.
                 if (hadError) {
                     // Not proof there is no cover, but do not run the whole chain again on the very next redraw.
@@ -548,7 +595,7 @@ class ArtworkRepository private constructor(context: Context) {
         // ListenBrainz sometimes presents another site's certificate. That connection is refused, never trusted; the next one is usually right.
         for (attempt in 1..3) {
             val wrongServer = runCatching {
-                quickClient.newCall(req).execute().use { r ->
+                (if (openSlowly(req.url.host)) patientClient else quickClient).newCall(req).execute().use { r ->
                     if (r.isSuccessful) answer = HttpLimits.textOrEmpty(r, 2_000_000L).ifBlank { null }
                     else android.util.Log.i("Covers", "${req.url.host} answered ${r.code}")
                 }
@@ -560,6 +607,13 @@ class ArtworkRepository private constructor(context: Context) {
 
     /** Same connections as every other call, but gives up early: the slower routes are still there. */
     private val quickClient by lazy { httpClient.newBuilder().callTimeout(QUICK_CALL_MS, TimeUnit.MILLISECONDS).build() }
+
+    /**
+     * These servers can take ten seconds to open a connection and then answer in half a second. Giving up halfway throws the
+     * connection away and the next cover pays for it all again, so it is left to finish; every later request shares it.
+     */
+    private fun openSlowly(host: String) = host.endsWith("listenbrainz.org") || host.endsWith("musicbrainz.org")
+    private val patientClient by lazy { httpClient.newBuilder().callTimeout(PATIENT_CALL_MS, TimeUnit.MILLISECONDS).build() }
 
     /** One shared request finds the covers of a whole screen, and the images come from fast servers. */
     private suspend fun quickCover(entityType: String, artist: String, name: String, hints: ArtHints): Quick = kotlinx.coroutines.coroutineScope {
@@ -740,8 +794,8 @@ class ArtworkRepository private constructor(context: Context) {
         awaitSlot = { ServiceGates.MUSICBRAINZ.await() },
         search = { q, limit ->
             val url = "https://musicbrainz.org/ws/2/release-group?query=${URLEncoder.encode(q, "UTF-8")}&fmt=json&limit=$limit"
-            // A busy server answers 503 now and then. One more turn is cheaper than a missing cover.
-            executeGetText(url) ?: run { throttleMusicBrainz(); executeGetText(url) }
+            // A busy server answers 503 now and then. Another turn, a little later each time, is cheaper than a missing cover.
+            executeGetText(url) ?: run { throttleMusicBrainz(); executeGetText(url) } ?: run { Thread.sleep(2_500L); throttleMusicBrainz(); executeGetText(url) }
         },
     )
 
@@ -995,16 +1049,6 @@ class ArtworkRepository private constructor(context: Context) {
         return Bitmap.createScaledBitmap(src, (w * ratio).toInt().coerceAtLeast(1), (h * ratio).toInt().coerceAtLeast(1), true)
     }
 
-    private fun applyRoundedClip(view: ImageView, radiusDp: Int) {
-        val px = (radiusDp * view.resources.displayMetrics.density)
-        view.clipToOutline = true
-        view.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, outline: Outline) {
-                outline.setRoundRect(0, 0, v.width, v.height, px)
-            }
-        }
-    }
-
     companion object {
         private const val MB_SOURCE = "musicbrainz"
         private const val BANDCAMP_SOURCE = "bandcamp"
@@ -1012,6 +1056,7 @@ class ArtworkRepository private constructor(context: Context) {
         private const val ITUNES_SOURCE = "itunes"
         /** A cover that arrives sooner than this came from the phone, not the network. */
         private const val INSTANT_COVER_MS = 120L
+        private const val PLAYER_COVER_SETTLE_MS = 4_000L
         private const val POSITIVE_TTL_SEC = 30L * 24L * 3600L
         private const val NEGATIVE_TTL_SEC = 24L * 3600L
 
@@ -1025,7 +1070,8 @@ class ArtworkRepository private constructor(context: Context) {
         /** A cover should be on screen within two seconds, drawing included. */
         private const val QUICK_TARGET_MS = 1_600L
         private const val QUICK_CALL_MS = 4_000L
-        const val RETRY_AFTER_MS = 5 * 60_000L
+        private const val PATIENT_CALL_MS = 16_000L
+        const val RETRY_AFTER_MS = 60_000L
         const val OKHTTP_CACHE_MAX_BYTES = 300L * 1024L * 1024L
 
         /** Values offered in Settings (Agent A owns the picker). */

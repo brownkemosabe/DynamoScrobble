@@ -43,9 +43,13 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+
+/** Several plays often arrive together: they are drawn once. */
+private const val HISTORY_SETTLE_MS = 400L
 
 private const val STATE_OWNER = "state_owner"
 
@@ -59,6 +63,8 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var exportJsonLauncher: ActivityResultLauncher<String>
     internal lateinit var playlistSaver: ActivityResultLauncher<String>
     internal lateinit var playlistOpener: ActivityResultLauncher<Array<String>>
+    internal lateinit var playerPicker: ActivityResultLauncher<Intent>
+    internal var onPlayerPicked: ((String) -> Unit)? = null
     internal var pendingPlaylistText: String? = null
     internal var pendingPlaylistLb = ""
     internal var playlistJob: kotlinx.coroutines.Job? = null
@@ -81,7 +87,7 @@ class SettingsActivity : AppCompatActivity() {
     /** Memoised throwbacks: only recomputed when the shuffle seed or the history count changes. */
     internal var cachedThrowbacks: List<DiscoveryPick> = emptyList()
     internal var cachedThrowbacksSeed: Long = Long.MIN_VALUE
-    internal var cachedThrowbacksCount: Int = -1
+    internal var cachedThrowbacksVersion: Long = Long.MIN_VALUE
     internal var cachedThrowbacksDay = 0L
     /** Recently read local play count, so repeated summary refreshes do not re-query the database. */
     internal var lastKnownPlayCount: Long = -1L
@@ -171,10 +177,21 @@ class SettingsActivity : AppCompatActivity() {
     internal var renderTrendsJob: kotlinx.coroutines.Job? = null
     internal var nowHistoryJob: kotlinx.coroutines.Job? = null
     /** The plays the Now list is showing, so an unchanged list is not rebuilt. */
-    internal var nowShownRows: List<HistoryListenRow> = emptyList()
+    internal var nowShownHearts = 0
+    internal var nowShownRuns: List<PlayRun> = emptyList()
+    internal val nowOpenRuns = HashSet<String>()
     internal var discoverOpenJob: kotlinx.coroutines.Job? = null
-    /** The all-time profile card, and what it was worked out from. */
-    internal var profileKey: String = ""
+    internal var genreJob: kotlinx.coroutines.Job? = null
+    /** What the Last 7 days and All time cards were worked out from, and the work itself. */
+    internal var profileStamp: FiguresStamp? = null
+    internal var profileRetry: kotlinx.coroutines.Job? = null
+    internal var returnsJob: kotlinx.coroutines.Job? = null
+    internal var returnsStamp: String = ""
+    internal var trendsRestarts: Int = 0
+    internal var profileCheckJob: kotlinx.coroutines.Job? = null
+    internal var profileJob: kotlinx.coroutines.Job? = null
+    /** What each Trends section was last drawn from, by view id, so an unchanged one is left alone. */
+    internal val trendsDrawn = HashMap<Int, Any>()
     /** What the Trends figures on screen were worked out from; see [refreshTrendsIfStale]. */
     internal var trendsDrawnStamp: String = ""
     /** Dates chosen with the Dates chip, packed by [TrendsRange]; 0 until some are chosen. */
@@ -327,6 +344,11 @@ class SettingsActivity : AppCompatActivity() {
 
         playlistSaver = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) writePlaylistFile(uri) }
         playlistOpener = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) openPlaylistFile(uri) }
+        playerPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            val pkg = r.data?.component?.packageName
+            if (r.resultCode == RESULT_OK && pkg != null) onPlayerPicked?.invoke(pkg)
+            onPlayerPicked = null
+        }
         exportJsonLauncher =
             registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
                 if (uri != null) writeListeningListExport(uri, isJson = true)
@@ -372,6 +394,22 @@ class SettingsActivity : AppCompatActivity() {
                         renderNowLiveHistory()
                         refreshTrendsIfStale()
                     }
+                }
+            }
+        }
+
+        // Every figure on screen follows the history itself, whatever changed it, and the phone's calendar.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val clock = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: android.content.Context?, i: Intent?) = figuresOutOfDate()
+                }
+                val turns = android.content.IntentFilter().apply { addAction(Intent.ACTION_DATE_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED); addAction(Intent.ACTION_TIME_CHANGED) }
+                ContextCompat.registerReceiver(this@SettingsActivity, clock, turns, ContextCompat.RECEIVER_NOT_EXPORTED)
+                try {
+                    db.historyVersion.collectLatest { delay(HISTORY_SETTLE_MS); figuresOutOfDate() }
+                } finally {
+                    unregisterReceiver(clock)
                 }
             }
         }
@@ -458,7 +496,7 @@ class SettingsActivity : AppCompatActivity() {
         tvNowTodayCount = findViewById(R.id.tv_now_today_count)
         tvNowActiveTargets = findViewById(R.id.tv_now_active_targets)
         nowLiveHistoryContainer = findViewById(R.id.now_live_history_container)
-        findViewById<View>(R.id.now_session_info_area).setOnClickListener { openSettingsPane() }
+        findViewById<View>(R.id.now_session_info_area).setOnClickListener { showActivityLogSheet() }
         findViewById<MaterialButton>(R.id.btn_now_activity).setOnClickListener { showActivityLogSheet() }
         findViewById<MaterialButton>(R.id.btn_now_sync_live).setOnClickListener { syncNowLive(showToast = true) }
         findViewById<MaterialButton>(R.id.btn_now_view_all_history).setOnClickListener { showAllHistorySheet() }
@@ -483,7 +521,6 @@ class SettingsActivity : AppCompatActivity() {
         bottomNav.itemIconTintList = navIconStates
         bottomNav.itemTextColor = navIconStates
         applyNavigationBarStyle()
-        findViewById<ImageView>(R.id.iv_header_glyph)?.imageTintList = null
         renderNowLiveHistory()
         pillAccount.setOnClickListener { openListenBrainzAccount() }
         tvQueueBadge.setOnClickListener {
@@ -492,8 +529,6 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.ui_syncing_queued_listens), Toast.LENGTH_SHORT).show()
             }
         }
-        // The pill stays visually compact; the touch target is expanded to 48dp.
-        tvQueueBadge.post { expandTouchTarget(tvQueueBadge, dp(48)) }
 
         btnSetupToken.setOnClickListener { showConnectTokenSheet() }
         btnSetupListener.setOnClickListener { openNotificationAccessWithDisclosure() }
@@ -539,6 +574,8 @@ class SettingsActivity : AppCompatActivity() {
             discoverFocusPicks = emptyList(); discoverFocusLabel = ""; lastRenderedDiscoverFilter = ""
             selectedDiscoverFilter = when (checkedIds.firstOrNull()) {
                 R.id.chip_disc_list -> "Listening List"
+                R.id.chip_disc_loved -> "Loved"
+                R.id.chip_disc_shelf -> "Shelf"
                 R.id.chip_disc_history -> "Today History"
                 R.id.chip_disc_artists -> "Recommended Artists"
                 R.id.chip_disc_albums -> "Albums Worth Hearing"
@@ -564,12 +601,13 @@ class SettingsActivity : AppCompatActivity() {
             btnOpenSettings.visibility = View.VISIBLE
             bottomNav.visibility = View.VISIBLE
             bottomNavPillCard.visibility = View.VISIBLE
-            bottomNavDivider.visibility = if (PreferenceManager.getDefaultSharedPreferences(this).getString("nav_bar_style", "solid_pill") == "classic") View.VISIBLE else View.GONE
+            bottomNavDivider.visibility = if (PreferenceManager.getDefaultSharedPreferences(this).getString("nav_bar_style", "classic") == "classic") View.VISIBLE else View.GONE
             val targetView = when (item.itemId) {
                 R.id.nav_trends -> tabTrends
                 R.id.nav_discover -> tabDiscover
                 else -> tabNow
             }
+            findViewById<TextView>(R.id.tv_top_title).text = item.title
             transitionToPanel(targetView, slideDir)
             when (item.itemId) {
                 R.id.nav_now -> renderNowLiveHistory()
@@ -1150,6 +1188,7 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this@SettingsActivity, getString(R.string.backup_restored), Toast.LENGTH_LONG).show()
                 // Settings and keys changed under the running UI: rebuild it and reschedule the background work.
                 BackgroundJobs.ensureScheduled(this@SettingsActivity)
+                LocalPlayers.load(this@SettingsActivity) // restored players count at once
                 recreate()
             }.onFailure {
                 AlertDialog.Builder(this@SettingsActivity)
@@ -1220,12 +1259,12 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 val now = System.currentTimeMillis() / 1000L
                 val thirtyDaysAgo = now - (30L * 86_400L)
-                val recentTop = db.queryHistorySince(thirtyDaysAgo, limit = 3_000)
+                val recentTop = db.queryMusicSince(thirtyDaysAgo, limit = 3_000)
                     .groupBy { it.normArtist }
                     .entries.sortedByDescending { it.value.size }
                     .take(20)
                     .map { it.value.first().artist }
-                val allTimeTop = db.queryHistorySince(0L, limit = 3_000)
+                val allTimeTop = db.queryMusicSince(0L, limit = 3_000)
                     .groupBy { it.normArtist }
                     .entries.sortedByDescending { it.value.size }
                     .take(15)
@@ -1242,10 +1281,17 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun figuresOutOfDate() {
+        if (isSettingsOpen || isFinishing || isDestroyed) return
+        if (tabNow.visibility == View.VISIBLE) renderNowLiveHistory()
+        refreshTrendsIfStale()
+    }
+
     internal fun applyNavigationBarStyle() {
         if (!::bottomNavPillCard.isInitialized || !::bottomNav.isInitialized) return
+        findViewById<TextView>(R.id.tv_top_title).text = bottomNav.menu.findItem(bottomNav.selectedItemId)?.title
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val style = prefs.getString("nav_bar_style", "solid_pill").orEmpty()
+        val style = prefs.getString("nav_bar_style", "classic").orEmpty()
         val frost = prefs.getString("nav_glass_frost", "balanced").orEmpty()
         val showLabels = prefs.getBoolean("nav_show_labels", true)
         val accentBorder = prefs.getBoolean("nav_glass_accent_border", false)
@@ -1267,6 +1313,7 @@ class SettingsActivity : AppCompatActivity() {
             bottomNavPillCard.layoutParams = lp
             navLp.height = dp(if (showLabels) 64 else 52)
             bottomNav.layoutParams = navLp
+            bottomNavDivider.layoutParams = (bottomNavDivider.layoutParams as android.widget.FrameLayout.LayoutParams).apply { bottomMargin = navLp.height }
             bottomNavPillCard.radius = 0f
             bottomNavPillCard.cardElevation = 0f
             bottomNavPillCard.strokeWidth = 0
@@ -1385,17 +1432,6 @@ class SettingsActivity : AppCompatActivity() {
 
     internal fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    /** Grows a small pill's touch area to [minSizePx] without changing how it looks. */
-    internal fun expandTouchTarget(target: View, minSizePx: Int) {
-        val parent = target.parent as? View ?: return
-        val rect = android.graphics.Rect()
-        target.getHitRect(rect)
-        val dx = ((minSizePx - rect.width()) / 2).coerceAtLeast(0)
-        val dy = ((minSizePx - rect.height()) / 2).coerceAtLeast(0)
-        rect.inset(-dx, -dy)
-        parent.touchDelegate = android.view.TouchDelegate(rect, target)
-    }
-
     internal fun getEffectiveLbToken(): String {
         if (!StartupGate.requireReady()) return ""
         return SecurePrefs.getSecret(this, "lb_token").trim()
@@ -1512,7 +1548,7 @@ class SettingsActivity : AppCompatActivity() {
                 true
             }
             findPreference<Preference>("default_local_player_row")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.showDefaultLocalPlayerPicker()
+                (activity as? SettingsActivity)?.showMusicPlayers()
                 true
             }
             findPreference<Preference>("sync_lb_history")?.setOnPreferenceClickListener {
@@ -1533,6 +1569,10 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("import_apple_zip")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchAppleMusicPicker()
+                true
+            }
+            findPreference<Preference>("is_this_music")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.showIsThisMusic()
                 true
             }
             findPreference<Preference>("export_history")?.setOnPreferenceClickListener {
@@ -1749,7 +1789,7 @@ class SettingsActivity : AppCompatActivity() {
             val accentKey = prefs.getString("accent_theme", "amber").orEmpty()
             findPreference<Preference>("appearance_accent_row")?.summary =
                 "AMOLED black • ${host?.accentDisplayName(accentKey) ?: "Dynamo Amber"}"
-            val navStyle = prefs.getString("nav_bar_style", "solid_pill").orEmpty()
+            val navStyle = prefs.getString("nav_bar_style", "classic").orEmpty()
             val glassFrost = prefs.getString("nav_glass_frost", "balanced").orEmpty()
             findPreference<Preference>("nav_bar_style_row")?.summary =
                 host?.navBarStyleLabel(navStyle) ?: "Detached Pill (AMOLED)"
@@ -1764,7 +1804,7 @@ class SettingsActivity : AppCompatActivity() {
             findPreference<Preference>("default_streaming_row")?.summary =
                 host?.defaultStreamerLabel() ?: "Always ask"
             findPreference<Preference>("default_local_player_row")?.summary =
-                host?.defaultLocalPlayerLabel() ?: "Always ask"
+                host?.musicPlayersSummary().orEmpty()
             fun stored(key: String): String? = prefs.getString(key, null)?.takeIf { it.isNotBlank() }
 
             fun applyCountSummaries(count: Long) {

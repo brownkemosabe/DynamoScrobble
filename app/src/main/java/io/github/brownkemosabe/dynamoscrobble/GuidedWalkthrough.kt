@@ -89,12 +89,12 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
     }
     val stepBadge = TextView(this).apply {
         setTextColor(accent)
-        textSize = 11f
+        textSize = 12f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     }
     val titleTv = TextView(this).apply {
         setTextColor(getColor(R.color.app_text_primary))
-        textSize = 18f
+        textSize = 20f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
         setPadding(0, dp(4), 0, dp(6))
     }
@@ -183,7 +183,7 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             targetProvider = { null },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
             primaryActionLabel = getString(R.string.walkthrough_player_choose),
-            primaryAction = { showDefaultLocalPlayerPicker { actionBtn.text = getString(R.string.walkthrough_player_chosen, defaultLocalPlayerLabel()) } },
+            primaryAction = { showMusicPlayers { actionBtn.text = getString(R.string.walkthrough_player_chosen, musicPlayersSummary()) } },
         ),
         WalkthroughStep(
             title = getString(R.string.ob_wt_lb_title),

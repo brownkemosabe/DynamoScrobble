@@ -899,7 +899,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         val track = engineMutex.withLock { activeSnapshot() }.track ?: return
         val db = DynamoDbHelper.get(this)
         if (!db.isInListeningList(track.artist, track.title)) {
-            db.addToListeningList(track.artist, track.title, track.album, "Saved while playing", track.recordingMbid)
+            db.addToListeningList(track.artist, track.title, track.album, "Saved while playing", track.recordingMbid, notes = Marks.TRACK)
         }
         savedFromNotification = TrackNormalizer.buildKey(track.artist, track.title)
         updateForegroundNotification()

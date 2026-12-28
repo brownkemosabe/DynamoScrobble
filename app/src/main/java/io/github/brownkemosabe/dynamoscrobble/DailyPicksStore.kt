@@ -26,7 +26,7 @@ object DailyPicksStore {
 
     @Volatile private var canonCache: Pair<List<CanonArtist>, List<CanonAlbum>>? = null
 
-    private val http = OkHttpClient.Builder()
+    private val http = AppHttp.builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .build()
@@ -119,7 +119,7 @@ object DailyPicksStore {
             topGenres = profile.topGenres,
             artistPlays = artistPlays,
             playedAlbumKeys = albumHistory.map { "${it.normArtist}|${TrackNormalizer.normalizeTitle(it.album)}" }.toHashSet(),
-            dismissedKeys = dismissed,
+            dismissedKeys = dismissed + Marks.all(context, Marks.SHELF).map { TrackNormalizer.buildKey(it.artist, if (it.kind == Marks.ARTIST) it.artist else it.title) },
             recentArtistKeys = DailyPicker.recentKeys(log, today, "artist"),
             recentAlbumKeys = DailyPicker.recentKeys(log, today, "album"),
             tasteArtists = tasteArtists,

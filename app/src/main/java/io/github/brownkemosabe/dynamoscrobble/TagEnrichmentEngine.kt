@@ -15,7 +15,7 @@ class TagEnrichmentEngine(
     private val context: Context,
     private val db: DynamoDbHelper,
     private val discogsClient: DiscogsClient = DiscogsClient(),
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient = AppHttp.builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build(),

@@ -25,8 +25,10 @@ data class PlaylistTrack(
 data class SongTotals(val track: PlaylistTrack, val artistKey: String, val plays: Int, val first: Long, val last: Long)
 
 /** A playlist the listener keeps and edits. [lbId] is set once it also exists on their ListenBrainz account. */
-data class SavedPlaylist(val id: String, val name: String, val tracks: List<PlaylistTrack>, val lbId: String = "") {
-    fun toJson(): String = JSONObject().put("id", id).put("n", name).put("lb", lbId).put("t", JSONArray().also { a ->
+data class SavedPlaylist(val id: String, val name: String, val tracks: List<PlaylistTrack>, val lbId: String = "",
+    /** What it was kept from: a ready-made mix or a playlist opened from an account. Keeps the row from offering the same thing twice. */
+    val from: String = "") {
+    fun toJson(): String = JSONObject().put("id", id).put("n", name).put("lb", lbId).put("fr", from).put("t", JSONArray().also { a ->
         for (t in tracks) a.put(JSONObject().put("a", t.artist).put("t", t.title).put("al", t.album).put("m", t.recordingMbid).put("s", t.spotifyUri))
     }).toString()
 
@@ -37,7 +39,7 @@ data class SavedPlaylist(val id: String, val name: String, val tracks: List<Play
             val o = JSONObject(s); val a = o.getJSONArray("t")
             SavedPlaylist(o.getString("id"), o.getString("n"), (0 until a.length()).map { i ->
                 a.getJSONObject(i).let { PlaylistTrack(it.getString("a"), it.getString("t"), it.optString("al"), it.optString("m"), it.optString("s")) }
-            }, o.optString("lb"))
+            }, o.optString("lb"), o.optString("fr"))
         }.getOrNull()
     }
 }
@@ -80,13 +82,14 @@ internal fun DynamoDbHelper.findSongs(query: String, limit: Int = 40): List<Play
         "SELECT artist, title, album, MAX(listened_at), recording_mbid, spotify_uri FROM scrobble_history WHERE $where GROUP BY norm_artist, norm_title ORDER BY COUNT(*) DESC LIMIT $limit",
         args.toTypedArray(),
     ).use { c -> buildList { while (c.moveToNext()) add(PlaylistTrack(TextFix.line(c.getString(0)), TextFix.line(c.getString(1)), TextFix.line(c.getString(2)), c.getString(4), c.getString(5))) } }
+        .let { found -> SameSong.groups(found) { it }.map { g -> g.firstOrNull { it.recordingMbid.isNotBlank() } ?: g[0] } }
 }
 
 private var totalsMemo: Pair<Long, java.lang.ref.SoftReference<List<SongTotals>>>? = null
 
 /** Whole-history totals, kept while the history does not change and memory allows. */
 internal fun DynamoDbHelper.allSongTotals(): List<SongTotals> {
-    val stamp = historyCount().toLong() * 31L + latestHistoryTs()
+    val stamp = historyVersion.value
     totalsMemo?.takeIf { it.first == stamp }?.second?.get()?.let { return it }
     return songTotals().also { totalsMemo = stamp to java.lang.ref.SoftReference(it) }
 }
@@ -163,16 +166,16 @@ object PlaylistMaker {
  * like music and placeholder names are left out.
  */
 internal fun DynamoDbHelper.songTotals(since: Long = 0L, until: Long = Long.MAX_VALUE, month: Int = 0): List<SongTotals> {
+    leftOutIds()
     val out = ArrayList<SongTotals>()
     val inMonth = if (month in 1..12) " AND strftime('%m', listened_at, 'unixepoch', 'localtime') = '%02d'".replace("%02d", String.format(Locale.US, "%02d", month)) else ""
     // MAX(listened_at) makes the plain columns come from the latest play. One play seen by two services counts once.
     readableDatabase.rawQuery(
         "SELECT artist, title, album, MAX(listened_at), norm_artist, norm_title, COUNT(DISTINCT listened_at / 600), source, recording_mbid, spotify_uri " +
-            "FROM scrobble_history WHERE listened_at >= $since AND listened_at < $until$inMonth GROUP BY norm_artist, norm_title", null,
+            "FROM scrobble_history WHERE listened_at >= $since AND listened_at < $until$inMonth AND ${LeftOutPlays.COUNTS} GROUP BY norm_artist, norm_title", null,
     ).use { c ->
         while (c.moveToNext()) {
             if (!TrendsQa.realNormalized(c.getString(4)) || !TrendsQa.realNormalized(c.getString(5))) continue
-            if (!YoutubeMusicGate.countsAsMusic(c.getString(7), c.getString(0), c.getString(1), c.getString(8))) continue
             out.add(SongTotals(
                 PlaylistTrack(TextFix.line(c.getString(0)), TextFix.line(c.getString(1)), TextFix.line(c.getString(2)), c.getString(8), c.getString(9)),
                 c.getString(4), c.getInt(6), 0L, c.getLong(3),
@@ -180,9 +183,10 @@ internal fun DynamoDbHelper.songTotals(since: Long = 0L, until: Long = Long.MAX_
         }
     }
     val first = HashMap<String, Long>(out.size * 2)
-    readableDatabase.rawQuery("SELECT norm_artist, MIN(listened_at) FROM scrobble_history GROUP BY norm_artist", null)
+    readableDatabase.rawQuery("SELECT norm_artist, MIN(listened_at) FROM scrobble_history WHERE ${LeftOutPlays.COUNTS} GROUP BY norm_artist", null)
         .use { c -> while (c.moveToNext()) first[c.getString(0)] = c.getLong(1) }
-    return out.map { it.copy(first = first[it.artistKey] ?: it.last) }
+    // One song under two credits, or with and without a note in its title, is one song with all its plays.
+    return SameSong.merge(out.map { it.copy(first = first[it.artistKey] ?: it.last) })
 }
 
 /** The tracks for [recipe]. [suggested] are Discover's current song suggestions, used for the "new to you" list. */
@@ -192,7 +196,7 @@ internal fun DynamoDbHelper.makePlaylist(recipe: Recipe, seed: Long, suggested: 
             .use { c -> HashSet<Pair<String, String>>().also { s -> while (c.moveToNext()) s.add(c.getString(0) to c.getString(1)) } }
         suggested.asSequence().filter { it.entityType == "track" && it.recordingMbid.isNotBlank() && it.artist.isNotBlank() && it.title.isNotBlank() }
             .map { PlaylistTrack(TextFix.line(it.artist), TextFix.line(it.title), TextFix.line(it.album), it.recordingMbid, it.spotifyUri) }
-            .distinctBy { it.key }
+            .toList().let { l -> SameSong.groups(l, byId = false) { it }.map { g -> g[0] } }.asSequence()
             .filter { TrackNormalizer.normalizeArtist(it.artist) to TrackNormalizer.normalizeTitle(it.title) !in heard }
             .map { SongTotals(it, TrackNormalizer.normalizeArtist(it.artist), 1, now, now) to 1.0 }.toList()
             .let { PlaylistMaker.compose(it, seed) }
@@ -308,6 +312,14 @@ class ListenBrainzPlaylists(private val token: String, private val user: String,
         http.newCall(request(path).post(rb).build()).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty().ifBlank { "{}" }) else null }
     }.getOrNull()
 
+    /** An own playlist on the account with exactly this name and these songs in this order, or null. */
+    fun sentBefore(name: String, tracks: List<PlaylistTrack>): String? {
+        val u = java.net.URLEncoder.encode(user, "UTF-8").replace("+", "%20")
+        val want = tracks.map { it.recordingMbid }
+        return parseList(get("/1/user/$u/playlists?count=50").orEmpty()).filter { it.title == TextFix.line(name) && it.creator.equals(user, ignoreCase = true) }.take(3)
+            .firstOrNull { r -> open(r.mbid)?.tracks?.map { it.recordingMbid } == want }?.mbid
+    }
+
     /** Creates a private playlist and returns its id, or null. Long lists go in parts, as the service asks. */
     fun create(name: String, tracks: List<PlaylistTrack>): Created? {
         val parts = tracks.filter { it.recordingMbid.isNotBlank() }.chunked(PER_REQUEST)
@@ -343,7 +355,7 @@ class ListenBrainzPlaylists(private val token: String, private val user: String,
 
     companion object {
         const val PER_REQUEST = 100
-        private val CLIENT by lazy { okhttp3.OkHttpClient.Builder().connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build() }
+        private val CLIENT by lazy { AppHttp.builder().connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build() }
 
         fun parseList(json: String): List<RemotePlaylist> = runCatching {
             val a = JSONObject(json).getJSONArray("playlists")

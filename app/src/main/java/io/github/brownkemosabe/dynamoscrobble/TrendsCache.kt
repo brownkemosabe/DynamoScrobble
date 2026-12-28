@@ -13,6 +13,8 @@ data class TrendsCacheKey(
     val tagCount: Int,
     val pillarsHash: Int,
     val hourBucket: Long,
+    /** State of the history and the time zone: an edit, or a flight, changes figures without changing the count. */
+    val state: String = "",
 ) {
     companion object {
         fun hourBucketFor(rangeDays: Int, nowSec: Long): Long = if (rangeDays > 0) nowSec / 3_600L else nowSec / 86_400L

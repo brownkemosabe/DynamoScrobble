@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Brand & Accents (ListenBrainz warm amber-orange + deep slate) -->
-    <color name="lb_orange_light">#C94F18</color>
+    <color name="lb_orange_light">#B8450F</color>
     <color name="lb_orange_dark">#F0834B</color>
     <color name="lb_on_orange_light">#FFFFFF</color>
     <color name="lb_on_orange_dark">#2B1104</color>

@@ -1,145 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="164dp"
+<!-- A cover and its words, no box and no buttons: a tap opens the page with Play and Save. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="136dp"
     android:layout_height="wrap_content"
-    android:layout_marginEnd="10dp"
+    android:layout_marginEnd="14dp"
     android:clickable="true"
     android:focusable="true"
-    app:cardBackgroundColor="@color/app_card"
-    app:cardCornerRadius="12dp"
-    app:cardElevation="0dp"
-    app:strokeColor="@color/app_stroke"
-    app:strokeWidth="1dp">
+    android:orientation="vertical">
 
+    <ImageView
+        android:id="@+id/iv_crate_art"
+        android:layout_width="136dp"
+        android:layout_height="136dp"
+        android:background="@color/app_card_alt"
+        android:importantForAccessibility="no"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_music_note" />
+
+    <!-- Title, artist and meta pack together; any spare height falls below them, never between the lines. -->
     <LinearLayout
-        android:id="@+id/crate_content"
+        android:id="@+id/crate_text_block"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="10dp">
+        android:gravity="top"
+        android:orientation="vertical">
 
-        <FrameLayout
-            android:layout_width="142dp"
-            android:layout_height="142dp"
-            android:layout_gravity="center_horizontal">
-
-            <ImageView
-                android:id="@+id/iv_crate_art"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@color/app_card_alt"
-                android:importantForAccessibility="no"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_music_note" />
-
-            <TextView
-                android:id="@+id/tv_crate_badge"
-                android:fontFeatureSettings="tnum"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="top|start"
-                android:layout_margin="6dp"
-                android:background="@drawable/bg_status_pill"
-                android:backgroundTint="#CC0D0E12"
-                android:fontFamily="sans-serif-medium"
-                android:paddingStart="7dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="7dp"
-                android:paddingBottom="2dp"
-                android:textColor="@color/app_text_primary"
-                android:textSize="10sp" />
-        </FrameLayout>
-
-        <!-- Title, artist and meta pack together; any spare height sits above Play/Save, never between the lines. -->
-        <LinearLayout
-            android:id="@+id/crate_text_block"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="top"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tv_crate_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="top"
-                android:maxLines="2"
-                android:textColor="@color/app_text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/tv_crate_artist"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:textColor="@color/app_text_secondary"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tv_crate_meta"
-                android:fontFeatureSettings="tnum"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:gravity="top"
-                android:maxLines="3"
-                android:textColor="@color/app_text_secondary"
-                android:textSize="11sp" />
-
-        </LinearLayout>
-
-        <!-- Pushes Play/Save to the bottom: cards in a carousel are raised to the tallest card's height in code (no fixed minimum, so one-line cards leave no dead block). -->
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <LinearLayout
+        <TextView
+            android:id="@+id/tv_crate_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:gravity="center_vertical"
-            android:minHeight="48dp"
-            android:orientation="horizontal">
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="2"
+            android:textColor="@color/app_text_primary"
+            android:textSize="14sp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_crate_play"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:insetTop="6dp"
-                android:insetBottom="6dp"
-                android:maxLines="1"
-                android:minHeight="48dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:text="@string/card_play"
-                android:textSize="12sp" />
+        <TextView
+            android:id="@+id/tv_crate_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/app_text_secondary"
+            android:textSize="14sp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_crate_save"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:insetTop="6dp"
-                android:insetBottom="6dp"
-                android:maxLines="1"
-                android:minWidth="52dp"
-                android:minHeight="48dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:text="@string/ui_save"
-                android:textSize="12sp" />
-        </LinearLayout>
+        <TextView
+            android:id="@+id/tv_crate_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="3"
+            android:textColor="@color/app_text_secondary"
+            android:textSize="12sp" />
     </LinearLayout>
 
-</com.google.android.material.card.MaterialCardView>
+    <TextView
+        android:id="@+id/tv_crate_saved"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/card_saved_mark"
+        android:textColor="?attr/colorPrimary"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</LinearLayout>
