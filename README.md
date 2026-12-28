@@ -19,6 +19,9 @@ Free and open source for life. No ads, no subscription, no big company behind it
 
 It's still in its alpha stage for Android 11+, and it's completely vibecoded, though with a lot of love.
 
+Cheers - To The Power of Your Music.<br>
+Brown Kemosabe
+
 **New to this?** "Scrobbling" means saving each song you play to an online profile that is yours. Listening analysis stays on your phone, and no analytical data is used for advertising, tracking, or profiling.
 
 An independent project developed by **BrownKemosabe**. It will never be commercial. Originally forked from the [ListenBrainz plugin for Poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) by Isaac Mills (StratusFearMe21).
