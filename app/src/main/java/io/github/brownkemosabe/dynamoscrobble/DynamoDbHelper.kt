@@ -123,10 +123,13 @@ class DynamoDbHelper private constructor(context: Context) :
     /** Moves on with every play added, changed or removed, so every figure on screen knows when it is out of date. Starts anew with the app. */
     val historyVersion = kotlinx.coroutines.flow.MutableStateFlow(System.currentTimeMillis())
     private val appContext = context.applicationContext
-    private val leftOut by lazy { LeftOutPlays(appContext) }
+    private val leftOut by lazy { LeftOutPlays(appContext, ::getAppState, { k, v -> putAppState(k, v) }, ::historyChanged) }
 
     /** Row ids that are not music and so count in no figure. Also brings the table the queries use up to date. */
     fun leftOutIds(): Set<Long> = leftOut.ids(writableDatabase, historyVersion.value)
+
+    /** Second copies of a play already in the history. Lists leave them out as the figures do. */
+    fun copyIds(): Set<Long> { leftOutIds(); return leftOut.copies }
 
     /** Channels from video sites, for the listener to judge. */
     internal fun videoChannels(): List<MusicRule.Channel> = LeftOutPlays.channels(readableDatabase)
@@ -650,6 +653,9 @@ class DynamoDbHelper private constructor(context: Context) :
     fun lovedSongs(): List<Pair<String, String>> = readableDatabase.rawQuery("SELECT artist, title FROM scrobble_history WHERE loved = 1 GROUP BY norm_artist, norm_title", null)
         .use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
 
+    /** Every hearted song or item, including songs loved earlier or on ListenBrainz. */
+    fun heartKeys(): Set<String> = Marks.all(appContext, Marks.HEARTS).mapTo(HashSet()) { it.key } + lovedSongs().map { Marks.keyOf(Marks.TRACK, it.first, it.second) }
+
     fun historyCount(): Int {
         readableDatabase.rawQuery("SELECT COUNT(*) FROM scrobble_history", null).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
@@ -1001,13 +1007,6 @@ class DynamoDbHelper private constructor(context: Context) :
         return out
     }
 
-    fun hasPlayedRecently(normArtist: String, normTitle: String, sinceTs: Long): Boolean {
-        readableDatabase.rawQuery(
-            "SELECT 1 FROM scrobble_history WHERE norm_artist = ? AND norm_title = ? AND listened_at >= ? LIMIT 1",
-            arrayOf(normArtist, normTitle, sinceTs.toString()),
-        ).use { c -> return c.moveToFirst() }
-    }
-
     // --- Artist Tags Cache ---
     fun getArtistTags(normArtist: String): ArtistTagsEntry? {
         readableDatabase.rawQuery(
@@ -1181,73 +1180,6 @@ class DynamoDbHelper private constructor(context: Context) :
     }
 
     // --- Album Goals ---
-    fun addAlbumGoal(artist: String, album: String, targetTracks: Int = 8, reason: String = ""): Long {
-        val a = artist.trim()
-        val alb = album.trim()
-        if (a.isBlank() || alb.isBlank()) return -1L
-        val cv = ContentValues().apply {
-            put("artist", a)
-            put("album", alb)
-            put("norm_artist", TrackNormalizer.normalizeArtist(a))
-            put("norm_album", alb.lowercase(java.util.Locale.US))
-            put("target_tracks", targetTracks.coerceIn(1, 40))
-            put("reason", reason.trim())
-            put("added_at", System.currentTimeMillis() / 1000L)
-            put("completed", 0)
-        }
-        return writableDatabase.insertWithOnConflict("album_goals", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
-    }
-
-    fun getAlbumGoalsWithProgress(): List<AlbumGoalItem> {
-        val out = mutableListOf<AlbumGoalItem>()
-        val db = readableDatabase
-        db.rawQuery(
-            "SELECT id, artist, album, norm_artist, norm_album, target_tracks, reason, added_at, completed FROM album_goals ORDER BY completed ASC, added_at DESC",
-            null,
-        ).use { c ->
-            while (c.moveToNext()) {
-                val normA = c.getString(3)
-                val normAlb = c.getString(4)
-                val matchedTitles = HashSet<String>()
-                db.rawQuery(
-                    "SELECT DISTINCT norm_title, album FROM scrobble_history WHERE norm_artist = ? AND album != ''",
-                    arrayOf(normA),
-                ).use { hc ->
-                    while (hc.moveToNext()) {
-                        val histAlb = hc.getString(1).trim().lowercase(java.util.Locale.US)
-                        val isMatch = histAlb == normAlb ||
-                            (normAlb.length >= 5 && (histAlb.startsWith("$normAlb (") || histAlb.startsWith("$normAlb [")))
-                        if (isMatch) matchedTitles.add(hc.getString(0))
-                    }
-                }
-                val heard = matchedTitles.size
-                val target = c.getInt(5).coerceAtLeast(1)
-                val isDone = c.getInt(8) == 1 || heard >= target
-                out.add(
-                    AlbumGoalItem(
-                        id = c.getLong(0),
-                        artist = c.getString(1),
-                        album = c.getString(2),
-                        targetTracks = target,
-                        reason = c.getString(6),
-                        addedAt = c.getLong(7),
-                        completed = isDone,
-                        heardTracks = heard,
-                    )
-                )
-            }
-        }
-        return out
-    }
-
-    fun setAlbumGoalCompleted(id: Long, completed: Boolean) {
-        val cv = ContentValues().apply { put("completed", if (completed) 1 else 0) }
-        writableDatabase.update("album_goals", cv, "id = ?", arrayOf(id.toString()))
-    }
-
-    fun removeAlbumGoal(id: Long) {
-        writableDatabase.delete("album_goals", "id = ?", arrayOf(id.toString()))
-    }
 
     // --- Artwork Cache (v6, bounded LRU + negative cache) ---
     fun getArtworkCache(cacheKey: String): ArtworkCacheEntry? {
@@ -1484,6 +1416,8 @@ class DynamoDbHelper private constructor(context: Context) :
         }
         writableDatabase.insertWithOnConflict("dismissed_picks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
+
+    fun undismissPick(normKey: String) { writableDatabase.delete("dismissed_picks", "norm_key = ?", arrayOf(normKey)) }
 
     /** Distinct artist and title pairs heard since [sinceTs] that still carry no recording id (newest first). */
     fun queryUnmatchedRecent(sinceTs: Long, limit: Int): List<Pair<String, String>> {

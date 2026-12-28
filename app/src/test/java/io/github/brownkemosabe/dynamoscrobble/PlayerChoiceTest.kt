@@ -11,4 +11,9 @@ class PlayerChoiceTest {
         assertEquals(PlayerChoice.Kind.STREAMER, PlayerChoice.kind("com.spotify.music", true))
         assertEquals(PlayerChoice.Kind.OTHER_APP, PlayerChoice.kind("com.example.files", false))
     }
+
+    @Test fun openingAnAudioFileDoesNotMakeAMusicPlayer() {
+        val says = setOf("player.a"); val opens = setOf("player.a", "renamed.player", "files", "office"); val plays = setOf("renamed.player", "news.app", "browser")
+        assertEquals(setOf("player.a", "renamed.player"), PlayerChoice.players(says, opens, plays))
+    }
 }

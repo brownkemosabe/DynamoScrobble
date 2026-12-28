@@ -166,6 +166,7 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var trendsTopTracksContainer: LinearLayout
     internal lateinit var trendsThrowbacksContainer: LinearLayout
     internal var throwbackSeed: Long = 0L
+    internal var savedTrends: SavedTrends? = null
     internal var selectedTrendsRangeDays: Int = 7 // 7, 30, 365, -1 (All)
 
     // Discover Tab Views
@@ -200,6 +201,9 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var exportHistoryCsvLauncher: androidx.activity.result.ActivityResultLauncher<String>
     internal var trendsCheckJob: kotlinx.coroutines.Job? = null
     internal var lbCardDrawnAt: Long = 0L
+    /** What the online card is still loading, and whether the account answered the last time. */
+    internal var lbCardJobs: List<kotlinx.coroutines.Job> = emptyList()
+    internal var lbCardFailed = false
     internal var lbPhonePlays: TextView? = null
     internal var renderDiscoverJob: kotlinx.coroutines.Job? = null
     /** True while a Discover refresh runs: the Refresh button is disabled and a second tap does nothing. */
@@ -383,6 +387,16 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             checkForGitHubUpdates(manual = false)
         }
+        // The last known pages, read while the first one is being drawn, so that no tab opens blank.
+        lifecycleScope.launch {
+            launch { withContext(Dispatchers.IO) { SavedTrends.decode(runCatching { db.getAppState(SavedTrends.KEY) }.getOrNull()) }?.let { if (lastTrendsRender == null) savedTrends = it } }
+            loadDiscoverPicksIfNeeded()
+            // Drawn now, while the listener looks at the first tab. Yesterday's anniversaries are left for the refresh to replace.
+            if (cachedDiscoveryPicks.isNotEmpty() && discoverCardsContainer.childCount == 0 && renderDiscoverJob?.isActive != true) {
+                if (!PickText.sameDay(discoverPicksAt, System.currentTimeMillis())) cachedDiscoveryPicks = cachedDiscoveryPicks.filter { it.lane != "Today History" }
+                renderDiscoverCards()
+            }
+        }
         if (savedInstanceState == null) openShortcut(intent)
 
         lifecycleScope.launch {
@@ -424,7 +438,7 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 var tick = 0
-                launch { delay(900L); prepareEverything() }
+                launch { delay(400L); prepareEverything() }
                 while (true) {
                     // Now and Trends show plays as they arrive. Discover only needs them for its next refresh.
                     if (tabNow.visibility == View.VISIBLE || tabTrends.visibility == View.VISIBLE || tick % 8 == 0) {
@@ -1234,52 +1248,65 @@ class SettingsActivity : AppCompatActivity() {
         val lbUser = prefs.getString("verified_username", "").orEmpty().trim()
         val lbToken = getEffectiveLbToken()
 
-        if (lbUser.isBlank()) {
-            Toast.makeText(this, getString(R.string.ui_connect_listenbrainz_or_last_f), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        bottomNav.selectedItemId = R.id.nav_trends
+        if (trendsSyncJob?.isActive == true) return // one at a time; the status line says it is working
+        if (bottomNav.selectedItemId != R.id.nav_trends) bottomNav.selectedItemId = R.id.nav_trends
         tvTrendsSyncStatus.text = getString(R.string.ui_starting_history_sync)
-        lifecycleScope.launch {
-            val (res, totalCount) = withContext(Dispatchers.IO) {
-                var totalIns = 0
-                if (lbUser.isNotBlank()) {
-                    val lbRes = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 10, fullBackfill = false) { msg ->
-                        runOnUiThread { tvTrendsSyncStatus.text = msg }
-                    }
-                    totalIns += lbRes.inserted
-                    // Listens that arrived on ListenBrainz with past dates (importers, offline scrobblers).
-                    totalIns += syncManager.syncRecentWindow(lbUser, lbToken).inserted
-                    val rec = syncManager.reconcileStep(lbUser, lbToken, maxPages = 25) { msg ->
-                        runOnUiThread { tvTrendsSyncStatus.text = msg }
-                    }
-                    totalIns += rec.inserted
-                    if (!rec.done) BackgroundJobs.scheduleLbSyncNow(this@SettingsActivity)
-                }
-                val now = System.currentTimeMillis() / 1000L
-                val thirtyDaysAgo = now - (30L * 86_400L)
-                val recentTop = db.queryMusicSince(thirtyDaysAgo, limit = 3_000)
-                    .groupBy { it.normArtist }
-                    .entries.sortedByDescending { it.value.size }
-                    .take(20)
-                    .map { it.value.first().artist }
-                val allTimeTop = db.queryMusicSince(0L, limit = 3_000)
-                    .groupBy { it.normArtist }
-                    .entries.sortedByDescending { it.value.size }
-                    .take(15)
-                    .map { it.value.first().artist }
-                val topArtists = (recentTop + allTimeTop).distinct().take(30)
-                tagEngine.enrichTopArtists(
-                    artists = topArtists,
-                    maxToFetch = 30,
-                )
-                totalIns to db.historyCount()
-            }
-            tvTrendsSyncStatus.text = getString(R.string.ui_synced_new_plays, formatPlayCount(res), formatPlayCount(totalCount))
+        val button = findViewById<MaterialButton>(R.id.btn_trends_sync)
+        button.isEnabled = false
+        button.setText(R.string.trends_syncing)
+        trendsSyncJob = lifecycleScope.launch {
+            // First everything this phone can count by itself; that waits for no network.
+            forgetTrendsFigures()
             renderTrends()
-        }
+            var reached = lbUser.isNotBlank()
+            var added = 0
+            if (reached) withContext(Dispatchers.IO) {
+                fun say(msg: String) = runOnUiThread { tvTrendsSyncStatus.text = msg }
+                runCatching {
+                    // A network error is told in words, not thrown.
+                    val new = syncManager.syncListenBrainz(lbUser, lbToken, maxPages = 10, fullBackfill = false) { say(it) }
+                    added += new.inserted
+                    reached = new.message.startsWith("Synced")
+                    if (!reached) return@runCatching
+                    // Listens that arrived on ListenBrainz with past dates (importers, offline scrobblers).
+                    val recent = syncManager.syncRecentWindow(lbUser, lbToken)
+                    added += recent.inserted
+                    if (recent.message.startsWith("ListenBrainz did not")) reached = false
+                    // Old plays are compared a little here; the background job goes on from there, so the button is not held for minutes.
+                    val rec = syncManager.reconcileStep(lbUser, lbToken, maxPages = 3) { say(it) }
+                    added += rec.inserted
+                    if (!rec.done) BackgroundJobs.scheduleLbSyncNow(this@SettingsActivity)
+                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; reached = false }
+            }
+            renderTrends()
+            // Done means every part is drawn, not only the first.
+            do {
+                val parts = listOfNotNull(renderTrendsJob, returnsJob, profileJob) + lbCardJobs
+                parts.forEach { it.join() }
+            } while ((listOfNotNull(renderTrendsJob, returnsJob, profileJob) + lbCardJobs).any { it.isActive })
+            if (lbCardFailed) reached = false
+            val time = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date())
+            Toast.makeText(this@SettingsActivity, when {
+                lbUser.isBlank() -> getString(R.string.trends_refreshed_phone, time)
+                reached -> getString(R.string.trends_refreshed, time, formatPlayCount(added))
+                else -> getString(R.string.trends_refreshed_offline, time)
+            }, Toast.LENGTH_SHORT).show()
+            if (reached) learnGenresAfterSync()
+        }.also { job -> job.invokeOnCompletion { button.post { button.isEnabled = true; button.setText(R.string.trends_sync_label) } } }
     }
+
+    /** Genres of much-played artists that are not known yet. One lookup a second, so it follows quietly and redraws only when it learned any. */
+    private fun learnGenresAfterSync() = lifecycleScope.launch {
+        val learned = withContext(Dispatchers.IO) {
+            runCatching {
+                fun top(since: Long, n: Int) = db.queryMusicSince(since, limit = 3_000).groupBy { it.normArtist }.entries.sortedByDescending { it.value.size }.take(n).map { it.value.first().artist }
+                tagEngine.enrichTopArtists(artists = (top(System.currentTimeMillis() / 1000L - 30L * 86_400L, 20) + top(0L, 15)).distinct().take(30), maxToFetch = 30)
+            }.getOrDefault(0)
+        }
+        if (learned > 0) { trendsCache.clear(); if (tabTrends.visibility == View.VISIBLE) renderTrends() }
+    }
+
+    private var trendsSyncJob: kotlinx.coroutines.Job? = null
 
     private fun figuresOutOfDate() {
         if (isSettingsOpen || isFinishing || isDestroyed) return
@@ -1302,6 +1329,13 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED
         }
+
+        // The chosen tab is told by its coloured icon and bold name alone. Clear, not switched off, so the spacing stays the same.
+        bottomNav.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+        // Icon and name together stand in the middle of the bar. The clear space round the icon is taller than the letters' own, so equal
+        // paddings would set the pair 4dp too low.
+        bottomNav.itemPaddingTop = dp(if (showLabels) 5 else 9)
+        bottomNav.itemPaddingBottom = dp(if (showLabels) 13 else 9)
 
         val lp = bottomNavPillCard.layoutParams as android.widget.FrameLayout.LayoutParams
         val navLp = bottomNav.layoutParams
@@ -1354,10 +1388,10 @@ class SettingsActivity : AppCompatActivity() {
             } else {
                 bottomNavPillCard.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
                 val (topColor, botColor) = when (frost) {
-                    // At least 92% opaque so scrolled content never reads through the pill.
-                    "subtle" -> 0xEB22252E.toInt() to 0xEB121318.toInt()
-                    "frosted" -> 0xF72A2D38.toInt() to 0xF2161820.toInt()
-                    else -> 0xF0252832.toInt() to 0xEE14161D.toInt()
+                    // Solid: even at 98% a white title could be read through the pill. The sheen is in the two colours.
+                    "subtle" -> 0xFF22252E.toInt() to 0xFF121318.toInt()
+                    "frosted" -> 0xFF2A2D38.toInt() to 0xFF161820.toInt()
+                    else -> 0xFF252832.toInt() to 0xFF14161D.toInt()
                 }
                 val glassDrawable = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,

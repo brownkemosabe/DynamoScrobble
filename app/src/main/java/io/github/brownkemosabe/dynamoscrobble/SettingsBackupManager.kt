@@ -485,8 +485,6 @@ object SettingsBackupManager {
     private const val JOURNAL_FILE = "settings_restore_journal_v1.json"
     const val MIN_PASSPHRASE_LENGTH = 12
 
-    fun isPassphraseLongEnough(passphrase: CharArray): Boolean = passphrase.size >= MIN_PASSPHRASE_LENGTH
-
     fun export(context: Context, passphrase: CharArray): String {
         if (!StartupGate.requireReady()) throw RestoreException("App is not ready")
         val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)

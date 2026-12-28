@@ -121,8 +121,6 @@ object SecurePrefs {
         return keys.associateWith { prefs.getString(it, null) }
     }
 
-    fun rawKeys(context: Context): Set<String> = prefs(context).all.keys.toSet()
-
     /**
      * Writes raw stored strings back verbatim (used only to roll a journaled restore back). A null value removes the
      * key. Commits, and reports whether it took.

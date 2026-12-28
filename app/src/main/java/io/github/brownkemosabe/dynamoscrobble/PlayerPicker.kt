@@ -9,9 +9,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * "Choose your music player": the listener picks an app from Android's own list and its plays are recorded from then on. Known
@@ -19,6 +23,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
  */
 internal object PlayerChoice {
     enum class Kind { STREAMER, KNOWN, MUSIC_APP, OTHER_APP }
+
+    /** [saysSo]: calls itself a music app. [opensAudio] and [plays]: opens audio files, and can play in the background. */
+    fun players(saysSo: Set<String>, opensAudio: Set<String>, plays: Set<String>): Set<String> = saysSo + (opensAudio intersect plays)
 
     /** What to do with a picked app. [isMusicApp]: it calls itself a music player. */
     fun kind(pkg: String, isMusicApp: Boolean): Kind = when {
@@ -36,9 +43,20 @@ internal object PlayerChoice {
 
 private fun Context.appName(pkg: String): String? = runCatching { packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString().trim().takeIf { it.isNotBlank() } }.getOrNull()
 
-private fun Context.isMusicApp(pkg: String): Boolean = runCatching {
-    packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC).setPackage(pkg), 0).isNotEmpty()
-}.getOrDefault(false)
+/**
+ * Apps that are music players: those that say so, and those that open audio files and also run in the background as a player does.
+ * Opening audio files alone is not enough: file managers and office apps do that too.
+ */
+private fun Context.musicApps(): Set<String> = runCatching {
+    fun activities(i: Intent) = packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }
+    val opens = activities(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://media/external/audio/media/1"), "audio/*")).toSet()
+    val plays = listOf("android.media.browse.MediaBrowserService", "androidx.media3.session.MediaSessionService")
+        .flatMap { packageManager.queryIntentServices(Intent(it), 0).map { r -> r.serviceInfo.packageName } } +
+        packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0).map { it.activityInfo.packageName }
+    PlayerChoice.players(activities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)).toSet(), opens, plays.toSet()) - packageName
+}.getOrDefault(emptySet())
+
+private fun Context.isMusicApp(pkg: String): Boolean = pkg in musicApps()
 
 /** Apps with a media session now that are not recorded yet and could be. */
 private fun Context.playingUnknown(): List<String> = runCatching {
@@ -50,60 +68,90 @@ private fun Context.playingUnknown(): List<String> = runCatching {
 /** The row's second line in Settings and in the first-run tour. */
 internal fun Context.musicPlayersSummary(): String = LocalPlayers.addedApps().values.joinToString(", ").ifBlank { getString(R.string.players_known_work) }
 
-/** The players the listener added, anything unknown that is playing, and the way to add one. */
+/** One list of the music players on this phone. Ticked ones are recorded, and any number can be ticked. */
 internal fun SettingsActivity.showMusicPlayers(onChanged: () -> Unit = {}) {
-    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    var dialog: androidx.appcompat.app.AlertDialog? = null
-    fun changed() { refreshAllSettingsSummaries(); onChanged() }
-    val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0) }
-    fun line(pkg: String?, title: String, sub: String, tap: () -> Unit) = list.addView(LinearLayout(this).apply {
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        minimumHeight = dp(56)
-        isClickable = true
-        isFocusable = true
-        pkg?.let { p -> runCatching { packageManager.getApplicationIcon(p) }.getOrNull() }?.let { icon ->
-            addView(ImageView(context).apply { setImageDrawable(icon); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) })
+    if (!SheetGate.pass()) return
+    lifecycleScope.launch {
+        // Names, icons and past plays are looked up first, away from the screen, so the tap never freezes it.
+        val seen = withContext(Dispatchers.IO) {
+            val added = LocalPlayers.addedApps(); val playing = playingUnknown()
+            val pkgs = (musicApps() + playing + added.keys).distinct()
+            val names = pkgs.mapNotNull { p -> appName(p)?.let { p to it } }.toMap()
+            val db = DynamoDbHelper.get(this@showMusicPlayers)
+            SeenPlayers(names, names.keys.mapNotNull { p -> runCatching { packageManager.getApplicationIcon(p) }.getOrNull()?.let { p to it } }.toMap(),
+                playing, (names.values + added.values).distinct().filterTo(HashSet()) { db.hasPlaysFrom(it) }, playWith().let { p -> if (p.isBlank()) "" else appName(p) ?: p })
         }
+        if (!isFinishing && !isDestroyed) drawMusicPlayers(seen, onChanged)
+    }
+}
+
+/** What the list shows about the players on this phone. [heard]: names with plays in the history. */
+private class SeenPlayers(val names: Map<String, String>, val icons: Map<String, android.graphics.drawable.Drawable>, val playing: List<String>, val heard: Set<String>, val opensWith: String)
+
+private fun SettingsActivity.drawMusicPlayers(seen: SeenPlayers, onChanged: () -> Unit) {
+    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    fun changed() { refreshAllSettingsSummaries(); onChanged() }
+    val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), 0, dp(24), 0) }
+    fun note(text: Int) = list.addView(TextView(this).apply { setText(text); textSize = 14f; setTextColor(getColor(R.color.app_text_secondary)); setPadding(0, dp(4), 0, dp(12)) })
+    /** [on] null: always recorded, so there is nothing to tick. */
+    fun row(pkg: String, title: String, sub: String, on: Boolean?, flip: (Boolean) -> String = { sub }) = list.addView(LinearLayout(this).apply {
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        minimumHeight = dp(64)
+        seen.icons[pkg]?.let { icon ->
+            addView(ImageView(context).apply { setImageDrawable(icon); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(16) })
+        }
+        val state = TextView(context).apply { text = sub; textSize = 13f; setTextColor(getColor(R.color.app_text_secondary)) }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(context).apply { text = title; textSize = 16f; setTextColor(getColor(R.color.app_text_primary)) })
-            addView(TextView(context).apply { text = sub; textSize = 13f; setTextColor(getColor(R.color.app_text_secondary)) })
-        })
-        setOnClickListener { tap() }
+            addView(state)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (on != null) {
+            val box = com.google.android.material.checkbox.MaterialCheckBox(context).apply { isChecked = on; isClickable = false; isFocusable = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            addView(box)
+            isClickable = true
+            isFocusable = true
+            fun say() = androidx.core.view.ViewCompat.setStateDescription(this, getString(if (box.isChecked) R.string.players_ticked else R.string.players_not_ticked))
+            say()
+            setOnClickListener { box.isChecked = !box.isChecked; DesignMotion.tick(this); state.text = flip(box.isChecked); say(); changed() }
+        }
     })
-    list.addView(TextView(this).apply { text = getString(R.string.players_known_work); textSize = 13f; setTextColor(getColor(R.color.app_text_secondary)); setPadding(0, 0, 0, dp(8)) })
+    note(R.string.players_tick_all)
     val added = LocalPlayers.addedApps()
-    val db = DynamoDbHelper.get(this)
-    for ((pkg, label) in added) {
+    val playing = seen.playing
+    val found = seen.names.keys
+    fun recorded(label: String) = getString(if (label in seen.heard) R.string.players_recorded else R.string.players_waiting)
+    for (pkg in found.filter { it in ScrobbleSource.LOCAL_AUDIO_PLAYERS }.sortedBy { seen.names[it] }) row(pkg, seen.names.getValue(pkg), getString(R.string.players_always), null)
+    val choices = (added.keys + found.filter { it !in ScrobbleSource.LOCAL_AUDIO_PLAYERS && LocalPlayers.canAdd(it) }).distinct()
+    val names = choices.associateWith { added[it] ?: seen.names[it] ?: it }
+    for (pkg in choices.sortedWith(compareByDescending<String> { it in added }.thenBy { names.getValue(it).lowercase() })) {
+        val label = names.getValue(pkg)
         // Two apps under one name are told apart by their package.
-        val title = if (added.values.count { it.equals(label, true) } > 1) "$label ($pkg)" else label
-        val state = when {
-            appName(pkg) == null -> R.string.players_missing
-            db.hasPlaysFrom(label) -> R.string.players_recorded
-            else -> R.string.players_waiting
-        }
-        line(pkg, title, getString(state)) {
-            MaterialAlertDialogBuilder(this).setTitle(getString(R.string.players_remove_ask, label)).setMessage(R.string.players_remove_note)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.players_remove) { _, _ -> LocalPlayers.remove(this, pkg); dialog?.dismiss(); changed(); showMusicPlayers(onChanged) }
-                .show()
+        val twin = names.values.count { it.equals(label, true) } > 1 || found.any { it != pkg && it !in choices && seen.names[it].equals(label, true) }
+        val title = if (twin && pkg !in label) "$label ($pkg)" else label
+        val off = getString(if (pkg in playing) R.string.players_playing else R.string.players_off)
+        row(pkg, title, when { pkg !in added -> off; pkg !in seen.names -> getString(R.string.players_missing); else -> recorded(label) }, pkg in added) { on ->
+            if (on) { LocalPlayers.add(this, pkg, title); recorded(title) } else { LocalPlayers.remove(this, pkg); off }
         }
     }
-    for (pkg in playingUnknown()) {
-        val name = appName(pkg) ?: continue
-        line(pkg, getString(R.string.players_playing_now, name), getString(R.string.players_record_it)) { dialog?.dismiss(); takePlayer(pkg, onChanged) }
-    }
-    val builder = MaterialAlertDialogBuilder(this).setTitle(R.string.players_choose)
+    note(R.string.players_streaming_elsewhere)
+    // Which player opens the listener's own files is chosen when playing; this takes the choice back.
+    if (seen.opensWith.isNotBlank()) list.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        text = getString(R.string.players_opens_with, seen.opensWith)
+        gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, 0)
+        setOnClickListener {
+            PreferenceManager.getDefaultSharedPreferences(context).edit().putString(PlayPlace.PLAY_WITH, "").apply()
+            LocalPlayers.forgetPreferred(context)
+            visibility = View.GONE
+            changed()
+        }
+    })
+    MaterialAlertDialogBuilder(this).setTitle(R.string.players_title)
         .setView(androidx.core.widget.NestedScrollView(this).apply { addView(list) })
-        .setPositiveButton(R.string.players_add) { _, _ -> pickPlayer(onChanged) }
-        .setNegativeButton(R.string.pl_done, null)
-    // The app own files open in is chosen when playing; this takes the choice back.
-    if (playWith().isNotBlank()) builder.setNeutralButton(R.string.players_ask_again) { _, _ ->
-        PreferenceManager.getDefaultSharedPreferences(this).edit().putString(PlayPlace.PLAY_WITH, "").apply()
-        LocalPlayers.forgetPreferred(this)
-        changed()
-    }
-    dialog = builder.show()
+        .setPositiveButton(R.string.pl_done, null)
+        .setNeutralButton(R.string.players_other) { _, _ -> pickPlayer(onChanged) }
+        .show()
 }
 
 private fun SettingsActivity.pickPlayer(onChanged: () -> Unit) {
@@ -122,7 +170,7 @@ internal fun SettingsActivity.takePlayer(pkg: String, onChanged: () -> Unit) {
     if (pkg == packageName) return
     val name = appName(pkg) ?: pkg
     fun add() {
-        LocalPlayers.choose(this, pkg, name)
+        LocalPlayers.add(this, pkg, name)
         Toast.makeText(this, getString(R.string.players_added, name), Toast.LENGTH_LONG).show()
         refreshAllSettingsSummaries(); onChanged(); showMusicPlayers(onChanged)
     }

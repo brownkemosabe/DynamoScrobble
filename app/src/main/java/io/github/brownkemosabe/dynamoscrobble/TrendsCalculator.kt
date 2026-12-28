@@ -57,6 +57,19 @@ data class TrendsReport(
     /** Plays that name their player; [players] holds only the first six. */
     var playerPlays: Int = 0
         internal set
+    var evolution: ArtistEvolution? = null
+        internal set
+    /** When each of the first five artists was played. */
+    var topTimes: Map<String, List<Long>> = emptyMap()
+        internal set
+    /** Every genre group and genre with its plays; [pillars] and [genres] hold only the first ten. */
+    var allPillars: List<CountShare> = emptyList()
+        internal set
+    var allGenres: List<CountShare> = emptyList()
+        internal set
+    /** The newest play these figures know of. */
+    var lastPlayAt: Long = 0L
+        internal set
 }
 
 data class EvolutionSnapshot(
@@ -112,6 +125,7 @@ object TrendsCalculator {
         var totalMs = 0L
         val artistCounts = mutableMapOf<String, Int>()
         val artistDisplay = mutableMapOf<String, String>()
+        val artistTimes = HashMap<String, ArrayList<Long>>()
         val playerCounts = mutableMapOf<String, Int>()
         val pillarCounts = mutableMapOf<String, Int>()
         val themeCounts = mutableMapOf<String, Int>()
@@ -143,6 +157,7 @@ object TrendsCalculator {
             totalMs += if (r.durationMs > 0L) r.durationMs else 210_000L
             artistCounts[r.normArtist] = (artistCounts[r.normArtist] ?: 0) + 1
             artistDisplay.putIfAbsent(r.normArtist, r.artist)
+            artistTimes.getOrPut(r.normArtist) { ArrayList(2) }.add(r.listenedAt)
 
             val tKey = "${r.normArtist}|${r.normTitle}"
             songs.getOrPut(tKey) { ReturnsLedger.SongDays(r) }.add(r, today)
@@ -230,7 +245,7 @@ object TrendsCalculator {
             taggedListens = tagged,
             topAlbums = topAlbums,
             artistsByPlays = artistCounts.entries.filter { TrendsQa.realName(artistDisplay[it.key] ?: it.key) }.sortedByDescending { it.value }.take(60).mapNotNull { artistDisplay[it.key] },
-        ).also { it.genreCount = genreCounts.size; it.playerPlays = playerCounts.values.sum(); it.returns = ReturnsLedger(groups, songs, withoutAlbum, sittings.result()) }
+        ).also { it.topTimes = artistCounts.entries.filter { e -> TrendsQa.realName(artistDisplay[e.key] ?: e.key) }.sortedByDescending { e -> e.value }.take(5).associate { e -> (artistDisplay[e.key] ?: e.key) to artistTimes[e.key].orEmpty() }; it.allPillars = toShares(pillarCounts, Int.MAX_VALUE); it.allGenres = toShares(genreCounts, Int.MAX_VALUE); it.genreCount = genreCounts.size; it.playerPlays = playerCounts.values.sum(); it.returns = ReturnsLedger(groups, songs, withoutAlbum, sittings.result()) }
     }
 
     fun computeEvolution(
@@ -297,7 +312,8 @@ object TrendsCalculator {
             )
         }
 
-        if (enoughThisWeek && risingGenres.isNotEmpty()) parts.add("Gaining ground: ${risingGenres.joinToString(", ")}.")
+        // Shares, so the line moves with the listening. Of plays whose genre is known, as on the Genres card.
+        if (enoughThisWeek && recent7d.taggedListens >= 10) genreShift(everyGenre(recent7d, genreGroups), recent7d.taggedListens, everyGenre(baseline30d, genreGroups), baseline30d.taggedListens)?.let { parts.add(it) }
         if (enoughThisWeek && surgingArtists.isNotEmpty()) parts.add("On repeat this week: ${surgingArtists.joinToString(", ")}.")
 
         // 4. When the palette gets used.
@@ -315,6 +331,29 @@ object TrendsCalculator {
         }
         val summary = if (parts.isNotEmpty()) parts.joinToString("\n\n") else "Not enough listening yet to describe your palette. Play a little more and check back."
         return EvolutionSnapshot(dx, dy, risingGenres, surgingArtists, summary)
+    }
+
+    /** As [headlineGenres], but none is cut off: a genre missing from a top ten was not played zero times. */
+    private fun everyGenre(rep: TrendsReport, genreGroups: Set<String>?): List<CountShare> {
+        fun CountShare.usable() = !name.equals("Unclassified", true) && !name.equals("Other", true)
+        return rep.allPillars.filter { it.usable() && (genreGroups == null || it.name in genreGroups) }.ifEmpty { rep.allGenres.filter { it.usable() } }
+    }
+
+    /** "This week, against your last 30 days: more Rock (50%, was 41%), less Jazz (4%, was 15%)." Null when there is nothing to compare. */
+    internal fun genreShift(week: List<CountShare>, weekKnown: Int, month: List<CountShare>, monthKnown: Int): String? {
+        if (weekKnown <= 0 || monthKnown <= 0) return null
+        fun shares(l: List<CountShare>, known: Int) = l.associate { it.name to Math.round(it.count * 100.0 / known).toInt() }
+        val now = shares(week, weekKnown); val before = shares(month, monthKnown)
+        val moved = (now.keys + before.keys).map { Triple(it, now[it] ?: 0, before[it] ?: 0) }
+        fun say(l: List<Triple<String, Int, Int>>) = l.joinToString(" and ") { (g, n, b) -> "$g ($n%, was $b%)" }
+        val up = moved.filter { it.second - it.third >= 2 }.sortedByDescending { it.second - it.third }.take(2)
+        val down = moved.filter { it.third - it.second >= 2 }.sortedByDescending { it.third - it.second }.take(1)
+        return when {
+            up.isEmpty() && down.isEmpty() -> "This week: the same genres as your last 30 days, led by ${now.maxByOrNull { it.value }?.let { "${it.key} (${it.value}%)" } ?: return null}."
+            down.isEmpty() -> "This week, against your last 30 days: more ${say(up)}."
+            up.isEmpty() -> "This week, against your last 30 days: less ${say(down)}."
+            else -> "This week, against your last 30 days: more ${say(up)}, less ${say(down)}."
+        }
     }
 
     /**

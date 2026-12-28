@@ -22,10 +22,6 @@ object LbCharts {
         .groupBy({ it.first / 10 * 10 }, { it.second })
         .map { it.key to it.value.sum() }.sortedBy { it.first }
 
-    fun parseArtistPoints(body: String): List<LbArtistPoint> = items(body, "artist_evolution_activity")
-        .map { LbArtistPoint(it.optString("artist_name").trim(), it.optString("time_unit").trim(), it.optLong("listen_count", 0L)) }
-        .filter { it.artist.isNotEmpty() && it.unit.isNotEmpty() && it.listens > 0L }
-
     private val ORDERED = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
 

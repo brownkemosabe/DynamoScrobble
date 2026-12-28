@@ -50,6 +50,70 @@
         <item name="colorSecondaryContainer">@color/accent_violet_container</item>
         <item name="colorOnSecondaryContainer">@color/accent_violet_on_container</item>
     </style>
+    <style name="ThemeOverlay.Dynamo.Gold" parent="">
+        <item name="colorPrimary">#8A6100</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_gold_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_gold_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_gold_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_gold_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.Magenta" parent="">
+        <item name="colorPrimary">#B0279B</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_magenta_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_magenta_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_magenta_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_magenta_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.Cobalt" parent="">
+        <item name="colorPrimary">#3B5BDB</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_cobalt_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_cobalt_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_cobalt_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_cobalt_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.Lime" parent="">
+        <item name="colorPrimary">#4D7C0F</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_lime_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_lime_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_lime_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_lime_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.White" parent="">
+        <item name="colorPrimary">#3F4552</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_white_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_white_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_white_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_white_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.HcYellow" parent="">
+        <item name="colorPrimary">#5C5200</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_hc_yellow_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_hc_yellow_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_hc_yellow_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_hc_yellow_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.HcAqua" parent="">
+        <item name="colorPrimary">#00554F</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_hc_aqua_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_hc_aqua_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_hc_aqua_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_hc_aqua_on_container</item>
+    </style>
+    <style name="ThemeOverlay.Dynamo.HcGreen" parent="">
+        <item name="colorPrimary">#1B5C00</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_hc_green_container</item>
+        <item name="colorOnPrimaryContainer">@color/accent_hc_green_on_container</item>
+        <item name="colorSecondaryContainer">@color/accent_hc_green_container</item>
+        <item name="colorOnSecondaryContainer">@color/accent_hc_green_on_container</item>
+    </style>
 
     <!-- Exposed semantic theme attributes / color aliases resolved cleanly by night qualifier -->
     <color name="app_bg">@color/surface_bg_light</color>

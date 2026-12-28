@@ -59,8 +59,10 @@ sealed class FetchResult<out T> {
  * directly instead of through the database.
  */
 object SourceCachePolicy {
-    fun classify(entry: SourceCacheEntry?, nowSec: Long): CacheFreshness = when {
+    /** [notBefore]: the listener asked again at this moment, so an older copy is stale whatever its lifetime. */
+    fun classify(entry: SourceCacheEntry?, nowSec: Long, notBefore: Long = 0L): CacheFreshness = when {
         entry == null || entry.body == null -> CacheFreshness.MISSING
+        entry.fetchedAt < notBefore -> CacheFreshness.STALE
         nowSec - entry.fetchedAt < entry.ttlSec -> CacheFreshness.FRESH
         else -> CacheFreshness.STALE
     }
@@ -152,10 +154,10 @@ class SourceCache(
      * Fresh cached value, or a network fetch with conditional GET, or the stale value labelled stale, or unavailable.
      * [parser] returning null means the cached or fetched body is unusable and is treated as a miss.
      */
-    suspend fun <T> fetch(key: String, url: String, ttlSec: Long, parser: (String) -> T?): FetchResult<T> {
+    suspend fun <T> fetch(key: String, url: String, ttlSec: Long, notBefore: Long = 0L, parser: (String) -> T?): FetchResult<T> {
         CacheKeys.check(key)
         val entry = store.get(key)
-        val freshness = SourceCachePolicy.classify(entry, clock())
+        val freshness = SourceCachePolicy.classify(entry, clock(), notBefore)
         if (freshness == CacheFreshness.FRESH) {
             val cachedBody = entry?.body
             if (cachedBody != null) {

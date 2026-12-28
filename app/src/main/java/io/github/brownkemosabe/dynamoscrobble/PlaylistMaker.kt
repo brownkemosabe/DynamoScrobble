@@ -206,7 +206,13 @@ internal fun DynamoDbHelper.makePlaylist(recipe: Recipe, seed: Long, suggested: 
         val yearStart = today.withDayOfYear(1).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
         PlaylistMaker.compose(PlaylistMaker.candidates(recipe, songTotals(until = yearStart, month = today.monthValue), now), seed)
     }
-    else -> PlaylistMaker.compose(PlaylistMaker.candidates(recipe, allSongTotals(), now), seed)
+    else -> {
+        // A hearted song comes up more often; the limit per artist still holds.
+        val hearts = heartKeys()
+        PlaylistMaker.compose(PlaylistMaker.candidates(recipe, allSongTotals(), now).map { (s, w) ->
+            s to if (Marks.keyOf(Marks.TRACK, s.track.artist, s.track.title) in hearts) w * 2.0 else w
+        }, seed)
+    }
 }
 
 /** Reads playlists made elsewhere: JSPF, JSON, CSV or TSV with a header (as playlist tools write them) and M3U with titles. */

@@ -187,4 +187,11 @@ class SourceCachePolicyTest {
         }
         CacheKeys.check(a)
     }
+
+    @Test fun aCopyFromBeforeTheListenerAskedAgainIsStale() {
+        val e = SourceCacheEntry(key = "k", source = "s", url = "u", body = "b", fetchedAt = 1_000L, ttlSec = 3_600L)
+        org.junit.Assert.assertEquals(CacheFreshness.FRESH, SourceCachePolicy.classify(e, 1_100L))
+        org.junit.Assert.assertEquals(CacheFreshness.STALE, SourceCachePolicy.classify(e, 1_100L, notBefore = 1_050L))
+        org.junit.Assert.assertEquals(CacheFreshness.FRESH, SourceCachePolicy.classify(e.copy(fetchedAt = 1_060L), 1_100L, notBefore = 1_050L))
+    }
 }

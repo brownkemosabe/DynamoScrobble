@@ -12,13 +12,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Keeps a song's heart: on the phone always, and on the listener's ListenBrainz page when the song can be matched. */
+private val heartTaps = LatestTap()
+
+private val heartScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private val heartWrites = Dispatchers.IO.limitedParallelism(1)
+
+/**
+ * Keeps a song's heart: on the phone always, and on the listener's ListenBrainz page when the song can be matched. Quick taps are
+ * sent one after another and only the last one counts; [said] is called for that one.
+ */
 internal fun AppCompatActivity.heartSong(m: Marks.Mark, on: Boolean, said: (Int) -> Unit) {
-    lifecycleScope.launch {
-        val message = withContext(Dispatchers.IO) {
-            Marks.put(this@heartSong, Marks.HEARTS, m, on)
-            val db = DynamoDbHelper.get(this@heartSong)
-            db.setLoved(TrackNormalizer.normalizeArtist(m.artist), TrackNormalizer.normalizeTitle(m.title), on)
+    Marks.put(this, Marks.HEARTS, m, on) // at once and in order: this is what every screen reads
+    val tap = heartTaps.next(m.key)
+    val db = DynamoDbHelper.get(this)
+    // The phone's own record is written at once, in tap order, and does not wait behind a slow send.
+    heartScope.launch(heartWrites) { db.setLoved(TrackNormalizer.normalizeArtist(m.artist), TrackNormalizer.normalizeTitle(m.title), on) }
+    // Leaving the screen must not drop a tap still waiting to be sent.
+    heartScope.launch(Dispatchers.Main.immediate, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+        val message = heartTaps.run(m.key, tap) { withContext(Dispatchers.IO) {
             val enabled = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this@heartSong).getBoolean("enable_listenbrainz", true)
             val token = if (enabled) SecurePrefs.getSecret(this@heartSong, "lb_token") else ""
             if (token.isBlank()) return@withContext R.string.love_phone_only
@@ -29,39 +41,52 @@ internal fun AppCompatActivity.heartSong(m: Marks.Mark, on: Boolean, said: (Int)
             }
             if (id.isBlank()) R.string.love_no_match
             else if (ListenBrainzClient(java.io.File(filesDir, "love_unused")).submitFeedback(token, id, if (on) 1 else 0) is SubmitResult.Success) R.string.love_sent else R.string.love_failed
-        }
-        if (!isFinishing && !isDestroyed) said(message)
+        } }
+        if (message != null && !isFinishing && !isDestroyed) said(message)
     }
 }
 
 /** The small heart beside a song on Now. */
 internal fun AppCompatActivity.songHeart(p: HistoryListenRow, hearts: Set<String>): ImageButton {
     val m = Marks.Mark(Marks.TRACK, p.artist, p.title, p.recordingMbid)
-    var on = p.loved || m.key in hearts
+    return heartButton().also { bindHeart(it, m, p.loved || m.key in hearts) {} }
+}
+
+/** An empty 48dp heart, to be bound to a song. */
+internal fun AppCompatActivity.heartButton(): ImageButton {
     val d = resources.displayMetrics.density
     return ImageButton(this).apply {
         layoutParams = LinearLayout.LayoutParams((48 * d).toInt(), (48 * d).toInt())
-        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        fun draw() {
-            setImageResource(if (on) R.drawable.ic_heart_filled else R.drawable.ic_heart)
-            contentDescription = getString(if (on) R.string.heart_on else R.string.heart_off, TextFix.line(p.title))
-        }
-        draw()
-        setOnClickListener {
-            on = !on; draw(); DesignMotion.tick(this)
-            heartSong(m, on) { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() }
-        }
+        val ripple = android.util.TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }
+        setBackgroundResource(ripple.resourceId)
+        DesignMotion.pressFeedback(this, 0.9f)
+    }
+}
+
+/** Shows [loved] and flips it on a tap, in place: nothing is redrawn or moved. */
+internal fun AppCompatActivity.bindHeart(button: ImageButton, m: Marks.Mark, loved: Boolean, changed: (Boolean) -> Unit) {
+    var on = loved
+    DesignMotion.resetPress(button)
+    fun draw() {
+        button.setImageResource(if (on) R.drawable.ic_heart_filled else R.drawable.ic_heart)
+        button.contentDescription = getString(if (on) R.string.heart_on else R.string.heart_off, TextFix.line(m.title))
+    }
+    draw()
+    button.setOnClickListener {
+        on = !on; draw(); DesignMotion.tick(button)
+        changed(on)
+        // The filled heart already says it worked. Words are for when ListenBrainz does not have it.
+        heartSong(m, on) { if (it != R.string.love_sent) android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_SHORT).show() }
     }
 }
 
 /** The heart and "On my shelf" for an artist, an album or a song, as two quiet buttons side by side. */
-internal fun AppCompatActivity.marksRow(m: Marks.Mark, root: View, withHeart: Boolean = true): View {
+internal fun AppCompatActivity.marksRow(m: Marks.Mark, root: View, withHeart: Boolean = true, onShelf: (Boolean) -> Unit = {}): View {
     val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val buttons = LinearLayout(this).apply { isBaselineAligned = false }
     val note = TextView(this).apply { textSize = 12f; setTextColor(getColor(R.color.app_text_secondary)); visibility = View.GONE }
     fun quiet() = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
         minHeight = (48 * resources.displayMetrics.density).toInt()
-        isEnabled = false
     }
     val heart = quiet()
     val shelf = quiet()
@@ -70,8 +95,11 @@ internal fun AppCompatActivity.marksRow(m: Marks.Mark, root: View, withHeart: Bo
     buttons.addView(shelf, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
     row.addView(buttons)
     row.addView(note)
-    var hearted = false
-    var shelved = false
+    // Marks are held in memory, so the buttons are right and ready from the first frame.
+    val hearts = Marks.all(this, Marks.HEARTS)
+    var hearted = if (m.kind == Marks.ARTIST) Marks.artistHearted(hearts, m.artist) else hearts.any { it.key == m.key }
+    var shelved = Marks.has(this, Marks.SHELF, m)
+    var touched = false
     fun draw() {
         heart.text = getString(if (hearted) R.string.song_loved else R.string.song_love)
         heart.setIconResource(if (hearted) R.drawable.ic_heart_filled else R.drawable.ic_heart)
@@ -79,22 +107,20 @@ internal fun AppCompatActivity.marksRow(m: Marks.Mark, root: View, withHeart: Bo
         shelf.icon = if (shelved) androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_tick) else null
     }
     draw()
-    lifecycleScope.launch {
-        var onPhone = 0
-        withContext(Dispatchers.IO) {
-            val hearts = Marks.all(this@marksRow, Marks.HEARTS)
-            hearted = if (m.kind == Marks.ARTIST) Marks.artistHearted(hearts, m.artist) else hearts.any { it.key == m.key }
-            shelved = Marks.shelved(this@marksRow, m)
-            if (m.kind == Marks.ALBUM) onPhone = Marks.songsOnPhone(this@marksRow, m.artist, m.title)
+    // Only what needs the phone's files comes later, and not while the sheet is still sliding in.
+    if (m.kind != Marks.ARTIST) lifecycleScope.launch {
+        val opened = android.os.SystemClock.uptimeMillis()
+        val (held, onPhone) = withContext(Dispatchers.IO) {
+            Marks.shelved(this@marksRow, m) to if (m.kind == Marks.ALBUM) Marks.songsOnPhone(this@marksRow, m.artist, m.title) else 0
         }
+        kotlinx.coroutines.delay((SHEET_SETTLE_MS - (android.os.SystemClock.uptimeMillis() - opened)).coerceAtLeast(0L))
         if (onPhone > 0) { note.text = resources.getQuantityString(R.plurals.shelf_have, onPhone, onPhone); note.visibility = View.VISIBLE }
-        heart.isEnabled = true; shelf.isEnabled = true
-        draw()
+        if (!touched && held != shelved) { shelved = held; draw() }
     }
     heart.setOnClickListener {
         val want = !hearted
         hearted = want; draw(); DesignMotion.tick(heart)
-        if (m.kind == Marks.TRACK) heartSong(m, want) { Snackbar.make(root, it, Snackbar.LENGTH_SHORT).show() }
+        if (m.kind == Marks.TRACK) heartSong(m, want) { if (it != R.string.love_sent) Snackbar.make(root, it, Snackbar.LENGTH_SHORT).show() }
         else {
             Marks.put(this, Marks.HEARTS, m, want)
             // A heart on a song or album of theirs still holds the artist's.
@@ -105,10 +131,12 @@ internal fun AppCompatActivity.marksRow(m: Marks.Mark, root: View, withHeart: Bo
     }
     shelf.setOnClickListener {
         val want = !shelved
+        touched = true
         shelved = want; draw(); DesignMotion.tick(shelf)
         Marks.setShelved(this, m, want)
+        onShelf(want)
         Snackbar.make(root, if (want) R.string.shelf_added else R.string.shelf_removed, Snackbar.LENGTH_LONG)
-            .setAction(R.string.pl_undo) { shelved = !want; draw(); Marks.setShelved(this, m, !want) }.show()
+            .setAction(R.string.pl_undo) { shelved = !want; draw(); Marks.setShelved(this, m, !want); onShelf(!want) }.show()
     }
     return row
 }

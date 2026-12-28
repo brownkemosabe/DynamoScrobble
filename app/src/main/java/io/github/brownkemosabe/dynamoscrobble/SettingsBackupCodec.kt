@@ -42,16 +42,6 @@ sealed class PrefValue {
         override val type get() = PrefType.STRING_SET
     }
 
-    /** The raw value a SharedPreferences editor takes. */
-    fun toAny(): Any = when (this) {
-        is Str -> value
-        is Bool -> value
-        is IntVal -> value
-        is LongVal -> value
-        is FloatVal -> value
-        is StrSet -> values.toSet()
-    }
-
     companion object {
         /**
          * Maps a stored preference to a typed value, but only when its type matches what the allowlist expects.

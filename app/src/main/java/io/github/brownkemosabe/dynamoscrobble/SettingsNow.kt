@@ -324,7 +324,7 @@ internal fun SettingsActivity.renderNowLiveHistory() {
             val startOfDaySec = cal.timeInMillis / 1000L
             // The key is unlocked once here, off the main thread, not once per row while drawing.
             val raw = db.queryHistorySince(0L, limit = RECENT_ROWS)
-            Triple(db.musicCountSince(startOfDaySec), PlayRun.group(collapseCrossSourceDuplicates(raw, maxItems = RECENT_ROWS), max = 8, more = raw.size == RECENT_ROWS), SecurePrefs.getSecret(this@renderNowLiveHistory, "discogs_token"))
+            Triple(db.musicCountSince(startOfDaySec), PlayRun.group(collapseCrossSourceDuplicates(db.copyIds().let { copies -> raw.filter { it.id !in copies } }, maxItems = RECENT_ROWS), max = 8, more = raw.size == RECENT_ROWS), SecurePrefs.getSecret(this@renderNowLiveHistory, "discogs_token"))
         }
         if (isFinishing || isDestroyed) return@launch
         tvNowTodayCount.text = if (todayCount == 1) {

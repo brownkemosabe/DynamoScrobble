@@ -18,7 +18,8 @@ internal object Marks {
     const val ALBUM = "album"
     const val TRACK = "track"
 
-    data class Mark(val kind: String, val artist: String, val title: String, val mbid: String = "") {
+    /** [at]: when it was marked, in seconds; 0 when not known. */
+    data class Mark(val kind: String, val artist: String, val title: String, val mbid: String = "", val at: Long = 0L) {
         val key get() = keyOf(kind, artist, title)
     }
 
@@ -27,9 +28,9 @@ internal object Marks {
 
     private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').trim()
 
-    fun encode(m: Mark) = listOf(m.key, clean(m.artist), clean(m.title), clean(m.mbid)).joinToString("\t")
+    fun encode(m: Mark) = listOf(m.key, clean(m.artist), clean(m.title), clean(m.mbid), m.at.toString()).joinToString("\t")
 
-    fun decode(s: String): Mark? = s.split("\t").takeIf { it.size == 6 }?.let { Mark(it[0], it[3], it[4], it[5]) }
+    fun decode(s: String): Mark? = s.split("\t").takeIf { it.size == 6 || it.size == 7 }?.let { Mark(it[0], it[3], it[4], it[5], it.getOrNull(6)?.toLongOrNull() ?: 0L) }
 
     private fun prefs(c: Context) = PreferenceManager.getDefaultSharedPreferences(c)
 
@@ -43,7 +44,7 @@ internal object Marks {
 
     @Synchronized fun put(c: Context, set: String, m: Mark, on: Boolean) {
         val kept = raw(c, set).filterNot { it.startsWith(m.key + "\t") }
-        prefs(c).edit().putStringSet(set, (if (on) kept + encode(m) else kept).toSet()).apply()
+        prefs(c).edit().putStringSet(set, (if (on) kept + encode(if (m.at > 0L) m else m.copy(at = System.currentTimeMillis() / 1000L)) else kept).toSet()).apply()
     }
 
     /** An artist is hearted when tapped, or while a hearted song or album of theirs holds the heart. */

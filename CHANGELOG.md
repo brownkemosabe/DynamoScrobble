@@ -2,43 +2,30 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
-## [Unreleased]
+## [0.451] - 2026-12-28
 ### What's New
-- A new look for Now, Trends and Discover: square covers, large condensed type and one accent colour, without boxes round everything.
-- Now shows songs played in a row from one album as a single line that opens to its songs.
-- Trends leads with your plays and shows your top albums. Top artists and top songs have covers.
-- Discover rows show covers and words only. A tap opens the page with Play and Save.
-- Records you return to: the albums you played on the most different days, what is new among them, and your longest album sitting. It replaces Genres through the day.
-- A second colour marks what is new to you, always beside a word.
-- Figures on Now and Trends follow every play, import and change of date or time zone while you watch.
-- Covers from your music player are kept, so played albums have theirs after a restart.
-- The song page leads with its cover and one main button. History shows larger covers under clear dates.
-- The navigation bar sits along the bottom by default. The other styles stay in Settings.
-- Last 7 days and All time open with the rest of Trends, from the last saved figures, and say so while they update.
-- Podcasts and talk channels stay out of the figures. "Not music" on a song page, or "Is this music?" in Settings, decides for any artist. Nothing is deleted from your history.
-- Play offers "On this phone" first when you have the file, then the apps you use most, and says so when an app does not open. "On this phone" opens Android's own list of players; tick Remember to keep your pick.
-- A mix you kept shows once in the playlist row, as your own copy.
-- "Remove repeated songs" in a playlist, with Undo.
-- Delete a single play in History, from your phone and from ListenBrainz. Long-press it, or open it and tap "Delete this play". A sync or import does not bring it back.
-- Choose your music player: add any player from Android's own list, under any package name. It shows whether a song has arrived, and offers an unknown app that is playing now.
-- Love songs from Now, and artists, albums or songs from their pages. "On my shelf" marks what you already have, so it is not offered as new. Both have their own list on Discover and are kept in your backup.
-- Your saved list is grouped into artists, albums and tracks.
-- A song that was not matched because of a note such as "2011 Remaster" or "Stereo Mix" is looked up again without it.
+- A new look. Album covers and clear type lead every screen: square covers, less clutter, and two colours with a meaning. One marks what is yours, the other what is new to you.
+- Opens with your music. Now, Trends and Discover show your last known page at once and bring it up to date in place.
+- Records you return to. The albums you played on the most different days, with your longest album sitting. Artist evolution shows how your top artists rise and fall, counted on your phone up to your latest play.
+- One Sync for all of Trends. It counts every figure again and asks ListenBrainz afresh. Without a connection, everything your phone knows is still recounted.
+- Love and On my shelf. Love a song from Now, a playlist or its page, and it reaches your ListenBrainz profile. Put albums and artists you already have on your shelf. Both have a list on Discover, travel in your backup and gently shape new picks.
+- Music only. Podcasts and talk channels stay out of your figures. "Not music" on a song page, or "Is this music?" in Settings, gives you the last word. Your history keeps everything.
+- Play where you like. Your own file comes first when you have it, then the apps you use most. No service is preferred, and web search opens a neutral search page.
+- Any player, any number. Tick every app you play your own music with, whatever its name.
+- Songs played in a row from one album fold into a single line on Now.
+- Delete a single play from your phone and from ListenBrainz: press and hold it in History.
+- Remove repeated songs from a playlist, with Undo.
+- Eight more accent colours, three of them high contrast, and a calmer navigation bar.
 
 ### Bug Fixes
-- Covers for single songs and small labels are found when the music servers are slow. A song cover needs the same song title.
-- Covers that did not load are asked for again on Trends.
-- The saved count on Discover updates as soon as a pick is saved.
-- Trends redraws only the sections that changed, a section at a time.
-- A song under two credits, or with and without a note such as "2011 Remaster", appears once in mixes, imported files and Add songs. Live takes and remixes stay separate.
-- Sending a playlist to ListenBrainz again after a lost reply updates the first copy.
-- Long pieces on self-titled albums are recorded from Apple Music.
-- Plays are sent without waiting behind covers and suggestions.
-- Trends shows its figures as soon as they are counted. Throwbacks follow when they are ready.
-- Discover shows what it has found when one music service is slow, and keeps earlier picks on screen after an update until new ones arrive.
-- Because You Listen names every reason behind its cards. "New to you" speaks of the album or artist only.
-- An album or artist hidden in a genre view stays hidden.
-- A Discover card shows the artist's own genre, looked up when it is missing, or none. Genre Drift, the artist of the day and saved records follow the same rule, and an event headline gets no genre.
+- A play that reached your history from two services counts once.
+- Album, song and artist counts agree across Trends, and follow every new play, import and change of date.
+- Covers for single songs and small labels are found more often. A cover is used only when the names agree.
+- A song under two credits, or with and without a note such as "2011 Remaster", appears once in mixes. Live takes and remixes stay separate.
+- Hiding a pick removes only its card, with Undo.
+- Quick taps on a heart are sent in order.
+- Discover shows what it has found when one service is slow, and cards carry the artist's own genre.
+- Smoother scrolling on Trends, and taps on cards no longer react to a scroll.
 
 ## [0.450] - 2026-12-23
 ### What's New

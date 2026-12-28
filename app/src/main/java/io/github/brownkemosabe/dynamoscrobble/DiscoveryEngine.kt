@@ -138,23 +138,6 @@ class DiscoveryEngine(
         return picks
     }
 
-    suspend fun suggestAlbumGoalsFromTaste(
-        discogsToken: String,
-    ): List<DiscogsMasterRelease> {
-        if (discogsToken.isBlank()) return emptyList()
-        val now = System.currentTimeMillis() / 1000L
-        val allHistory = db.queryMusicSince(now - 90L * 86_400L, limit = 5_000)
-        val artistTagsMap = db.getAllArtistTagsMap()
-        val trends = TrendsCalculator.compute(allHistory, artistTagsMap, db.getUserPillars()) { tags ->
-            tagEngine.findEnaoCoord(tags)
-        }
-        val topGenre = trends.genres.firstOrNull { !it.name.equals("Unclassified", true) }?.name ?: StarterTaste.genre(now / 86_400L)
-        val frontier = pickEnaoFrontierGenre(trends.genres.map { it.name.lowercase(java.util.Locale.US) }).ifBlank { StarterTaste.STYLES.random() }
-        val first = discogsClient.searchLandmarkReleasesByStyle(discogsToken, topGenre, limit = 2)
-        val second = discogsClient.searchLandmarkReleasesByStyle(discogsToken, frontier, limit = 2)
-        return (first + second).distinctBy { "${it.artist.lowercase()}|${it.album.lowercase()}" }.take(3)
-    }
-
     suspend fun generateDeepCutPicks(
         lbToken: String,
         discogsToken: String,
@@ -479,13 +462,21 @@ class DiscoveryEngine(
         val historyLane = lane("history") { fetchOrBuildMusicHistoryPicks(seedProfile, trends30d, discogsToken) }
 
         // Seed artists for recommendations and new releases: your top artists, your Discogs collection, your followed/local artists.
+        // Hearts and the shelf: two extra artists to look around, and a small lift for their genres.
+        val marked = Taste.weigh(Marks.all(context, Marks.HEARTS), Marks.all(context, Marks.SHELF), now)
+        val markedSeeds = Taste.seeds(marked)
+        // Only the artists a mark added, not ones that would have been looked at anyway, get the mark's reason.
+        val brought = java.util.concurrent.ConcurrentHashMap<String, Taste.Weighted>()
         val recSeeds = async(Dispatchers.IO) {
             val discogsCollection = if (discogsToken.isNotBlank() && discogsUser.isNotBlank()) {
                 runCatching { discogsClient.fetchOwned(discogsToken, discogsUser, wantlist = false, maxPages = 1) }.getOrDefault(emptyList())
             } else emptyList()
             val library = seedProfile.entries.filter { "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }.map { it.displayArtist to it.ownedAlbums.size }
             val followed = discogsCollection.map { it.artist }.distinct() + seedProfile.entries.filter { "SPOTIFY" in it.sourceMask }.map { it.displayArtist }
-            ArtistNovelty.seeds(artistIndex, library, followed, java.util.Random())
+            val usual = ArtistNovelty.seeds(artistIndex, library, followed, java.util.Random())
+            val already = usual.map { ArtistNovelty.key(it) }.toSet()
+            brought.putAll(markedSeeds.filterKeys { it !in already })
+            Taste.withSeeds(usual, brought.values.map { it.mark.artist })
         }
 
         // 0b. RECOMMENDED ARTISTS (similar-artist consensus) + collaborators of your top artist
@@ -530,7 +521,7 @@ class DiscoveryEngine(
                             title = rel.name,
                             album = "",
                             lane = "Recommended Artists",
-                            reason = PickText.fansOf(rel.seed),
+                            reason = brought[ArtistNovelty.key(rel.seed)]?.let { Taste.reason(it) } ?: PickText.fansOf(rel.seed),
                             entityType = "artist",
                             genres = if (uni.isNotBlank()) listOf(uni) else emptyList(),
                             styles = relStyles,
@@ -803,7 +794,12 @@ class DiscoveryEngine(
         deepLane.await().forEach { addIfNew(it) }
         wantLane.await().forEach { addIfNew(it) }
 
-        val (verifiedPicks, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
+        val (checked, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
+        val likedGenres = Taste.genres(marked, ::genreOfArtist)
+        // Lifted within its own row only; events keep their order.
+        val verifiedPicks = if (likedGenres.isEmpty()) checked else checked.groupBy { it.lane }.flatMap { (lane, row) ->
+            if (lane == "Today History") row else Taste.lift(row) { likedGenres[genreOfArtist(it.artist).ifBlank { it.genres.firstOrNull().orEmpty() }] ?: 0.0 }
+        }
         // In the discovery rows, artists the listener already knows well come after the ones they do not.
         val rows = setOf("Pathbreaking", "Weekly Gems", "Listeners Like You", "Deep Cuts", "Genre Drift")
         val (known, other) = verifiedPicks.partition { it.lane in rows && ArtistNovelty.key(it.artist) in knownArtistKeys }
@@ -1283,30 +1279,6 @@ class DiscoveryEngine(
         return out
     }
 
-    suspend fun fetchRelatedArtistsQuick(artist: String): List<DiscoveryPick> {
-        val clean = TrackNormalizer.primaryArtist(artist).ifBlank { artist.trim() }
-        if (clean.isBlank()) return emptyList()
-        val out = mutableListOf<DiscoveryPick>()
-        val seen = HashSet<String>().apply { add(TrackNormalizer.normalizeArtist(clean)) }
-        runCatching {
-            fetchMusicBrainzCollaborators(clean, limit = 6).forEach { p ->
-                if (seen.add(TrackNormalizer.normalizeArtist(p.artist))) out.add(p)
-            }
-        }
-        if (SourcePolicy.allowed("Deezer")) runCatching {
-            fetchDeezerRelatedArtists(clean, limit = 8).forEach { p ->
-                if (seen.add(TrackNormalizer.normalizeArtist(p.artist))) out.add(p)
-            }
-        }
-        if (out.size < 8) runCatching {
-            similarFromListenBrainz(clean).take(8).forEach { n ->
-                if (seen.add(TrackNormalizer.normalizeArtist(n))) out.add(DiscoveryPick(
-                    artist = n, title = n, album = "", lane = "Builds On", reason = PickText.similarTo(clean), entityType = "artist"))
-            }
-        }
-        return out.take(10)
-    }
-
     /**
      * Fast path for a new calendar day: only today's history lane (one feed call, no Discogs), so yesterday's
      * birthdays are replaced at once while the full refresh runs.
@@ -1712,9 +1684,6 @@ class DiscoveryEngine(
             out.add(StreamerOption("Web search", null, 0xFF5B9BD5.toInt()))
             return out
         }
-
-        fun getInstalledLocalPlayers(context: Context): List<StreamerOption> =
-            LocalPlayers.installed(context).map { (pkg, label) -> StreamerOption(label, pkg, 0xFFF0834B.toInt(), isInstalled = true) }
 
         fun buildPlaySearchQuery(
             artist: String,

@@ -45,6 +45,7 @@ internal fun SettingsActivity.addLbCharts(host: ViewGroup, username: String) {
             textSize = 12f
         })
     }
+    lbCardJobs = lbCardJobs + loading
     // The held height belongs to the newest card: one that was replaced must not let go of it.
     loading.invokeOnCompletion { if (area.parent === host) host.minimumHeight = 0 }
 }
@@ -89,24 +90,6 @@ private fun SettingsActivity.drawLbCharts(area: LinearLayout, charts: ListenBrai
                 for ((decade, _) in shown) addView(text("’%02ds".format(decade % 100), 12f, true).apply { gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             })
-        }
-
-        val (units, trends) = LbCharts.artistTrends(charts.artistPoints)
-        if (units.size > 1 && trends.isNotEmpty()) {
-            val c = card("Artist evolution")
-            val max = trends.maxOf { it.perUnit.takeLast(31).max() }
-            val shortUnit = { u: String -> if (u.toIntOrNull() != null) u else u.take(3) }
-            c.addView(text("${shortUnit(units.first())} to ${shortUnit(units.last())}", 12f, true))
-            trends.forEach { t ->
-                c.addView(LinearLayout(this@drawLbCharts).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(6), 0, 0)
-                    addView(text(t.artist, 12f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
-                    addView(columns(t.perUnit.takeLast(31), max, 24, accent),
-                        LinearLayout.LayoutParams(0, dp(24), 3f))
-                })
-            }
         }
 
         // The server's "month" or "year" is the last full or current calendar one, not the last 30 or 365 days: say which.

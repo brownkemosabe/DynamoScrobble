@@ -44,4 +44,24 @@ class DeletePlayDeviceTest {
             assertEquals("a new play of the song is kept", 1, db.insertHistoryBatch(listOf(row("spotify.com", now - 10))))
         } finally { db.close(); base.deleteDatabase("$id.db"); base.deleteSharedPreferences("$id-${base.packageName}_preferences") }
     }
+
+    @Test fun aHiddenCopyGoesToo() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = "qa_hidden_${System.nanoTime()}"; val ctx = Own(base, id)
+        val db = DynamoDbHelper::class.java.declaredConstructors.first { it.parameterCount == 1 }.apply { isAccessible = true }.newInstance(ctx) as DynamoDbHelper
+        try {
+            val now = System.currentTimeMillis() / 1000L
+            fun row(source: String, at: Long, title: String, ms: Long) = HistoryListenRow(0L, source, "Halden", title, "North", TrackNormalizer.normalizeArtist("Halden"), TrackNormalizer.normalizeTitle(title), ms, at, "", "", "", emptyList(), "", "", false)
+            // A paused song held twice 25 minutes apart, one held under two spellings, and an older play that stays.
+            db.insertHistoryExact(listOf(row("ListenBrainz", now - 9_000, "Pier", 0L), row("spotify.com", now - 7_500, "Pier", 200_000L),
+                row("ListenBrainz", now - 3_000, "On The Quay", 0L), row("spotify.com", now - 2_800, "Quay", 200_000L), row("spotify.com", now - 90_000, "Pier", 200_000L)))
+            for (title in listOf("Pier", "Quay")) {
+                val shown = db.queryHistoryPageKeyset(beforeTs = null, beforeId = null, sourceFilter = null, searchQuery = title, limit = 10).first { it.id !in db.copyIds() }
+                val rows = db.samePlays(shown)
+                assertEquals(title, 2, rows.size)
+                db.deletePlays(rows, emptyList())
+            }
+            assertEquals(1, db.historyCount()); assertTrue(db.copyIds().isEmpty())
+        } finally { db.close(); base.deleteDatabase("$id.db"); base.deleteSharedPreferences("$id-${base.packageName}_preferences") }
+    }
 }

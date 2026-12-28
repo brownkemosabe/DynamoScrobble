@@ -116,13 +116,14 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
     card.addView(onlineRow)
     card.addView(topArtists)
     host.addView(card)
+    lbCardJobs = emptyList()
     addLbCharts(host, PreferenceManager.getDefaultSharedPreferences(this).getString("verified_username", "").orEmpty())
 
     val db = DynamoDbHelper.get(this)
     val username = PreferenceManager.getDefaultSharedPreferences(this)
         .getString("verified_username", "").orEmpty()
 
-    lifecycleScope.launch {
+    lbCardJobs = lbCardJobs + lifecycleScope.launch {
         val localPlays = withContext(Dispatchers.IO) { db.historyCount() }
         if (isFinishing || isDestroyed || card.parent == null) return@launch
         phoneValue.text = LbCardText.plays(localPlays.toLong())
@@ -130,6 +131,7 @@ internal fun SettingsActivity.renderListenBrainzStatsCard(container: ViewGroup? 
         onlineValue.text = "Loading…"
         val result = withContext(Dispatchers.IO) { ListenBrainzStats.fetchCard(username) }
         if (isFinishing || isDestroyed || card.parent == null) return@launch
+        lbCardFailed = username.isNotBlank() && result.error != null
         onlineValue.text = LbCardText.online(result)
         val artists = LbCardText.topArtists(result.topArtists)
         if (artists.isNotBlank()) {

@@ -8,14 +8,32 @@
     android:focusable="true"
     android:orientation="vertical">
 
-    <ImageView
-        android:id="@+id/iv_crate_art"
+    <FrameLayout
         android:layout_width="136dp"
-        android:layout_height="136dp"
-        android:background="@color/app_card_alt"
-        android:importantForAccessibility="no"
-        android:scaleType="centerInside"
-        android:src="@drawable/ic_music_note" />
+        android:layout_height="136dp">
+
+        <ImageView
+            android:id="@+id/iv_crate_art"
+            android:layout_width="136dp"
+            android:layout_height="136dp"
+            android:background="@color/app_card_alt"
+            android:importantForAccessibility="no"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_music_note" />
+
+        <!-- A small tick on what is on the listener's shelf. -->
+        <ImageView
+            android:id="@+id/iv_crate_tick"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="6dp"
+            android:background="@drawable/bg_tick"
+            android:contentDescription="@string/shelf_on"
+            android:padding="4dp"
+            android:src="@drawable/ic_tick"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <!-- Title, artist and meta pack together; any spare height falls below them, never between the lines. -->
     <LinearLayout

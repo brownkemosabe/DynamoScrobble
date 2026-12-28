@@ -61,7 +61,31 @@ object MusicMarks {
  * The plays left out of the figures, by row id, in a small table of their own so every query can ask the same question. The history
  * itself is never changed.
  */
-internal class LeftOutPlays(private val context: Context) {
+internal class LeftOutPlays(private val context: Context, private val load: (String) -> String?, private val save: (String, String) -> Unit, private val changed: () -> Unit) {
+    /** Second copies of a play (see [PlayCopies]), among the ids left out. */
+    @Volatile var copies: Set<Long> = emptySet()
+        private set
+    private var settledKey = ""
+    private var settled: Set<Long> = emptySet()
+
+    /** Going over the whole history takes seconds, so what is older than a few days is kept until it changes. */
+    private fun findCopies(db: SQLiteDatabase): Set<Long> {
+        val cut = (System.currentTimeMillis() / 1000L / 86_400L - 3L) / 7L * 7L * 86_400L // moves once a week
+        val key = db.rawQuery("SELECT COUNT(*), COALESCE(SUM(id), 0) FROM scrobble_history WHERE listened_at < $cut", null).use { c -> c.moveToFirst(); "2|$cut|${c.getLong(0)}|${c.getLong(1)}" }
+        if (key != settledKey) {
+            val kept = load(COPIES_KEY)?.split("\n")?.takeIf { it.size == 2 && it[0] == key }
+            settled = if (kept != null) kept[1].split(",").mapNotNullTo(HashSet()) { it.toLongOrNull() } else {
+                val all = PlayCopies.read(db, 0L)
+                val old = all.filter { it.at < cut }.mapTo(HashSet()) { it.id }
+                PlayCopies.find(all).filterTo(HashSet()) { it in old }.also { save(COPIES_KEY, key + "\n" + it.joinToString(",")) }
+            }
+            settledKey = key
+        }
+        val recent = PlayCopies.read(db, cut - 7_200L)
+        val young = recent.filter { it.at >= cut }.mapTo(HashSet()) { it.id }
+        return settled + PlayCopies.find(recent).filter { it in young }
+    }
+
     @Volatile private var ids: Set<Long> = emptySet()
     @Volatile private var madeFor: String = ""
 
@@ -70,33 +94,63 @@ internal class LeftOutPlays(private val context: Context) {
         if (want == madeFor) return ids
         synchronized(this) {
             if (want == madeFor) return ids
-            val found = find(db, MusicMarks.notMusic(context), MusicMarks.music(context))
-            // Written only when something changed. Storage that is full must not take the figures down: it is tried again next time.
-            try {
-                db.execSQL(DDL)
-                val stored = HashSet<Long>().also { s -> db.rawQuery("SELECT id FROM left_out_plays", null).use { c -> while (c.moveToNext()) s.add(c.getLong(0)) } }
-                if (found != stored) {
-                    db.beginTransaction()
-                    try {
-                        db.execSQL("DELETE FROM left_out_plays")
-                        db.compileStatement("INSERT OR IGNORE INTO left_out_plays(id) VALUES (?)").use { st -> for (id in found) { st.bindLong(1, id); st.executeInsert() } }
-                        db.setTransactionSuccessful()
-                    } finally {
-                        db.endTransaction()
+            // On a fresh start last time's list serves at once, so no screen waits for it. It is checked meanwhile, off the lock.
+            if (madeFor.isEmpty()) lastTime(db)?.let { old ->
+                ids = old
+                madeFor = want
+                Thread {
+                    runCatching { compute(db) }.onSuccess { new ->
+                        val differs = synchronized(this) { (madeFor == want && new != old).also { if (it) ids = new } }
+                        if (differs) changed()
                     }
-                }
-            } catch (e: android.database.sqlite.SQLiteException) {
-                android.util.Log.w("Trends", "left-out plays not stored: ${e.javaClass.simpleName}")
-                ids = found
-                return found
+                }.apply { isDaemon = true; priority = Thread.NORM_PRIORITY }.start()
+                return old
             }
-            ids = found
-            madeFor = want
-            return found
+            return compute(db).also { ids = it; if (stored) madeFor = want }
         }
     }
 
+    /** False when the phone could not keep the list: it is then worked out again next time. */
+    @Volatile private var stored = true
+
+    private val working = Any()
+
+    private fun compute(db: SQLiteDatabase): Set<Long> = synchronized(working) {
+        val twice = findCopies(db)
+        copies = twice
+        save(ALL_COPIES_KEY, twice.joinToString(","))
+        val found = find(db, MusicMarks.notMusic(context), MusicMarks.music(context)) + twice
+        // Written only when something changed. Storage that is full must not take the figures down: it is tried again next time.
+        try {
+            db.execSQL(DDL)
+            val kept = HashSet<Long>().also { s -> db.rawQuery("SELECT id FROM left_out_plays", null).use { c -> while (c.moveToNext()) s.add(c.getLong(0)) } }
+            if (found != kept) {
+                db.beginTransaction()
+                try {
+                    db.execSQL("DELETE FROM left_out_plays")
+                    db.compileStatement("INSERT OR IGNORE INTO left_out_plays(id) VALUES (?)").use { st -> for (id in found) { st.bindLong(1, id); st.executeInsert() } }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            stored = true
+        } catch (e: android.database.sqlite.SQLiteException) {
+            android.util.Log.w("Trends", "left-out plays not stored: ${e.javaClass.simpleName}")
+            stored = false
+        }
+        found
+    }
+
+    /** Null on a first run, or before copies were known. */
+    private fun lastTime(db: SQLiteDatabase): Set<Long>? = runCatching {
+        copies = (load(ALL_COPIES_KEY) ?: return null).split(",").mapNotNullTo(HashSet()) { it.toLongOrNull() }
+        HashSet<Long>().also { s -> db.rawQuery("SELECT id FROM left_out_plays", null).use { c -> while (c.moveToNext()) s.add(c.getLong(0)) } }
+    }.getOrNull()
+
     companion object {
+        private const val ALL_COPIES_KEY = "copies.all"
+        private const val COPIES_KEY = "copies.v1"
         const val DDL = "CREATE TABLE IF NOT EXISTS left_out_plays (id INTEGER PRIMARY KEY)"
         /** Goes into the WHERE of every query behind a figure. */
         const val COUNTS = "scrobble_history.id NOT IN (SELECT id FROM left_out_plays)"

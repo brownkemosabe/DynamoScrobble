@@ -788,6 +788,15 @@
                     android:layout_marginTop="@dimen/gap_section"
                     android:orientation="vertical" />
 
+                <!-- Top artists over the range, counted on the phone (ArtistEvolution.kt) -->
+                <LinearLayout
+                    android:id="@+id/trends_evolution_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_section"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
+
                 <!-- All-time profile: streaks, library size, most-played song this week (ProfileCard.kt) -->
                 <LinearLayout
                     android:id="@+id/trends_profile_container"

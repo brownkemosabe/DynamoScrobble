@@ -17,6 +17,16 @@
         android:maxSdkVersion="32" />
 
     <queries>
+        <!-- Only music players answer these; a file manager that can open a song does not. -->
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <intent>
+            <action android:name="androidx.media3.session.MediaSessionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MEDIA_BUTTON" />
+        </intent>
         <package android:name="com.poweramp.v3.proxima" />
         <package android:name="com.maxmpz.audioplayer" />
         <package android:name="com.tbig.playerpro" />

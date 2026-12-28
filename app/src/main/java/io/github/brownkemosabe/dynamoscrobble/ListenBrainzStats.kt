@@ -107,18 +107,15 @@ object ListenBrainzStats {
         if (cache == null || user.isEmpty()) return Charts(emptyList(), emptyList())
         suspend fun <T : Any> get(kind: String, parser: (String) -> List<T>): List<T> =
             fetchOne(cache, "lb-$kind-$range", chartUrl(kind, user, range)) { parser(it).ifEmpty { null } }.value.orEmpty()
-        return coroutineScope {
-            val eras = async { get("era-activity", LbCharts::parseDecades) }
-            val artists = async { get("artist-evolution-activity", LbCharts::parseArtistPoints) }
-            samePeriod(user, range, Charts(eras.await(), artists.await()))
-        }
+        // Artist evolution is counted on the phone: the account's version covers its last full week or month and can be days late.
+        return samePeriod(user, range, Charts(get("era-activity", LbCharts::parseDecades), emptyList()))
     }
 
     /** The server refreshes each chart separately. Only those covering the same dates are shown under one date line. */
     private fun samePeriod(user: String, range: String, charts: Charts): Charts {
         fun period(kind: String) = LbCharts.parsePeriod(gatedCache?.get(SourceCache.cacheKey("lb-$kind-$range", chartUrl(kind, user, range)))?.body.orEmpty())
         val eras = period("era-activity")
-        val artists = period("artist-evolution-activity")
+        val artists: Pair<Long, Long>? = null
         // The newest dates win; anything older is stale.
         val latest = listOfNotNull(eras, artists).maxByOrNull { it.second } ?: return charts
         return Charts(
@@ -153,7 +150,7 @@ object ListenBrainzStats {
         fun body(kind: String) = cache.get(SourceCache.cacheKey("lb-$kind-$range", chartUrl(kind, user, range)))?.body.orEmpty()
         val charts = Charts(
             LbCharts.parseDecades(body("era-activity")),
-            LbCharts.parseArtistPoints(body("artist-evolution-activity")),
+            emptyList(),
         ).let { samePeriod(user, range, it) }
         return charts.takeIf { it.decades.isNotEmpty() || it.artistPoints.isNotEmpty() }
     }
@@ -222,6 +219,11 @@ object ListenBrainzStats {
 
     private class Outcome<T>(val value: T?, val error: String?, val fromCache: Boolean, val fetchedAt: Long)
 
+    @Volatile private var askedAgainAt = 0L
+
+    /** The listener pressed Sync: the next reads go to the account instead of the stored copy. */
+    fun askAgain() { askedAgainAt = nowSec() }
+
     private suspend fun <T : Any> fetchOne(
         cache: SourceCache,
         source: String,
@@ -230,7 +232,7 @@ object ListenBrainzStats {
         parser: (String) -> T?,
     ): Outcome<T> {
         val key = SourceCache.cacheKey(source, url)
-        return when (val result = cache.fetch(key, url, ttlSec, parser)) {
+        return when (val result = cache.fetch(key, url, ttlSec, askedAgainAt, parser)) {
             is FetchResult.Ok -> Outcome(result.value, null, result.fromCache, result.fetchedAt)
             is FetchResult.Stale -> Outcome(result.value, null, true, result.fetchedAt)
             is FetchResult.Unavailable -> Outcome(null, result.reason, false, 0L)

@@ -80,6 +80,23 @@ private val trendsEnrichedRanges = java.util.Collections.synchronizedSet(HashSet
 /** New-artist counts already worked out, by the state of the history they were read from. */
 private val trendsNewArtists = object : java.util.concurrent.ConcurrentHashMap<String, Int>() {}
 
+/**
+ * Drops every figure Trends keeps, so the next draw counts all of it again and asks the online account afresh. A new part of the page
+ * that keeps its own copy has to be dropped here too: Sync promises the whole page.
+ */
+internal fun SettingsActivity.forgetTrendsFigures() {
+    trendsCache.clear()
+    trendsNewArtists.clear()
+    trendsEnrichedRanges.clear()
+    trendsDrawn.clear()
+    trendsDrawnStamp = ""
+    profileStamp = null
+    returnsStamp = selectedTrendsRangeDays.toString() + "|" // same range, so its records stay on screen until the new ones are in
+    cachedThrowbacksVersion = Long.MIN_VALUE
+    lbCardDrawnAt = 0L
+    ListenBrainzStats.askAgain()
+}
+
 /** Draws one section if what it shows has changed, then lets a frame through so a full redraw never blocks a scroll. */
 private suspend fun SettingsActivity.trendsSection(host: android.view.ViewGroup, content: Any, draw: () -> Unit) {
     if (host.childCount > 0 && trendsDrawn[host.id] == content) { ArtworkRepository.get(this).retryMissing(host); return }
@@ -94,7 +111,10 @@ internal fun SettingsActivity.renderTrends() {
     findViewById<TextView>(R.id.btn_throwbacks_shuffle).setTextColor(currentAccentColor())
     val first = lastTrendsRender == null
     val otherRange = lastTrendsRenderRange != selectedTrendsRangeDays
-    if (first) showTrendsLoadingPlaceholders() else tvTrendsSyncStatus.text = getString(R.string.trends_updating)
+    // On a fresh start the page as last seen comes first, and is counted again right after.
+    val saved = if (first) savedTrends?.takeIf { it.range == selectedTrendsRangeDays } else null
+    savedTrends = null
+    if (first && saved == null) showTrendsLoadingPlaceholders() else tvTrendsSyncStatus.text = getString(R.string.trends_updating)
     renderTrendsJob = lifecycleScope.launch {
         val page = this
         // A range that is ready at once replaces the old one directly. Blanking the page first made every change of range blink.
@@ -105,7 +125,12 @@ internal fun SettingsActivity.renderTrends() {
         var genreGroups = emptySet<String>()
         var version = 0L
         lateinit var throwbacksD: kotlinx.coroutines.Deferred<List<DiscoveryPick>>
-        val triple = withContext(Dispatchers.IO) {
+        val triple = if (saved != null) {
+            newArtists = saved.newArtists
+            genreGroups = saved.groups
+            version = db.historyVersion.value
+            Triple(saved.report, saved.plays, EvolutionSnapshot(0.0, 0.0, emptyList(), emptyList(), saved.palette))
+        } else withContext(Dispatchers.IO) {
             ensureActive()
             version = db.historyVersion.value
             val now = System.currentTimeMillis() / 1000L
@@ -166,6 +191,11 @@ internal fun SettingsActivity.renderTrends() {
                 android.util.Log.i("Trends", "report for $rangeDays days in ${android.os.SystemClock.elapsedRealtime() - started} ms")
                 ensureActive()
                 val evo = TrendsCalculator.computeEvolution(rep7, rep30, comp, if (rangeDays > 0) "the last $rangeDays days" else "your whole history", pillars.map { it.name }.toSet())
+                val firstDay = if (since > 0L) java.time.Instant.ofEpochSecond(since).atZone(zone).toLocalDate() else comp.dailyCounts.firstOrNull()?.let { java.time.LocalDate.ofEpochDay(it.first / 86_400L) }
+                val lastDay = minOf(java.time.LocalDate.now(zone), if (until == Long.MAX_VALUE) java.time.LocalDate.MAX else java.time.Instant.ofEpochSecond(until - 1).atZone(zone).toLocalDate())
+                val top = comp.topArtists.take(5).map { it.name to it.count }
+                if (firstDay != null) comp.evolution = ArtistEvolution.build(top, comp.topTimes, firstDay, lastDay, zone)
+                comp.lastPlayAt = db.latestHistoryTs()
                 Triple(comp, histCount, evo).also { trendsCache.put(key, it) }
             }
             ensureActive()
@@ -186,7 +216,7 @@ internal fun SettingsActivity.renderTrends() {
         blank?.cancel()
         val (report, cacheCount, evolution) = triple
         trendsDrawnStamp = stamp
-        renderReturns(report, rangeDays, stamp)
+        if (saved == null) renderReturns(report, rangeDays, stamp)
         // Coming back to the tab with nothing new: what is on screen is already right, so leave it alone.
         val shown = lastTrendsRender
         if (shown != null && shown.report === report && lastTrendsRenderRange == rangeDays &&
@@ -199,7 +229,8 @@ internal fun SettingsActivity.renderTrends() {
             return@launch
         }
         // That line compares the last week and month with a longer period, which says nothing about dates the listener picked.
-        tvTrendsEvolution.text = if (TrendsRange.isCustom(rangeDays)) "" else shortPalette(evolution.summaryLine)
+        val until = if (report.lastPlayAt > 0L) "\n" + getString(R.string.palette_until, java.text.SimpleDateFormat("d MMM, HH:mm", Locale.US).format(java.util.Date(report.lastPlayAt * 1000L))) else ""
+        tvTrendsEvolution.text = if (TrendsRange.isCustom(rangeDays)) "" else shortPalette(evolution.summaryLine) + until
         findViewById<View>(R.id.card_palette).visibility = if (tvTrendsEvolution.text.isNullOrBlank()) View.GONE else View.VISIBLE
 
         val rangeChanged = lastTrendsRenderRange != rangeDays
@@ -211,6 +242,7 @@ internal fun SettingsActivity.renderTrends() {
             } else {
                 getString(R.string.ui_independent_explore_mode_0_per)
             }
+            findViewById<LinearLayout>(R.id.trends_evolution_container).apply { removeAllViews(); visibility = View.GONE }
             tvKpiListens.text = formatPlayCount(0)
             tvKpiHours.text = String.format(Locale.US, getString(R.string.ui_1fh), 0.0)
             tvKpiArtists.text = formatPlayCount(0)
@@ -438,6 +470,10 @@ internal fun SettingsActivity.renderTrends() {
         }
 
         // 6. Top Tracks (1-Tap Play)
+        val evolutionHost = findViewById<LinearLayout>(R.id.trends_evolution_container)
+        val spread = report.evolution
+        evolutionHost.visibility = if (spread == null) View.GONE else View.VISIBLE
+        if (spread != null) trendsSection(evolutionHost, spread) { drawArtistEvolution(evolutionHost, spread) }
         trendsSection(trendsTopTracksContainer, report.topTracks.take(5)) {
             trendsTopTracksContainer.removeAllViews()
             report.topTracks.take(5).forEachIndexed { idx, t ->
@@ -450,7 +486,10 @@ internal fun SettingsActivity.renderTrends() {
 
         lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution)
         lastTrendsRenderRange = rangeDays
+        if (saved != null) { trendsDrawnStamp = ""; renderTrends(); return@launch } // now the real count, drawn over it section by section
         refreshOnlineCard(cacheCount, rebuild = rangeChanged)
+        val seen = SavedTrends(rangeDays, report, cacheCount, newArtists, genreGroups, evolution.summaryLine)
+        if (!TrendsRange.isCustom(rangeDays)) lifecycleScope.launch(Dispatchers.IO) { runCatching { db.putAppState(SavedTrends.KEY, SavedTrends.encode(seen)) } }
         drawThrowbacks(throwbacksD.await())
     }
 }
@@ -517,6 +556,7 @@ internal fun SettingsActivity.showTrendsLoadingPlaceholders() {
         trendsTopArtistsContainer, trendsTopTracksContainer, trendsThrowbacksContainer).forEach { it.removeAllViews() }
     findViewById<LinearLayout>(R.id.trends_activity_bars)?.removeAllViews()
     findViewById<LinearLayout>(R.id.trends_albums_container)?.removeAllViews()
+    findViewById<LinearLayout>(R.id.trends_evolution_container)?.apply { removeAllViews(); visibility = View.GONE }
     findViewById<TextView>(R.id.trends_activity_caption)?.text = ""
     findViewById<LinearLayout>(R.id.lb_stats_container)?.removeAllViews()
     trendsPillarsContainer.removeAllViews()

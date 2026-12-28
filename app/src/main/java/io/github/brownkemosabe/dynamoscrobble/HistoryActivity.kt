@@ -287,6 +287,8 @@ class HistoryActivity : AppCompatActivity() {
         isLoading = false
         showCount()
         submitShown(scrollToTop)
+        // A page made mostly of copies may not fill the screen, and a list that cannot scroll never asks for more.
+        if (hasMore && fresh.size < 20) loadNextPage()
     }
 
     private fun prepare(before: List<HistoryListenRow>, page: List<HistoryListenRow>): Pair<List<HistoryListenRow>, List<HistoryEntry>> {
@@ -296,8 +298,10 @@ class HistoryActivity : AppCompatActivity() {
         val today = java.time.LocalDate.now(zone)
         val timeFmt = android.text.format.DateFormat.getTimeFormat(this)
         var day = before.lastOrNull()?.let { HistoryDays.dayOf(it.listenedAt, zone) }
+        // One source on its own shows all it holds: a copy there stands for a play the list does not show.
+        val copies = if (activeSourceFilter == null) DynamoDbHelper.get(this).copyIds() else emptySet()
         for (r in page) {
-            if (recent.any { ListenDedup.isDuplicate(it, r) }) continue
+            if (r.id in copies || recent.any { ListenDedup.isDuplicate(it, r) }) continue
             recent.addLast(r)
             if (recent.size > 12) recent.removeFirst()
             fresh.add(r)
@@ -353,7 +357,7 @@ class HistoryActivity : AppCompatActivity() {
             val (rows, listens) = withContext(Dispatchers.IO) {
                 val mine = db.samePlays(row)
                 val ids = mine.map { it.id }.toSet()
-                mine to if (account == null) emptyList() else runCatching { DeletePlay.find(account, mine, db.nearbyPlays(row).filter { it.id !in ids }) }.getOrNull()
+                mine to if (account == null) emptyList() else runCatching { DeletePlay.find(account, mine, mine.flatMap { db.nearbyPlays(it) }.distinctBy { it.id }.filter { it.id !in ids }) }.getOrNull()
             }
             note.cancel()
             deleting = false
@@ -423,13 +427,7 @@ class HistoryActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun accentStyleFor(key: String): Int = when (key) {
-        "emerald" -> R.style.ThemeOverlay_Dynamo_Emerald
-        "cyan" -> R.style.ThemeOverlay_Dynamo_Cyan
-        "crimson" -> R.style.ThemeOverlay_Dynamo_Crimson
-        "violet" -> R.style.ThemeOverlay_Dynamo_Violet
-        else -> R.style.ThemeOverlay_Dynamo_Amber
-    }
+    private fun accentStyleFor(key: String): Int = Accents.of(key).style
 
     companion object {
         /** Opens the history showing one player only. */

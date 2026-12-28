@@ -87,9 +87,19 @@ internal object DeletePlay {
     ).use { it.moveToFirst() }
 }
 
-/** The plays History shows as this one line: the row itself and the copies of it that are folded away. */
-internal fun DynamoDbHelper.samePlays(row: HistoryListenRow): List<HistoryListenRow> = nearbyPlays(row).filter {
-    it.id == row.id || (it.normArtist == row.normArtist && ListenDedup.samePlay(row.listenedAt, row.source, it.listenedAt, it.source) && abs(row.listenedAt - it.listenedAt) <= DeletePlay.window(row))
+/** The plays History shows as this one line: the row itself, the copies folded into it, and those hidden as second copies. */
+internal fun DynamoDbHelper.samePlays(row: HistoryListenRow): List<HistoryListenRow> {
+    val near = nearbyPlays(row).filter {
+        it.id == row.id || (it.normArtist == row.normArtist && ListenDedup.samePlay(row.listenedAt, row.source, it.listenedAt, it.source) && abs(row.listenedAt - it.listenedAt) <= DeletePlay.window(row))
+    }
+    val hidden = PlayCopies.together(readableDatabase, row.id, row.listenedAt) - near.map { it.id }.toSet()
+    if (hidden.isEmpty()) return near
+    val out = ArrayList(near)
+    readableDatabase.rawQuery("SELECT id, listened_at, source, artist, norm_artist, duration_ms, title, norm_title FROM scrobble_history WHERE id IN (${hidden.joinToString(",")})", null).use { c ->
+        while (c.moveToNext()) out.add(row.copy(id = c.getLong(0), listenedAt = c.getLong(1), source = c.getString(2), artist = c.getString(3), normArtist = c.getString(4),
+            durationMs = c.getLong(5), title = c.getString(6), normTitle = c.getString(7)))
+    }
+    return out
 }
 
 /** Every play of this title within ten minutes, whoever it is credited to; [row] itself comes first. */

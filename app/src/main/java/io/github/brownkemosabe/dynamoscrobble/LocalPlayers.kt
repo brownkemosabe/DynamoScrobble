@@ -57,6 +57,13 @@ object LocalPlayers {
         prefs.edit().putString(PREF_CHOSEN, pkg).putStringSet(PREF_ADDED, encode(added)).apply()
     }
 
+    /** Records one more player. Any number can be added; which one opens the listener's files is a separate choice. */
+    fun add(context: Context, pkg: String, label: String) {
+        if (pkg.isBlank() || !canAdd(pkg)) return
+        added = added + (pkg to label)
+        PreferenceManager.getDefaultSharedPreferences(context).edit().putStringSet(PREF_ADDED, encode(added)).apply()
+    }
+
     /** The apps the listener added, by package, with the names their plays are stored under. */
     fun addedApps(): Map<String, String> = added
 

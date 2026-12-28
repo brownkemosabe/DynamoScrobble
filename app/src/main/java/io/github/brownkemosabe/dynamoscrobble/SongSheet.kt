@@ -195,10 +195,7 @@ private fun AppCompatActivity.bindLove(button: MaterialButton, song: SongRef, no
         loved = !loved
         draw()
         DesignMotion.tick(button)
-        val want = loved
-        button.isEnabled = false
-        heartSong(Marks.Mark(Marks.TRACK, song.artist, song.title, mbid), want) { message ->
-            button.isEnabled = true
+        heartSong(Marks.Mark(Marks.TRACK, song.artist, song.title, mbid), loved) { message ->
             android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
         }
     }

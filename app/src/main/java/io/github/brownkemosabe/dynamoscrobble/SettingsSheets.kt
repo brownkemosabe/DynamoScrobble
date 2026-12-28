@@ -53,27 +53,25 @@ import io.github.brownkemosabe.dynamoscrobble.SettingsActivity.SettingsFragment
 // Overflow menu, accent picker, connect sheets (ListenBrainz token, Last.fm, Discogs), How to Use, activity log, battery prompt.
 // Members they use are `internal` in SettingsActivity.kt.
 
-internal fun SettingsActivity.accentDisplayName(key: String): String = when (key) {
-    "emerald" -> "Vinyl Emerald"
-    "cyan" -> "Electric Cyan"
-    "crimson" -> "Studio Crimson"
-    "violet" -> "Midnight Violet"
-    else -> "Dynamo Amber"
-}
+internal fun SettingsActivity.accentDisplayName(key: String): String = Accents.of(key).label
 
 internal fun SettingsActivity.showAccentThemeSheet() {
-    val options = listOf(
-        "amber" to "Dynamo Amber (#F0834B)",
-        "emerald" to "Vinyl Emerald (#1DB954)",
-        "cyan" to "Electric Cyan (#38BDF8)",
-        "crimson" to "Studio Crimson (#FB7185)",
-        "violet" to "Midnight Violet (#A78BFA)",
-    )
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-    val current = options.indexOfFirst { it.first == prefs.getString("accent_theme", "amber") }
-    showChoice(getString(R.string.ui_amoled_accent_theme), options.map { it.second }, current) { idx ->
-        prefs.edit().putString("accent_theme", options[idx].first).apply()
+    val current = Accents.all.indexOf(Accents.of(prefs.getString("accent_theme", "amber")))
+    showChoice(getString(R.string.ui_amoled_accent_theme), Accents.all.map { swatch(it) }, current) { idx ->
+        prefs.edit().putString("accent_theme", Accents.all[idx].key).apply()
         recreate()
+    }
+}
+
+/** Both tones as dots before the name. They are pictures, so a screen reader says only the name. */
+private fun SettingsActivity.swatch(a: Accent): CharSequence {
+    val size = dp(16)
+    val dots = android.graphics.drawable.LayerDrawable(arrayOf(a.main, a.fresh).map { c ->
+        android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(c); setSize(size, size) }
+    }.toTypedArray()).apply { setLayerInset(0, 0, 0, dp(20), 0); setLayerInset(1, dp(20), 0, 0, 0); setBounds(0, 0, dp(36), size) }
+    return android.text.SpannableString("  " + a.label).apply {
+        setSpan(android.text.style.ImageSpan(dots, android.text.style.ImageSpan.ALIGN_CENTER), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }
 
@@ -92,7 +90,7 @@ internal fun SettingsActivity.glassFrostLabel(key: String): String = when (key) 
 internal fun SettingsActivity.showNavBarStyleSheet() {
     val options = listOf(
         "solid_pill" to "Detached Pill (Compact AMOLED)",
-        "glass_pill" to "Liquid Glass Pill (Translucent)",
+        "glass_pill" to "Liquid Glass Pill (Soft sheen)",
         "classic" to "Classic Docked (Full-width)",
     )
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
@@ -106,7 +104,7 @@ internal fun SettingsActivity.showNavBarStyleSheet() {
 
 internal fun SettingsActivity.showGlassFrostSheet() {
     val options = listOf(
-        "subtle" to "Subtle (More transparent)",
+        "subtle" to "Subtle (Darker)",
         "balanced" to "Balanced (Recommended)",
         "frosted" to "Frosted (Higher contrast sheen)",
     )
@@ -355,20 +353,22 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Playlists: ready-made mixes from your listening at the end of Discover. Keep one, reorder it, add or remove songs.",
-        "Bring in a playlist from ListenBrainz or a file, and send yours to ListenBrainz when you choose.",
-        "Genre radios follow what you play this week and start with music you have not heard.",
-        "Recommended Artists brings you names you have not played much.",
-        "Discover, its covers and Trends get ready as soon as you open the app.",
-        "Trends keeps up with every new play, and Dates lets you choose any period.",
-        "New: a page for every song, your last 7 days, your streaks, and Love for ListenBrainz.",
-        "Export every play you have recorded. Every local music player is recorded under its own name.",
+        "A new look: covers and clear type lead every screen. One colour marks what is yours, the other what is new to you.",
+        "Now, Trends and Discover open with your last known page and update in place.",
+        "Records you return to, and Artist evolution, counted on your phone up to your latest play.",
+        "One Sync refreshes everything on Trends.",
+        "Love songs from Now, playlists and song pages. Put albums and artists you have on your shelf.",
+        "Podcasts and talk stay out of your figures, and you have the last word.",
+        "Play opens your own file first, then the apps you use most.",
+        "Tick every app you play your own music with, as many as you like.",
+        "Eight more accent colours, three of them high contrast.",
     )
     val bugFixes = listOf(
-        "YouTube counts a video only when it is music.",
-        "A play is stored before anything is looked up, so it is always delivered.",
-        "Your account opens your ListenBrainz page.",
-        "Sheets, lists and pickers open at full height and move smoothly.",
+        "A play that arrived from two services counts once.",
+        "Figures agree across Trends and follow every new play.",
+        "Covers for single songs and small labels are found more often.",
+        "Mixes no longer hold the same song twice.",
+        "Hiding a pick removes only its card, with Undo.",
     )
 }
 
@@ -421,11 +421,13 @@ internal fun SettingsActivity.buildUpdateNotesView(notes: UpdateNotes): View {
         })
         lines.forEach { line ->
             col.addView(TextView(this).apply {
-                text = "• $line"
+                text = android.text.SpannableString(line).apply {
+                    setSpan(android.text.style.BulletSpan(dp(10), currentAccentColor()), 0, length, android.text.Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+                }
                 setTextColor(getColor(R.color.app_text_primary))
                 textSize = 14f
                 setLineSpacing(dp(2).toFloat(), 1f)
-                setPadding(0, dp(2), 0, dp(2))
+                setPadding(0, dp(4), 0, dp(4))
             })
         }
     }
@@ -455,7 +457,7 @@ internal fun SettingsActivity.showUpdateNotesDialog(writeMarkerOnDismiss: Boolea
     updateNotesShowing = true
     val dlg = AlertDialog.Builder(this)
         .setTitle(getString(R.string.whats_new_title, AppMeta.VERSION_NAME))
-        .setView(buildUpdateNotesView(UpdateNotes(BundledUpdateNotes.whatsNew, BundledUpdateNotes.bugFixes)))
+        .setView(buildUpdateNotesView(UpdateNotes(BundledUpdateNotes.whatsNew, BundledUpdateNotes.bugFixes)).apply { setPadding(dp(24), 0, dp(24), 0) })
         .setPositiveButton(getString(R.string.ui_ok), null)
         .create()
     dlg.setOnDismissListener {
@@ -465,6 +467,9 @@ internal fun SettingsActivity.showUpdateNotesDialog(writeMarkerOnDismiss: Boolea
                 .edit().putString(UpdateNotesPolicy.KEY_LAST_SEEN_VERSION, AppMeta.VERSION_NAME).apply()
         }
     }
+    dlg.window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply {
+        setColor(getColor(R.color.app_card)); cornerRadius = dp(20).toFloat()
+    }, dp(20)))
     dlg.show()
 }
 

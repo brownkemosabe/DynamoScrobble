@@ -117,12 +117,6 @@ class CatalogSeedRepository(
     companion object {
         fun cleanCatalogAlbumName(raw: String): String =
             raw.replace(Regex("^\\d{4}\\s*-\\s*"), "").trim()
-        private fun mapCatalogLabelToGenreAndStyle(rawLabel: String): Pair<List<String>, List<String>> =
-            when (rawLabel.lowercase(Locale.US)) {
-                "progressive rock" -> listOf("Rock") to listOf("Progressive Rock")
-                "post-rock" -> listOf("Alternative") to listOf("Post-Rock")
-                else -> TagEnrichmentEngine.splitGenresAndStyles(listOf(rawLabel))
-            }
 
         /**
          * Parses Spotify Follow.json (`following` / `artists`), YourLibrary.json (`artists` / `albums` / `tracks`),

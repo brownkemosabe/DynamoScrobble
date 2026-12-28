@@ -175,9 +175,6 @@ class DiscogsClient(
         }.getOrElse { false to (it.message ?: "Network error") }
     }
 
-    suspend fun lookupGenresAndStyles(rawToken: String, artist: String, titleOrAlbum: String = ""): List<String> =
-        lookupGenresAndStylesWithStatus(rawToken, artist, titleOrAlbum).tags
-
     suspend fun lookupGenresAndStylesWithStatus(rawToken: String, artist: String, titleOrAlbum: String = ""): DiscogsLookupResult {
         val token = rawToken.trim()
         if (token.isEmpty() || artist.isBlank()) return DiscogsLookupResult(emptyList(), ok = true)

@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">DynamoScrobble</string>
-    <string name="title_activity_settings">DynamoScrobble</string>
     <string name="signature_title">ListenBrainz account token</string>
     <string name="listenbrainz_settings_url">https://listenbrainz.org/settings/</string>
     <string name="lastfm_api_create_url">https://www.last.fm/api/account/create</string>
@@ -11,14 +10,11 @@
     <string name="card_play">Play</string>
     <string name="card_local">Local</string>
     <string name="card_list">+ Save</string>
-    <string name="main_your_listening_tracked">Listen deeper, discover further.</string>
-    <string name="main_more_options">More options</string>
     <string name="main_auto_sleep_ready">Auto-sleep ready</string>
     <string name="main_connect_account">Connect account</string>
     <string name="main_waiting_for_music">Waiting for music</string>
     <string name="main_tracking_your_plays">Tracking your plays</string>
     <string name="main_play_a_song_in_any_enabled_player">Play a song in any enabled player.</string>
-    <string name="main_last_scrobble">Last sent from this phone</string>
     <string name="main_none_yet">None yet</string>
     <string name="main_all_synced">All synced</string>
     <string name="main_recently_played">Recently played</string>
@@ -42,7 +38,6 @@
     <string name="main_computed_locally_from_synced_scrob">Computed locally from synced scrobbles.</string>
     <string name="main_sync">Sync</string>
     <string name="main_plays">Plays</string>
-    <string name="main_0_0h">0.0h</string>
     <string name="main_listening_time">Listening time</string>
     <string name="main_unique_artists">Artists</string>
     <string name="kpi_genres">Genres</string>
@@ -68,7 +63,6 @@
     <string name="main_top_tracks">Top songs</string>
     <string name="main_throwbacks_radio_catch">Throwbacks and radio finds</string>
     <string name="main_recommendations_listening_list">Recommendations &amp; Listening List</string>
-    <string name="main_deep_cuts">Deep Cuts</string>
     <string name="main_refresh">Refresh</string>
     <string name="main_all">All</string>
     <string name="main_listening_list">Listening List</string>
@@ -76,10 +70,8 @@
     <string name="disc_chip_artists">Artists</string>
     <string name="disc_chip_albums">Albums</string>
     <string name="disc_chip_styles_eras">Styles &amp; Eras</string>
-    <string name="main_something_different">Something Different</string>
     <string name="main_new_releases">New Releases</string>
     <string name="main_because_you_listen">Because You Listen</string>
-    <string name="main_weekly_picks">Weekly Picks</string>
     <string name="main_listeners_like_you">Listeners Like You</string>
     <string name="log_activity_log">Activity Log</string>
     <string name="log_copy">Copy</string>
@@ -94,15 +86,13 @@
     <string name="howto_1_connect_listenbrainz_last_fm">1. Connect ListenBrainz &amp; Last.fm</string>
     <string name="howto_paste_your_listenbrainz_user_token">Paste your ListenBrainz User Token from listenbrainz.org/settings/ (or tap the button below). Streaming services: if you link Spotify to record listens in ListenBrainz Music Services (listenbrainz.org/settings/music-services/details/), keep Spotify OFF under Settings > Players &amp; Playback > Streaming Services to avoid duplicates. Apple Music links there for playback only, so turn Apple Music ON there to record listens. Last.fm is optional.</string>
     <string name="howto_2_enable_auto_wake_choose_players">2. Enable Auto-wake &amp; Choose Players</string>
-    <string name="howto_players">Every local music player is always on. If yours is not recognised, choose it in Settings, Players. YouTube Music, TuneIn Radio, and Tidal are ON by default. Spotify and Apple Music are OFF by default under Streaming Services. Turn on the ones you play on this phone. Leave Spotify OFF if it is already linked to ListenBrainz or Last.fm for listens.</string>
-    <string name="howto_3_trends_streaming_exports_discover">3. Trends &amp; Discover</string>
-    <string name="howto_trends_pulls_your_listenbrainz_scr">• Trends: Pulls your ListenBrainz plays (and optional Spotify or Apple Music exports) into a private database on your phone, so your top artists, genres and listening times load instantly.\n• Discover: Fresh picks based on what you play, in lanes such as Today in History, Recommended Artists, Albums Worth Hearing, Deep Cuts, Pathbreaking, Fresh, Builds On, Weekly Gems, Rediscover, Radio Catch and Listeners Like You. Tap Play to open a pick, or + Save to keep it in your Listening List.\n• Listening List: Export it as CSV or JSON, or as a ListenBrainz playlist file that uses MusicBrainz recording IDs (saved picks without a match are left out).</string>
+    <string name="howto_players">Known local music players are always recorded. For any other, open Settings, Players, Music players to record, and tick it. YouTube Music, TuneIn Radio and Tidal are ON by default. Spotify and Apple Music are OFF by default under Streaming Services. Turn on the ones you play on this phone. Leave Spotify OFF if it is already linked to ListenBrainz or Last.fm for listens.</string>
+    <string name="howto_3_trends_streaming_exports_discover">3. Now, Trends &amp; Discover</string>
+    <string name="howto_trends_pulls_your_listenbrainz_scr">• Now: what is playing and what you played. Tap a song for its page, or its heart to love it.\n• Trends: your plays, records, artists and genres for any period, counted on this phone. Sync refreshes the whole page.\n• Discover: Today\'s Picks, Today in Music History, new artists and albums, mixes and playlists. Tap a cover to see why it was picked, play it, save it, or put it on your shelf.\n• Your lists: Listening List, Loved and Your shelf sit at the top of Discover. Export the Listening List as CSV, JSON or a ListenBrainz playlist file.</string>
     <string name="howto_got_it">Got it</string>
     <string name="ui_syncing_queued_listens">Syncing queued listens...</string>
     <string name="ui_importing_spotify_streaming_hi">Importing Spotify streaming history...</string>
-    <string name="ui_connect_listenbrainz_or_last_f">Connect ListenBrainz first</string>
     <string name="ui_starting_history_sync">Starting history sync...</string>
-    <string name="ui_synced_new_plays">Synced (+%1$s new) • %2$s plays</string>
     <string name="ui_independent_explore_mode_0_per">Independent Explore mode (0 personal plays cached). Tap any style or genre below, or tap Sync.</string>
     <string name="ui_local_cache_plays_in_this_range">%1$s plays on this phone • %2$s in this range</string>
     <string name="trends_placeholder">…</string>
@@ -111,12 +101,8 @@
     <string name="ui_shuffle">Shuffle</string>
     <string name="ui_players_attributed_note">%1$s of %2$s plays include player info</string>
     <string name="ui_1fh" formatted="false">%,.1fh</string>
-    <string name="ui_plays">%1$s • %2$s plays</string>
     <string name="ui_no_90_day_throwbacks_or_tunein">No 90-day throwbacks or TuneIn catches yet.</string>
     <string name="ui_plays_2">%1$s plays</string>
-    <string name="ui_connect_listenbrainz_or_discog">Connect an account in Settings to get deep cuts</string>
-    <string name="ui_digging_rare_crates_iconic_lab">Digging rare crates &amp; iconic labels...</string>
-    <string name="ui_no_crate_picks_returned_try_ag">No crate picks returned - try again</string>
     <string name="ui_todays_picks">Today\'s Picks</string>
     <string name="ui_todays_picks_sub">One artist and one album, new every day</string>
     <string name="ui_artist_of_the_day">Artist of the day</string>
@@ -125,7 +111,6 @@
     <string name="ui_play_now">Play</string>
     <string name="ui_add_to_listening_list">+ Save</string>
     <string name="ui_remove_from_listening_list">Remove</string>
-    <string name="ui_dive_deeper_on">Dive Deeper on %1$s</string>
     <string name="ui_dive_deeper_read">Dive Deeper</string>
     <string name="ui_notif_access_title">Notification access</string>
     <string name="ui_notif_access_body">To detect what you play, DynamoScrobble reads the media notification of the music apps you enable (title, artist, album and play state). It does not read other notifications. Track details are sent only to the ListenBrainz or Last.fm accounts you connect. Next you will see Android\'s Notification Access screen: switch DynamoScrobble on there.</string>
@@ -158,7 +143,6 @@
     <string name="ui_starting_full_listenbrainz_bac">Starting full ListenBrainz backfill...</string>
     <string name="ui_full_backfill_added">Full backfill: +%1$s added.</string>
     <string name="ui_no_recent_scrobbles_yet_play_a">No recent scrobbles yet. Play a track or tap Sync.</string>
-    <string name="ui_real_time_scrobble_history">Real-Time Scrobble History</string>
     <string name="ui_picks_saved">%1$d picks • %2$d saved</string>
     <string name="ui_your_listening_list_is_empty_t">Your Listening List is empty. Open any recommendation and tap Save to keep it here.</string>
     <string name="ui_saved">Saved</string>
@@ -170,7 +154,6 @@
     <string name="ui_play">Play \"%1$s\"</string>
     <string name="ui_remember_as_my_default_music_a">Remember as my default music app</string>
     <string name="ui_open_in">Open in %1$s</string>
-    <string name="ui_default_music_app">Default Music App</string>
     <string name="ui_current">Current: %1$s</string>
     <string name="ui_add_update_pillar">Add or edit genre</string>
     <string name="ui_save_2">Save</string>
@@ -202,7 +185,6 @@
     <string name="ui_deep_cuts">Deep Cuts</string>
     <string name="ui_digging_deep_cuts">Digging deep cuts from your archive &amp; classic labels...</string>
     <string name="ui_syncing_listenbrainz">Syncing ListenBrainz listening history...</string>
-    <string name="ui_connect_lastfm_first">Connect Last.fm in Settings first</string>
     <string name="song_plays">Plays</string>
     <string name="song_first_heard">First heard</string>
     <string name="song_last_heard">Last heard</string>
@@ -334,7 +316,6 @@
     <string name="whats_new_title">What’s New in v%1$s</string>
     <string name="update_available_line">Current: v%1$s → Latest: %2$s%3$s</string>
 
-    <string name="a11y_played_from">Played from %1$s</string>
 
     <string name="walkthrough_replay_prefix">Replay • </string>
     <string name="walkthrough_step_of">%1$sStep %2$d of %3$d</string>
@@ -349,8 +330,6 @@
     <string name="walkthrough_player_body">Which app plays the music files on this phone? DynamoScrobble opens your files there and records what it plays. Other local players are recorded too. You can change this later in Settings.</string>
     <string name="walkthrough_player_choose">Choose my player</string>
     <string name="walkthrough_player_chosen">Player: %1$s</string>
-    <string name="local_player_title">Default local music player</string>
-    <string name="local_player_ask">Ask every time</string>
     <string name="walkthrough_trends_title">Explore Trends</string>
     <string name="walkthrough_trends_body">See your 24-hour listening clock, Listening Palette, genres vs. styles, and player breakdown across 7d, 30d, 1y, or all time.</string>
     <string name="walkthrough_discover_title">Crate-Dig in Discover &amp; Listening List</string>
@@ -427,6 +406,16 @@
     <string name="pl_drag_hint">Drag to move, swipe to remove</string>
     <string name="pl_removed">Removed %1$s</string>
     <string name="pl_undo">Undo</string>
+    <string name="trends_syncing">Syncing…</string>
+    <string name="trends_sync_label">Sync</string>
+    <string name="trends_refreshed">Everything on Trends refreshed at %1$s. %2$s new plays</string>
+    <string name="trends_refreshed_phone">Everything on Trends recounted at %1$s</string>
+    <string name="trends_refreshed_offline">Recounted from this phone at %1$s. ListenBrainz could not be reached</string>
+    <string name="evolution_title">Artist evolution</string>
+    <string name="evolution_about">Your top artists, %1$s to %2$s</string>
+    <string name="evolution_row">%1$s, %2$s plays. Tap for similar artists</string>
+    <string name="palette_until">Up to your last play, %1$s</string>
+    <string name="pick_hidden">%1$s is hidden</string>
     <string name="pl_update_lb">Update on ListenBrainz</string>
     <string name="pl_update">Update</string>
     <string name="pl_update_ask">Replace the songs of “%1$s” on the ListenBrainz account %2$s with this version?</string>
@@ -467,7 +456,6 @@
     <string name="guide_open_soundiiz">Soundiiz</string>
     <string name="now_playing_in">%1$s in %2$s</string>
     <string name="trends_top_albums">Top albums</string>
-    <string name="a11y_top_album">Number %1$d: %2$s by %3$s, %4$s plays</string>
     <string name="a11y_show_songs">Show the songs</string>
     <string name="a11y_hide_songs">Hide the songs</string>
     <string name="card_saved_mark">Saved</string>
@@ -542,18 +530,21 @@
     <string name="del_done_phone">Deleted from this phone.</string>
     <string name="del_done_no_copy">Deleted from this phone.</string>
     <string name="del_failed">ListenBrainz could not delete it, so nothing was removed. Try again.</string>
-    <string name="players_choose">Choose your music player</string>
+    <string name="players_choose">Music players to record</string>
+    <string name="players_title">Music players to record</string>
+    <string name="players_tick_all">Tick every app you play your own music with. You can tick as many as you like.</string>
+    <string name="players_always">Always recorded</string>
+    <string name="players_off">Not recorded</string>
+    <string name="players_playing">Playing now. Tick to record it</string>
+    <string name="players_ticked">Recorded</string>
+    <string name="players_not_ticked">Not recorded</string>
+    <string name="players_streaming_elsewhere">Spotify, YouTube Music and other streaming apps have their own switches on the Players page.</string>
+    <string name="players_opens_with">Your files open in %1$s. Ask me each time instead</string>
+    <string name="players_other">Not listed?</string>
     <string name="players_known_work">Known players work without setup</string>
-    <string name="players_add">Add a player</string>
     <string name="players_recorded">Recorded</string>
     <string name="players_waiting">Waiting for the first song</string>
     <string name="players_missing">Not installed</string>
-    <string name="players_remove_ask">Stop recording %1$s?</string>
-    <string name="players_remove_note">Plays already in your history stay.</string>
-    <string name="players_remove">Remove</string>
-    <string name="players_playing_now">Playing now: %1$s</string>
-    <string name="players_record_it">Tap to record it</string>
-    <string name="players_ask_again">Ask which player each time</string>
     <string name="players_none">No music app was found on this phone.</string>
     <string name="players_added">%1$s added. Waiting for the first song.</string>
     <string name="players_streamer">%1$s has its own switch under Settings, Players. Turn it on there.</string>

@@ -9,27 +9,47 @@
 2. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 3. If Google Play Protect warns about an unrecognised developer, tap **More details** then **Install anyway**. The app is open source and not distributed through the Play Store.
 
-**For people who read the liner notes.** DynamoScrobble logs everything you play on your local music player (Poweramp, Musicolet, Symfonium, VLC and others), YouTube Music, TuneIn, Tidal (and optionally Spotify and Apple Music) to your ListenBrainz profile (and optionally sends scrobbles to Last.fm), then does what a good record-store clerk does: maps your taste, and tells you what to hear next. Similar artists come from ListenBrainz listening data and MusicBrainz metadata. Add a free Discogs token and every album shows how many collectors own or want it, who played on it and who produced it. Today in Music History brings the birthdays, anniversaries and sessions of the day. Free, open source, and private: listening analysis stays on your device, and no analytical data is used for advertising, tracking, or profiling. ("Scrobbling" simply means saving each play to an online profile.)
+I made **DynamoScrobble (Listen Deeper, Discover Further)** so that your listening history, and the recommendations that shape your musical journey, belong completely to you, beholden to no commercial service.
 
-Android 11+ only. **Alpha:** every 0.x release is an early build, used daily and still changing. An independent, free project developed by **BrownKemosabe**: no ads, no subscription, no company behind it. It was originally forked from the [ListenBrainz plugin for Poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) by Isaac Mills (StratusFearMe21).
+Wherever you play your music (local files, YouTube Music, Spotify, Tidal, TuneIn Radio and more), it uses the power of [ListenBrainz](https://listenbrainz.org) to log your listens and widen your musical palette.
+
+See your trends, get recommendations from your own and adjacent tastes, and catch milestones such as birthdays and album anniversaries in Today in Music History.
+
+Free and open source for life. No ads, no subscription, no big company behind it.
+
+It's still in its alpha stage for Android 11+, and it's completely vibecoded, though with a lot of love.
+
+**New to this?** "Scrobbling" means saving each song you play to an online profile that is yours. Listening analysis stays on your phone, and no analytical data is used for advertising, tracking, or profiling.
+
+An independent project developed by **BrownKemosabe**. It will never be commercial. Originally forked from the [ListenBrainz plugin for Poweramp](https://github.com/StratusFearMe21/listenbrainz-poweramp) by Isaac Mills (StratusFearMe21).
 
 Contributors and forks: start with [CONTRIBUTING.md](CONTRIBUTING.md), the project's design decisions and lessons learned in [HISTORY.md](HISTORY.md), the release checklist in [docs/RELEASING.md](docs/RELEASING.md), and what is planned next in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 
-## Visual Setup Guide
+## A Quick Look
 
-| 1. Guided Setup & ListenBrainz Token | 2. Now Tab & Players | 3. Trends |
-|---|---|---|
-| ![Guided Setup](docs/screenshots/setup_walkthrough.png) | ![Now Tab](docs/screenshots/now_tab.png) | ![Trends Tab](docs/screenshots/trends_tab.png) |
+The arrows point at the parts worth trying first.
 
-| 4. Discover Carousels | 5. Today in Music History | 6. Listening List Export |
-|---|---|---|
-| ![Discover Tab](docs/screenshots/discover_tab.png) | ![Today in Music History](docs/screenshots/today_in_music_history.png) | ![Listening List Export](docs/screenshots/listening_list_export.png) |
+| Now | Trends |
+|---|---|
+| ![Now: recent plays, hearts and album runs](docs/screenshots/now_tab.png) | ![Trends: plays, top albums and Sync](docs/screenshots/trends_tab.png) |
 
-| 7. Streaming Services |
-|---|
-| ![Streaming Services](docs/screenshots/streaming_services.png) |
+| Artist evolution | Discover |
+|---|---|
+| ![Trends: how your top artists rise and fall](docs/screenshots/trends_evolution.png) | ![Discover: today's picks, filters and refresh](docs/screenshots/discover_tab.png) |
+
+| Today in Music History | Playlists and mixes |
+|---|---|
+| ![Birthdays, album releases and concerts of the day](docs/screenshots/today_in_music_history.png) | ![Ready-made mixes from your listening](docs/screenshots/playlists.png) |
+
+| A recommendation | Song page |
+|---|---|
+| ![A pick, with why it was chosen, Love and On my shelf](docs/screenshots/pick_page.png) | ![Song page: plays, Love and Save](docs/screenshots/song_page.png) |
+
+| Music players to record | Accent colours |
+|---|---|
+| ![Tick every player you use](docs/screenshots/players.png) | ![Accent colours, three of them high contrast](docs/screenshots/accents.png) |
 
 ### First 5 Minutes
 1. **Install the APK** (see Quick Install below). Android may warn about an unknown app: allow install from your file manager or browser.
@@ -46,16 +66,17 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 
 ## Glossary
 - **Now**: live playback, active targets, and your latest plays (tap **View all** for full paged history).
-- **Trends**: 24-hour listening clock, **Listening Palette**, separate **Genres** and **Styles**, playback apps, top artists, and top tracks.
+- **Trends**: your plays, top albums, artists and songs, **Records you return to**, **Artist evolution**, genres and styles, players, and a listening clock, for any period. **Sync** refreshes the whole page.
 - **Discover**: browsable record-store carousels (*Today in Music History*, *Recommended Artists*, *Albums Worth Hearing*, *Because You Listen*, *New Releases*, *Genre Drift*, *Styles, Bridges & Eras*, *Listeners Like You*, *Deep Cuts* and *Playlists*).
-- **Listening List**: tracks and albums you saved to play later, with one-tap **Export CSV** and **Export JSON** (the CSV works with Soundiiz and Tune My Music).
+- **Loved** and **Your shelf**: the music you hearted, and the albums and artists you already have. Both help shape new picks.
+- **Listening List**: artists, albums and tracks you saved to play later, with one-tap **Export CSV** and **Export JSON** (the CSV works with Soundiiz and Tune My Music).
 
 ---
 
 ## Which players should I switch on?
 | Player | Default | Notes |
 |---|---|---|
-| Your local music player | Always on (no switch) | Poweramp, PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Phonograph, Samsung Music and VLC are recognised at once. Any other music app works too: choose it in the first-run tour or in **Settings -> Players** (if it is not listed, play something in it first). Each player is recorded under its own name. |
+| Your local music player | Always on (no switch) | Poweramp, PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Phonograph, Samsung Music and VLC are recognised at once. Any other music app works too: tick it under **Settings -> Players -> Music players to record**. Tick as many as you like. Each player is recorded under its own name. |
 | YouTube Music | On | Scrobbles music tracks. Also watches the regular YouTube app (and Morphe/ReVanced builds) and counts a video only when it is music: a Topic or VEVO channel, or a title that says official audio, video or lyrics. A plain "Artist - Song" title counts only when ListenBrainz or MusicBrainz knows the song. Talks, news, comedy, gaming, live streams, shorts and long mixes are ignored. |
 | TuneIn Radio | On | Filters station callsigns/ads and scrobbles identified songs after 30s on live radio. |
 | Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |
@@ -78,8 +99,12 @@ Other apps' history: export a JSON, JSONL or CSV file (artist, title and a time 
 - **Recommendations from several sources:** similar artists come from ListenBrainz listening data and MusicBrainz credits. Recommended Artists leaves out names you already know well, at any time in your history; other rows put them last. An artist close to several of your favourites ranks higher, and each card says why it was picked.
 - **Covers from open sources, a screen at a time:** one request to Wikipedia and one to ListenBrainz cover a whole screen; Spotify's public oEmbed page shows the cover of a matched song. MusicBrainz with the Cover Art Archive, and the Bandcamp page MusicBrainz links, fill in the rest. A cover is used only when the names agree.
 - **Discogs, enriched:** with your own free token, cards show how many collectors own or want each album, plus personnel, session notes and rating. Your wantlist and collection feed the recommendations.
-- **Trends:** a 24-hour listening clock, genres and styles, players, top artists and tracks, a listening activity strip, any date range you choose, your last 7 days, your streaks, and a Throwbacks shuffle of your old favourites. Figures follow each new play.
-- **Song pages and Love:** tap any play for its history on your phone, save it for later, or love it on ListenBrainz.
+- **Trends:** top albums, artists and songs, the records you return to, how your top artists rise and fall, genres and styles, players, a listening clock, your streaks, and a Throwbacks shuffle, for any dates you choose. Figures are counted on your phone and follow each new play.
+- **Figures you can trust:** a play that arrives from two services counts once, podcasts and talk stay out, and you decide in doubtful cases. Your history itself is never changed by this.
+- **Opens at once:** every tab shows your last known page first and updates in place.
+- **Song pages, Love and your shelf:** tap any play for its history on your phone, save it for later, or love it on ListenBrainz. Mark albums and artists you already have, so they are not offered as new.
+- **Play where you like:** your own file first, then the apps you use most, then a neutral web search.
+- **Yours to change:** delete a single play from your phone and from ListenBrainz, or remove repeated songs from a playlist, with Undo.
 - **Playlists you can edit:** ready-made mixes from your listening at the end of Discover. Keep one, rename it, reorder it, add and remove songs. Open playlists from ListenBrainz or a file (JSPF, JSON, CSV, M3U). Save as a file for Soundiiz or Tune My Music, with a short guide to each streaming service, or send to your ListenBrainz account as a private playlist.
 - **Genre radios:** they follow what you play this week and start with music you have not heard.
 - **History tools:** import a listening-history file, export every play (ListenBrainz format or CSV), export your Listening List (CSV, JSON, JSPF) and keep an encrypted backup of your settings.

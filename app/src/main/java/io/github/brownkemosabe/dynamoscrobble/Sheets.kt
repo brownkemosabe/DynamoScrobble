@@ -21,6 +21,9 @@ internal object SheetGate {
     }
 }
 
+/** A sheet has finished sliding in by now. Text that arrives earlier waits, so the slide is not interrupted by a new layout. */
+internal const val SHEET_SETTLE_MS = 320L
+
 /** Shows the sheet at its full height straight away. A half-open sheet needs a second gesture and hides its buttons. */
 internal fun BottomSheetDialog.showExpanded() {
     if (!SheetGate.pass()) return
@@ -49,7 +52,7 @@ internal fun BottomSheetDialog.reveal(change: () -> Unit) {
 }
 
 /** A list of options with the current one marked. Choosing closes it at once. */
-internal fun AppCompatActivity.showChoice(title: String, labels: List<String>, current: Int, onPick: (Int) -> Unit) {
+internal fun AppCompatActivity.showChoice(title: String, labels: List<CharSequence>, current: Int, onPick: (Int) -> Unit) {
     if (!SheetGate.pass()) return
     MaterialAlertDialogBuilder(this)
         .setTitle(title)

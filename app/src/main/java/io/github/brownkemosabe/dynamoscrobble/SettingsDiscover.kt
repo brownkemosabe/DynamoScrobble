@@ -166,7 +166,9 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
             // Reserve the space so the sheet does not jump when the text arrives, and fade it in.
             aboutTv.minLines = 3
             lifecycleScope.launch {
+                val opened = android.os.SystemClock.uptimeMillis()
                 val text = fetchAboutText(pick, dgToken)
+                kotlinx.coroutines.delay((SHEET_SETTLE_MS - (android.os.SystemClock.uptimeMillis() - opened)).coerceAtLeast(0L))
                 if (dialog.isShowing && !isFinishing && !isDestroyed) dialog.reveal {
                     aboutTv.minLines = 0
                     if (text.isNotBlank()) setAbout(text)
@@ -293,17 +295,8 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         text = "Hide"
         minHeight = dp(48); minimumHeight = dp(48); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         setOnClickListener {
-            val key = TrackNormalizer.buildKey(pick.artist, pick.title)
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) { db.dismissPick(key) }
-                cachedDiscoveryPicks = cachedDiscoveryPicks.filterNot {
-                    TrackNormalizer.buildKey(it.artist, it.title) == key
-                }
-                discoverFocusPicks = discoverFocusPicks.filterNot { TrackNormalizer.buildKey(it.artist, it.title) == key }
-                saveDiscoverPicks(cachedDiscoveryPicks, stamp = false)
-                dialog.dismiss()
-                renderDiscoverCards()
-            }
+            dialog.dismiss()
+            hidePick(pick)
         }
     }
     root.addView(topRow)
@@ -330,10 +323,86 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     // Not for events: "performs at the festival" is nothing to keep on a shelf.
     if (!isHistory) {
         val kind = pickKind(pick)
-        root.addView(marksRow(Marks.Mark(kind, pick.artist, if (kind == Marks.ALBUM) pick.album.ifBlank { pick.title } else pick.title, pick.recordingMbid), root))
+        var takenFrom = -1
+        root.addView(marksRow(Marks.Mark(kind, pick.artist, if (kind == Marks.ALBUM) pick.album.ifBlank { pick.title } else pick.title, pick.recordingMbid), root) { on ->
+            // An album or artist just shelved leaves its row at once; Undo puts it back where it was. No new search.
+            if (kind != Marks.TRACK) {
+                val before = cachedDiscoveryPicks
+                if (on) {
+                    takenFrom = cachedDiscoveryPicks.indexOf(pick)
+                    if (takenFrom >= 0) cachedDiscoveryPicks = cachedDiscoveryPicks - pick
+                } else if (takenFrom >= 0) {
+                    if (pick !in cachedDiscoveryPicks) cachedDiscoveryPicks = cachedDiscoveryPicks.toMutableList().also { it.add(takenFrom.coerceAtMost(it.size), pick) }
+                    takenFrom = -1
+                }
+                // Kept, so it is still gone after the app is reopened.
+                val now = cachedDiscoveryPicks
+                if (now !== before) lifecycleScope.launch(Dispatchers.IO) { saveDiscoverPicks(now, stamp = false) }
+            }
+            // The ticks on the covers follow the button.
+            renderDiscoverCards()
+        })
     }
-    if (pick.lane != TOP_ALBUMS_LANE) root.addView(dismissBtn)
+    // A saved record is removed from the saved list, not hidden.
+    if (pick.lane != TOP_ALBUMS_LANE && pick.lane != "Listening List") root.addView(dismissBtn)
     showScrollableSheet(dialog, root)
+}
+
+private suspend fun SettingsActivity.withoutHidden(picks: List<DiscoveryPick>): List<DiscoveryPick> {
+    val hidden = withContext(Dispatchers.IO) { db.getDismissedPickKeys() }
+    return picks.filter { TrackNormalizer.buildKey(it.artist, it.title) !in hidden }
+}
+
+/** Hides a pick at once: its card leaves the row and the rest of the page stays as it is. Undo brings it back. */
+private fun SettingsActivity.hidePick(pick: DiscoveryPick) {
+    val key = TrackNormalizer.buildKey(pick.artist, pick.title)
+    fun isIt(p: DiscoveryPick) = TrackNormalizer.buildKey(p.artist, p.title) == key
+    val main = cachedDiscoveryPicks.withIndex().filter { isIt(it.value) }
+    val focus = discoverFocusPicks.withIndex().filter { isIt(it.value) }
+    cachedDiscoveryPicks = cachedDiscoveryPicks.filterNot(::isIt)
+    discoverFocusPicks = discoverFocusPicks.filterNot(::isIt)
+    // One of Today's Picks is replaced by another, which needs the page drawn again.
+    val today = pick.lane == "Today's Picks"
+    val dropped = !today && dropCard(key)
+    if (dropped) lastDiscoverSig = discoverSignature()
+    lifecycleScope.launch {
+        withContext(Dispatchers.IO) { db.dismissPick(key); saveDiscoverPicks(cachedDiscoveryPicks, stamp = false) }
+        if (!dropped) renderDiscoverCards()
+    }
+    if (today) return
+    fun back(list: List<DiscoveryPick>, gone: List<IndexedValue<DiscoveryPick>>) =
+        if (gone.isEmpty() || list.any(::isIt)) list else list.toMutableList().apply { for ((i, p) in gone) add(i.coerceAtMost(size), p) }
+    com.google.android.material.snackbar.Snackbar.make(findViewById(android.R.id.content), getString(R.string.pick_hidden, TextFix.line(pick.title)), 5_000)
+        .setAnchorView(if (bottomNavPillCard.isShown) bottomNavPillCard else bottomNav)
+        .setAction(R.string.pl_undo) {
+            cachedDiscoveryPicks = back(cachedDiscoveryPicks, main)
+            if (discoverFocusLabel.isNotBlank()) discoverFocusPicks = back(discoverFocusPicks, focus)
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { db.undismissPick(key); saveDiscoverPicks(cachedDiscoveryPicks, stamp = false) }
+                renderDiscoverCards()
+            }
+        }.show()
+}
+
+/** Takes one card out of the rows on screen. False when it is not in a row, or was the last one there: then the page is drawn again. */
+private fun SettingsActivity.dropCard(key: String): Boolean {
+    var found = false
+    for (i in 0 until discoverCardsContainer.childCount) {
+        val v = discoverCardsContainer.getChildAt(i)
+        val rv = v.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel) ?: continue
+        val row = rv.adapter as? DiscoverCrateAdapter ?: continue
+        if (!row.has(key)) continue
+        if (row.only(key)) return false
+        // Row animations are off so that Save does not flicker. This one change may slide.
+        if (DesignMotion.animationsEnabled(this)) {
+            rv.itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply { removeDuration = 90L; moveDuration = 180L; supportsChangeAnimations = false }
+            rv.postDelayed({ rv.itemAnimator = null }, 600L)
+        }
+        row.drop(key)
+        v.findViewById<TextView>(R.id.tv_crate_section_count)?.text = "${row.itemCount}"
+        found = true
+    }
+    return found
 }
 
 /** Updates the Save buttons already on screen. Rebuilding the whole tab for one tap made it stutter. */
@@ -876,7 +945,7 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                 }.orEmpty()
                 if (isFinishing || isDestroyed) return@launch
                 if (fresh.isNotEmpty()) {
-                    cachedDiscoveryPicks = fresh + cachedDiscoveryPicks.filter { it.lane != "Today History" }
+                    cachedDiscoveryPicks = withoutHidden(fresh) + cachedDiscoveryPicks.filter { it.lane != "Today History" }
                     renderDiscoverCards()
                 }
             }
@@ -939,9 +1008,11 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
                 kotlinx.coroutines.withTimeoutOrNull(FIRST_COVERS_MS) { loadCovers(picks.groupBy { it.lane }.values.flatMap { it.take(3) }) }
             }
             if (isFinishing || isDestroyed) return@launch
-            cachedDiscoveryPicks = picks
-            warmCovers(picks)
-            saveDiscoverPicks(picks, stamp = !deepCutsOnly)
+            // Read again: a pick hidden while this search ran stays hidden.
+            val shown = withoutHidden(picks)
+            cachedDiscoveryPicks = shown
+            warmCovers(shown)
+            saveDiscoverPicks(shown, stamp = !deepCutsOnly)
             if (deepCutsOnly && discoverPicksAt <= 0L) discoverPicksAt = System.currentTimeMillis()
             setDiscoverBusy(false)
             renderDiscoverCards()
@@ -1109,7 +1180,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 val crateAdapter = DiscoverCrateAdapter(
                     context = this@renderDiscoverCards,
                     cleanFormatInfoText = { cleanFormatInfo(it) },
-                    items = items,
+                    picks = items,
                     savedKeys = savedByKey.keys,
                     artRepo = artRepo,
                     scope = lifecycleScope,
@@ -1484,7 +1555,7 @@ private fun SettingsActivity.addTodaysPicks(
 private class DiscoverCrateAdapter(
     private val context: android.content.Context,
     private val cleanFormatInfoText: (String) -> String,
-    private val items: List<DiscoveryPick>,
+    picks: List<DiscoveryPick>,
     savedKeys: Set<String>,
     private val artRepo: ArtworkRepository,
     private val scope: kotlinx.coroutines.CoroutineScope,
@@ -1494,7 +1565,14 @@ private class DiscoverCrateAdapter(
     private val onTapCard: (DiscoveryPick) -> Unit,
 ) : androidx.recyclerview.widget.RecyclerView.Adapter<DiscoverCrateAdapter.VH>() {
 
+    private val items = picks.toMutableList()
     private val localSaved = savedKeys.toMutableSet()
+    private val shelved = Marks.shelfKeys(context)
+
+    private fun isKey(p: DiscoveryPick, key: String) = TrackNormalizer.buildKey(p.artist, p.title) == key
+    fun has(key: String) = items.any { isKey(it, key) }
+    fun only(key: String) = items.all { isKey(it, key) }
+    fun drop(key: String) { for (i in items.indices.reversed()) if (isKey(items[i], key)) { items.removeAt(i); notifyItemRemoved(i) } }
     private var rowHasSaved = false
 
     init { rowHasSaved = anySaved() }
@@ -1588,6 +1666,7 @@ private class DiscoverCrateAdapter(
         val meta: TextView = view.findViewById(R.id.tv_crate_meta)
         val textBlock: View = view.findViewById(R.id.crate_text_block)
         val saved: View = view.findViewById(R.id.tv_crate_saved)
+        val tick: View = view.findViewById(R.id.iv_crate_tick)
     }
 
     override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH {
@@ -1610,6 +1689,7 @@ private class DiscoverCrateAdapter(
             discogsToken = discogsToken,
             hints = coverHints(pick),
         )
+        holder.tick.visibility = if (Marks.onShelf(shelved, pick.artist, pick.title, pick.album, pick.entityType)) View.VISIBLE else View.GONE
         val texts = cardTexts(pick)
         holder.title.text = texts.title
         holder.title.minLines = 1
@@ -1707,33 +1787,14 @@ internal fun SettingsActivity.addEmptyDiscoverNote(msg: String) {
     discoverCardsContainer.addView(tv)
 }
 
-internal fun SettingsActivity.accentOverlayStyleFor(key: String): Int = when (key) {
-    "emerald" -> R.style.ThemeOverlay_Dynamo_Emerald
-    "cyan" -> R.style.ThemeOverlay_Dynamo_Cyan
-    "crimson" -> R.style.ThemeOverlay_Dynamo_Crimson
-    "violet" -> R.style.ThemeOverlay_Dynamo_Violet
-    else -> R.style.ThemeOverlay_Dynamo_Amber
-}
+internal fun SettingsActivity.accentOverlayStyleFor(key: String): Int = Accents.of(key).style
+
+private fun SettingsActivity.accent() = Accents.of(PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber"))
 
 /** The second tone: only what is new to the listener. Always beside a word, never on its own. */
-internal fun SettingsActivity.currentNewColor(): Int = when (PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber").orEmpty()) {
-    "emerald" -> 0xFFF0C987.toInt()
-    "cyan" -> 0xFFFFB08A.toInt()
-    "crimson" -> 0xFF7FD6CB.toInt()
-    "violet" -> 0xFFF2C14E.toInt()
-    else -> 0xFF7CC4E8.toInt()
-}
+internal fun SettingsActivity.currentNewColor(): Int = accent().fresh
 
-internal fun SettingsActivity.currentAccentColor(): Int {
-    val key = PreferenceManager.getDefaultSharedPreferences(this).getString("accent_theme", "amber").orEmpty()
-    return when (key) {
-        "emerald" -> 0xFF1DB954.toInt()
-        "cyan" -> 0xFF38BDF8.toInt()
-        "crimson" -> 0xFFFB7185.toInt()
-        "violet" -> 0xFFA78BFA.toInt()
-        else -> 0xFFF0834B.toInt()
-    }
-}
+internal fun SettingsActivity.currentAccentColor(): Int = accent().main
 
 
 /** Opens an open-access page in the phone's default browser. Never throws. */

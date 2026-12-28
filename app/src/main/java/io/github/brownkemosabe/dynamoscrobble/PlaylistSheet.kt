@@ -276,9 +276,20 @@ private class PlaylistRows(
     private val onGrab: (androidx.recyclerview.widget.RecyclerView.ViewHolder) -> Unit,
     private val onMove: (Int, Int) -> Unit,
 ) : androidx.recyclerview.widget.RecyclerView.Adapter<PlaylistRows.Row>() {
-    class Row(v: LinearLayout, val handle: TextView, val body: LinearLayout, val title: TextView, val artist: TextView, val art: android.widget.ImageView) : androidx.recyclerview.widget.RecyclerView.ViewHolder(v)
+    class Row(v: LinearLayout, val handle: TextView, val body: LinearLayout, val title: TextView, val artist: TextView, val art: android.widget.ImageView, val heart: android.widget.ImageButton) : androidx.recyclerview.widget.RecyclerView.ViewHolder(v)
 
     override fun getItemCount() = tracks.size
+
+    /** Read once when the sheet opens, then kept in step with the taps. */
+    private val hearts = Marks.all(act, Marks.HEARTS).mapTo(HashSet()) { it.key }
+
+    init {
+        // Songs loved before, read off the main thread; their hearts fill when it is done.
+        act.lifecycleScope.launch {
+            val more = withContext(Dispatchers.IO) { DynamoDbHelper.get(act).heartKeys() }
+            if (hearts.addAll(more)) notifyDataSetChanged()
+        }
+    }
 
     override fun onCreateViewHolder(parent: android.view.ViewGroup, type: Int): Row = act.run {
         fun one(sp: Float, primary: Boolean) = label("", sp, primary).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
@@ -292,9 +303,11 @@ private class PlaylistRows(
             setBackgroundColor(getColor(R.color.app_card))
             gravity = Gravity.CENTER_VERTICAL
             addView(art)
-            addView(body, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); addView(handle)
+            addView(body, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        Row(row, handle, body, t, a, art)
+        val heart = heartButton()
+        row.addView(heart); row.addView(handle)
+        Row(row, handle, body, t, a, art, heart)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -303,6 +316,8 @@ private class PlaylistRows(
         h.title.text = t.title
         h.artist.text = t.artist
         h.body.setOnClickListener { onPlay(t) }
+        val mark = Marks.Mark(Marks.TRACK, t.artist, t.title, t.recordingMbid)
+        act.bindHeart(h.heart, mark, mark.key in hearts) { on -> if (on) hearts.add(mark.key) else hearts.remove(mark.key) }
         ArtworkRepository.get(act).bindArtwork(h.art, act.lifecycleScope, "album", t.artist, t.album.ifBlank { t.title },
             hints = ArtHints(t.spotifyUri, t.recordingMbid, albumKnown = t.album.isNotBlank(), track = t.title))
         androidx.core.view.ViewCompat.replaceAccessibilityAction(h.itemView, androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_DISMISS, act.getString(R.string.pl_remove_named, t.title)) { _, _ ->
