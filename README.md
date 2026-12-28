@@ -85,6 +85,7 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 | Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |
 | Spotify | Off | Leave OFF if you linked Spotify to record listens on ListenBrainz or Last.fm, otherwise plays are counted twice. Still provides local live preview. |
 | Apple Music | Off | Turn ON to record listens from the Apple Music app. Linking Apple Music in ListenBrainz Music Services is for playback only, so it does not replace this switch. Also shows a live preview when OFF. Play Activity CSV/ZIP import in **Settings -> History & Imports**. |
+| Bandcamp | Not built in | The app uses Bandcamp only for album covers. You can try ticking the Bandcamp app under **Music players to record**, but this has not been tested. |
 
 Spotify history: request your "Extended streaming history" from Spotify privacy settings, then import the ZIP or JSON in **Settings -> History & Imports**.
 
