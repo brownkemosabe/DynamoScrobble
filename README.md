@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/branding/icon_512.png" width="120" alt="DynamoScrobble icon"></p>
 
-# DynamoScrobble
+<h1 align="center">DynamoScrobble</h1>
 
 <p align="center"><a href="https://github.com/brownkemosabe/DynamoScrobble/releases/latest/download/DynamoScrobble.apk"><b>⬇ Download the APK</b></a> &nbsp;·&nbsp; <a href="https://github.com/brownkemosabe/DynamoScrobble/releases/latest">Release notes</a><br>Android 11+ · opens straight from your phone's browser</p>
 
