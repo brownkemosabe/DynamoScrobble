@@ -81,7 +81,9 @@ object DynamoQaGate {
                 continue
             }
             val key = TrackNormalizer.buildKey(a, t)
-            if (key in seenKeys) {
+            // Keep verified Bandcamp cards deduplicated within their own lane so they survive when the artist also appears elsewhere.
+            val dedupeKey = if (pick.lane == BandcampRecs.LANE) "${pick.lane}|$key" else key
+            if (dedupeKey in seenKeys) {
                 rejected += 1
                 continue
             }
@@ -93,7 +95,7 @@ object DynamoQaGate {
                 rejected += 1
                 continue
             }
-            seenKeys.add(key)
+            seenKeys.add(dedupeKey)
             verified.add(pick)
         }
 

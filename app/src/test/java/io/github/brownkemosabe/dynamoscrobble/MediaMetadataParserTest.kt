@@ -70,4 +70,36 @@ class MediaMetadataParserTest {
         )
         assertNull(buffering)
     }
+
+    @Test
+    fun bandcampIsRecognizedAndPreservesLongTracks() {
+        assertEquals(ScrobbleSource.BANDCAMP, ScrobbleSource.fromPackage("com.bandcamp.android"))
+        assertEquals(false, LocalPlayers.canAdd("com.bandcamp.android"))
+        assertEquals(true, LocalPlayers.isPhonePlayer("Bandcamp"))
+        assertEquals("Bandcamp", TrendsCalculator.formatPlayerDisplay("Bandcamp"))
+
+        val longTrack = MediaMetadataParser.parseRaw(
+            source = ScrobbleSource.BANDCAMP,
+            rawArtist = "Drone Ensemble",
+            rawTitle = "Side A",
+            rawAlbum = "Field Tape",
+            durationMs = 24L * 60_000L,
+        )
+        assertNotNull(longTrack)
+        assertEquals(ScrobbleSource.BANDCAMP, longTrack!!.source)
+        assertEquals("Field Tape", longTrack.album)
+        assertEquals(false, longTrack.isLiveStream)
+
+        val single = MediaMetadataParser.parseRaw(
+            source = ScrobbleSource.BANDCAMP,
+            rawArtist = "Artist",
+            rawTitle = "Single",
+            rawAlbum = "Single",
+            durationMs = 180_000L,
+        )
+        assertEquals("", single!!.album)
+
+        assertNull(MediaMetadataParser.parseRaw(ScrobbleSource.BANDCAMP, "", "Song", "Album", 180_000L))
+        assertNull(MediaMetadataParser.parseRaw(ScrobbleSource.BANDCAMP, "Artist", " ", "Album", 180_000L))
+    }
 }

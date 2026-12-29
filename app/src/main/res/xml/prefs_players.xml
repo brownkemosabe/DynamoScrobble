@@ -18,6 +18,12 @@
             app:title="Tidal"
             app:summary="Scrobbles via Tidal playback notification"
             app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_bandcamp"
+            app:title="Bandcamp"
+            app:summary="Scrobbles music played in the Bandcamp app via playback notification"
+            app:defaultValue="true" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Streaming Services">

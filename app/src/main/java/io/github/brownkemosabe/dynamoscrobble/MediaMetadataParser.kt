@@ -14,6 +14,7 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
     SPOTIFY("Spotify", false),
     APPLE_MUSIC("Apple Music", false),
     TIDAL("Tidal", false),
+    BANDCAMP("Bandcamp", false),
     ;
 
     companion object {
@@ -43,6 +44,9 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
         )
         val TIDAL_PACKAGES = setOf(
             "com.aspiro.tidal",
+        )
+        val BANDCAMP_PACKAGES = setOf(
+            "com.bandcamp.android",
         )
         const val POWERAMP_PACKAGE = "com.maxmpz.audioplayer"
         val POWERAMP_DIRECT_PACKAGES = setOf(
@@ -83,6 +87,7 @@ enum class ScrobbleSource(val displayName: String, val isLiveCapable: Boolean) {
             in SPOTIFY_PACKAGES -> SPOTIFY
             in APPLE_MUSIC_PACKAGES -> APPLE_MUSIC
             in TIDAL_PACKAGES -> TIDAL
+            in BANDCAMP_PACKAGES -> BANDCAMP
             else -> null
         }
     }
@@ -161,6 +166,7 @@ object MediaMetadataParser {
             ScrobbleSource.SPOTIFY -> parseSpotify(rawArtist, rawTitle, rawAlbum, durationMs)
             ScrobbleSource.APPLE_MUSIC -> parseAppleMusic(rawArtist, rawTitle, rawAlbum, durationMs)
             ScrobbleSource.TIDAL -> parseTidal(rawArtist, rawTitle, rawAlbum, durationMs)
+            ScrobbleSource.BANDCAMP -> parseBandcamp(rawArtist, rawTitle, rawAlbum, durationMs)
             ScrobbleSource.POWERAMP, ScrobbleSource.LOCAL_PLAYER -> parseGenericLocal(source, rawArtist, rawTitle, rawAlbum, durationMs)
         }
     }
@@ -198,6 +204,26 @@ object MediaMetadataParser {
         if (artist.isBlank() || title.isBlank()) return null
         return ParsedExternalMedia(
             source = ScrobbleSource.TIDAL,
+            artist = artist,
+            title = title,
+            album = if (album.equals(title, ignoreCase = true)) "" else album,
+            durationMs = durationMs,
+            isLiveStream = false,
+        )
+    }
+
+    private fun parseBandcamp(
+        rawArtist: String,
+        rawTitle: String,
+        rawAlbum: String,
+        durationMs: Long,
+    ): ParsedExternalMedia? {
+        val artist = rawArtist.trim()
+        val title = rawTitle.trim()
+        val album = rawAlbum.trim()
+        if (artist.isBlank() || title.isBlank()) return null
+        return ParsedExternalMedia(
+            source = ScrobbleSource.BANDCAMP,
             artist = artist,
             title = title,
             album = if (album.equals(title, ignoreCase = true)) "" else album,

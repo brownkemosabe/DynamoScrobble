@@ -48,7 +48,7 @@ data class DiscoveryPick(
     val eventDate: String = "",
     /** History picks only: what kind of entry this is (Birthday, Death, Anniversary, Premiere, Concert, Award, Event). Shown on the card. */
     val kind: String = "",
-    /** History picks only: the page the entry came from, opened by "Read the source". */
+    /** External source page opened from the sheet ("Read the source" for history picks, "Open on Bandcamp" for Bandcamp picks). */
     val sourceUrl: String = "",
 )
 
@@ -433,7 +433,8 @@ class DiscoveryEngine(
             artistTagsMap[TrackNormalizer.normalizeArtist(n)]?.tags?.let { tagEngine.findEnaoCoord(it) }
         }
         // Known = played enough at any time, on this phone, ListenBrainz or an import. The last month alone would recommend old favourites.
-        val artistIndex = ArtistNovelty.index(db.getArtistTasteStats(now))
+        val allArtistStats = db.getArtistTasteStats(now)
+        val artistIndex = ArtistNovelty.index(allArtistStats)
         val knownArtistKeys = ArtistNovelty.familiarKeys(artistIndex, now) + Marks.all(context, Marks.SHELF).map { ArtistNovelty.key(it.artist) }
         fun genreOfArtist(name: String): String =
             GenreVocab.fromTags(artistTagsMap[TrackNormalizer.normalizeArtist(name)]?.tags.orEmpty())
@@ -776,6 +777,19 @@ class DiscoveryEngine(
             } else emptyList()
         }
 
+        // 8. On Bandcamp (open CC0 catalogue + available scrobble & genre data; never scrapes Bandcamp)
+        val bcFound = java.util.concurrent.CopyOnWriteArrayList<DiscoveryPick>()
+        val bandcampLane = lane("on-bandcamp", { bcFound.toList() }) {
+            val bcPlayed = try { db.queryBandcampArtists(limit = 6) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            val bcRawTags = bcPlayed.flatMap { artistTagsMap[TrackNormalizer.normalizeArtist(it)]?.tags ?: artistTagsMap[ArtistNovelty.key(it)]?.tags.orEmpty() }
+            val (bcBroad, bcStyles) = TagEnrichmentEngine.splitGenresAndStyles(bcRawTags)
+            val bcGenreSeeds = (bcStyles + bcBroad + listOf(GenreVocab.fromTags(bcRawTags)).filter { it.isNotBlank() })
+            // Specific styles lead because broad umbrellas (e.g. "Rock") skew toward legacy acts without Bandcamp links.
+            val genreSeeds = bcGenreSeeds + (trends30d.styles + trends30d.genres).map { it.name } + seedProfile.topGenres
+            val plan = BandcampRecs.seedPlan(allArtistStats, bcPlayed, genreSeeds, daySeed = now / 86_400L)
+            fetchBandcampPicks(plan, knownArtistKeys, artistTagsMap, bcFound)
+        }
+
         // Merge in the final lane order.
         historyLane.await().forEach {
             val hk = TrackNormalizer.buildKey(it.artist, it.title)
@@ -793,6 +807,14 @@ class DiscoveryEngine(
         collabLane.await().forEach { addIfNew(it) }
         deepLane.await().forEach { addIfNew(it) }
         wantLane.await().forEach { addIfNew(it) }
+        // Deduplicate Bandcamp cards within their own lane so a verified Bandcamp link is not dropped just because the artist also appeared elsewhere.
+        val bcSeen = HashSet<String>()
+        bandcampLane.await().forEach { pick ->
+            val k = TrackNormalizer.buildKey(pick.artist, pick.title)
+            if (k !in dismissedKeys && !Marks.onShelf(shelf, pick.artist, pick.title, pick.album, pick.entityType) && bcSeen.add(k)) {
+                picks.add(pick)
+            }
+        }
 
         val (checked, _) = DynamoQaGate.verifyRecommendations(picks, allPlayedKeys)
         val likedGenres = Taste.genres(marked, ::genreOfArtist)
@@ -801,7 +823,7 @@ class DiscoveryEngine(
             if (lane == "Today History") row else Taste.lift(row) { likedGenres[genreOfArtist(it.artist).ifBlank { it.genres.firstOrNull().orEmpty() }] ?: 0.0 }
         }
         // In the discovery rows, artists the listener already knows well come after the ones they do not.
-        val rows = setOf("Pathbreaking", "Weekly Gems", "Listeners Like You", "Deep Cuts", "Genre Drift")
+        val rows = setOf("Pathbreaking", "Weekly Gems", "Listeners Like You", "Deep Cuts", "Genre Drift", BandcampRecs.LANE)
         val (known, other) = verifiedPicks.partition { it.lane in rows && ArtistNovelty.key(it.artist) in knownArtistKeys }
         val byLane = known.groupBy { it.lane }
         val lastOfLane = other.withIndex().associate { (i, p) -> p.lane to i }
@@ -1414,6 +1436,140 @@ class DiscoveryEngine(
             .map { PersonalReleases.toEvent(it, mmDd, nowSec) }
     }
 
+    /**
+     * Genre-based Bandcamp recommendations resolved strictly through open CC0 url-rels (never scrapes Bandcamp).
+     * Works with no account or API key.
+     */
+    suspend fun generateBandcampGenrePicks(
+        genre: String,
+        knownArtistKeys: Set<String> = emptySet(),
+        maxChecks: Int = 5,
+    ): List<DiscoveryPick> {
+        val cleanGenre = genre.trim()
+        if (cleanGenre.isBlank()) return emptyList()
+        val out = ArrayList<DiscoveryPick>()
+        val seen = HashSet<String>()
+        val candidates = searchBandcampTagCandidates(
+            genre = cleanGenre,
+            knownArtistKeys = knownArtistKeys,
+            reason = "Independent $cleanGenre on Bandcamp",
+            limit = maxChecks.coerceIn(1, BandcampRecs.MAX_CHECKS),
+        )
+        for (c in candidates) {
+            if (out.size >= 4) break
+            resolveBandcampArtist(c.mbid, c.name, c.reason, c.genre, seen)?.let { out.add(it) }
+        }
+        val (verified, _) = DynamoQaGate.verifyRecommendations(out, emptySet())
+        return verified
+    }
+
+    private suspend fun searchBandcampTagCandidates(
+        genre: String,
+        knownArtistKeys: Set<String>,
+        reason: String,
+        limit: Int,
+    ): List<BandcampRecs.CandidateArtist> {
+        // Prefer post-2008 artists (Bandcamp launch era), then fall back to any year if that returns nothing.
+        for (recentOnly in listOf(true, false)) {
+            val searchUrl = BandcampRecs.artistTagSearchUrl(genre, limit = 25, recentOnly = recentOnly) ?: return emptyList()
+            MB_GATE.await()
+            val req = Request.Builder().url(searchUrl).header("User-Agent", AppMeta.USER_AGENT).get().build()
+            val body = fetchTextOrEmpty(req)
+            val parsed = BandcampRecs.parseMusicBrainzArtists(
+                json = body,
+                knownArtistKeys = knownArtistKeys,
+                genre = genre,
+                reason = reason,
+                limit = limit,
+            )
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return emptyList()
+    }
+
+    private suspend fun fetchTextOrEmpty(req: Request): String =
+        try {
+            executeCancellable(req) { r -> HttpLimits.textOrEmpty(r) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ""
+        }
+
+    private suspend fun fetchBandcampPicks(
+        plan: BandcampRecs.SeedPlan,
+        knownArtistKeys: Set<String>,
+        artistTagsMap: Map<String, ArtistTagsEntry>,
+        out: java.util.concurrent.CopyOnWriteArrayList<DiscoveryPick>,
+    ): List<DiscoveryPick> {
+        val seen = HashSet<String>()
+        var checks = 0
+        var mbBudget = BandcampRecs.MAX_CHECKS + 4
+        val seeds = if (plan.bandcampArtists.isNotEmpty()) {
+            plan.bandcampArtists.take(2).map { it to true }
+        } else {
+            plan.fallbackArtists.take(1).map { it to false }
+        }
+        for ((seed, fromBandcamp) in seeds) {
+            if (checks >= 3 || mbBudget <= 5 || out.size >= 3) break
+            val primary = TrackNormalizer.primaryArtist(seed)
+            if (primary.isBlank()) continue
+            val seedGenre = genreFromTags(artistTagsMap, primary)
+            val reason = if (fromBandcamp) "Because you played $seed on Bandcamp" else "Similar to $seed"
+            mbBudget--
+            val similar = try { similarFromListenBrainz(primary) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                .filter { ArtistNovelty.key(it) !in knownArtistKeys && ArtistNovelty.key(it) !in seen }
+                .take(2)
+            for (cand in similar) {
+                if (checks >= 3 || mbBudget <= 5 || out.size >= 3) break
+                mbBudget--
+                val mbid = try { lookupArtistMbid(cand) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { "" }
+                if (mbid.isBlank()) continue
+                checks++
+                mbBudget--
+                resolveBandcampArtist(mbid, cand, reason, seedGenre, seen)?.let { out.add(it) }
+            }
+        }
+        for (genre in plan.genres.take(2)) {
+            if (checks >= BandcampRecs.MAX_CHECKS || mbBudget <= 1 || out.size >= 6) break
+            mbBudget--
+            val candidates = searchBandcampTagCandidates(
+                genre = genre,
+                knownArtistKeys = knownArtistKeys + seen,
+                reason = "Independent $genre on Bandcamp",
+                limit = minOf(BandcampRecs.MAX_CHECKS - checks, mbBudget).coerceAtLeast(1),
+            )
+            for (c in candidates) {
+                if (checks >= BandcampRecs.MAX_CHECKS || mbBudget <= 0 || out.size >= 6) break
+                checks++
+                mbBudget--
+                resolveBandcampArtist(c.mbid, c.name, c.reason, c.genre, seen)?.let { out.add(it) }
+            }
+        }
+        android.util.Log.i("DiscoveryEngine", "on-bandcamp bcSeeds=${plan.bandcampArtists.size} seeds=${seeds.size} genres=${plan.genres.size} checked=$checks matched=${out.size}")
+        return out.toList()
+    }
+
+    private suspend fun resolveBandcampArtist(
+        mbid: String,
+        name: String,
+        reason: String,
+        fallbackGenre: String,
+        seen: MutableSet<String>,
+    ): DiscoveryPick? {
+        val key = ArtistNovelty.key(name)
+        if (key.isBlank() || key in seen) return null
+        val url = BandcampRecs.artistUrlRelsUrl(mbid) ?: return null
+        MB_GATE.await()
+        val req = Request.Builder().url(url).header("User-Agent", AppMeta.USER_AGENT).get().build()
+        val body = fetchTextOrEmpty(req)
+        val bcUrl = BandcampRecs.extractBandcampUrl(body) ?: return null
+        val genres = BandcampRecs.extractGenres(body).ifEmpty { listOf(fallbackGenre).filter { it.isNotBlank() } }
+        val pick = BandcampRecs.buildPick(artist = name, url = bcUrl, reason = reason, genres = genres) ?: return null
+        seen.add(key)
+        return pick
+    }
+
     private suspend fun <T> executeCancellable(req: Request, parser: (Response) -> T): T =
         suspendCancellableCoroutine { cont ->
             val call = httpClient.newCall(req)
@@ -1681,6 +1837,7 @@ class DiscoveryEngine(
             each(0xFFFF0000.toInt(), "com.google.android.youtube" to "YouTube", "app.morphe.android.youtube" to "YouTube (Morphe)", "app.revanced.android.youtube" to "YouTube (ReVanced)")
             each(0xFFFA243C.toInt(), "com.apple.android.music" to "Apple Music")
             each(0xFF00FFFF.toInt(), "com.aspiro.tidal" to "Tidal")
+            each(0xFF1DA0C3.toInt(), "com.bandcamp.android" to "Bandcamp")
             out.add(StreamerOption("Web search", null, 0xFF5B9BD5.toInt()))
             return out
         }
@@ -1788,6 +1945,33 @@ class DiscoveryEngine(
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
+            }
+
+            if (packageName != null && packageName == "com.bandcamp.android") {
+                // Bandcamp Android (3.3.x) handles MEDIA_PLAY_FROM_SEARCH and ACTION_SEARCH, not bandcamp.com/search App Links.
+                val mediaSearch = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                    setPackage(packageName)
+                    putExtra(android.app.SearchManager.QUERY, query)
+                    putExtra(
+                        MediaStore.EXTRA_MEDIA_FOCUS,
+                        when {
+                            isArtistOnly -> MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE
+                            isAlbumOnly -> MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE
+                            else -> MediaStore.Audio.Media.ENTRY_CONTENT_TYPE
+                        },
+                    )
+                    if (artist.isNotBlank()) putExtra(MediaStore.EXTRA_MEDIA_ARTIST, artist)
+                    if (!isArtistOnly && !isAlbumOnly && title.isNotBlank()) putExtra(MediaStore.EXTRA_MEDIA_TITLE, title)
+                    if (album.isNotBlank()) putExtra(MediaStore.EXTRA_MEDIA_ALBUM, album)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(mediaSearch); true }.getOrDefault(false)) return true
+                val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                    setPackage(packageName)
+                    putExtra(android.app.SearchManager.QUERY, query)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(searchIntent); true }.getOrDefault(false)) return true
             }
 
             if (packageName != null && LocalPlayers.isLocal(packageName)) {

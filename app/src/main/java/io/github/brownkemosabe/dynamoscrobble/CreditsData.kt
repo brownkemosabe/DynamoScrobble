@@ -10,7 +10,7 @@ object CreditsData {
         Row("Cover Art Archive", "album covers", "each cover belongs to its rights holder"),
         Row("Discogs", "genres, styles, landmark releases, artist profiles, collector counts, personnel, session notes, and your own wantlist (with your token). Data provided by Discogs. No Discogs images are used", "Discogs API Terms of Use. DynamoScrobble is not affiliated with, sponsored or endorsed by Discogs. 'Discogs' is a trademark of Zink Media, LLC"),
         Row("Last.fm", "only receives your scrobbles and now-playing updates, if you connect it. No Last.fm data is read or stored", "Last.fm API terms"),
-        Row("Bandcamp", "covers of independent releases, from the album page MusicBrainz links to", "Bandcamp's terms, personal and non-commercial use"),
+        Row("Bandcamp", "playback detection through Android media notifications, recommendations linked from MusicBrainz and ListenBrainz open data, and covers of independent releases from linked album pages", "Bandcamp's Terms of Use and Acceptable Use Policy (no automated search or scraping for recommendations)"),
         Row("Spotify oEmbed", "public cover thumbnails for songs, found through ListenBrainz. No account is used", "Spotify's terms"),
         Row("Wikipedia and Wikimedia (On This Day)", "anniversaries, artist photos and album covers", "text CC BY-SA 4.0, images carry their own licences"),
         Row("On This Day (onthisday.com)", "music events of the day, named on the card with a link to the source page", "content belongs to its publisher"),

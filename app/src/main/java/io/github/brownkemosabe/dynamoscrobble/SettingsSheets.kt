@@ -353,22 +353,14 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "A new look: covers and clear type lead every screen. One colour marks what is yours, the other what is new to you.",
-        "Now, Trends and Discover open with your last known page and update in place.",
-        "Records you return to, and Artist evolution, counted on your phone up to your latest play.",
-        "One Sync refreshes everything on Trends.",
-        "Love songs from Now, playlists and song pages. Put albums and artists you have on your shelf.",
-        "Podcasts and talk stay out of your figures, and you have the last word.",
-        "Play opens your own file first, then the apps you use most.",
-        "Tick every app you play your own music with, as many as you like.",
-        "Eight more accent colours, three of them high contrast.",
+        "Bandcamp scrobbling is built in and on by default, with a Bandcamp filter in History and search routing in Play.",
+        "New On Bandcamp row and filter in Discover, using your Bandcamp plays, overall listening and genres via open MusicBrainz and ListenBrainz data (no Bandcamp scraping).",
+        "Genre sheets now include an Explore on Bandcamp button that opens that genre in your browser.",
+        "Bandcamp recommendations open straight to the artist's official Bandcamp page from the pick sheet.",
     )
     val bugFixes = listOf(
-        "A play that arrived from two services counts once.",
-        "Figures agree across Trends and follow every new play.",
-        "Covers for single songs and small labels are found more often.",
-        "Mixes no longer hold the same song twice.",
-        "Hiding a pick removes only its card, with Undo.",
+        "ListenBrainz setup now opens listenbrainz.org, explains why your User Token is needed (scrobbling, Trends and new music recommendations), and guides you to create a MetaBrainz account and copy it from Settings > User Settings.",
+        "Updated How to Use and sign-in error guidance to match Settings > User Settings.",
     )
 }
 

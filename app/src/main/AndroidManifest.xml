@@ -61,6 +61,7 @@
         <package android:name="com.apple.android.music" />
         <package android:name="com.apple.android.music.classical" />
         <package android:name="com.aspiro.tidal" />
+        <package android:name="com.bandcamp.android" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.APP_MUSIC" />

@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
-private const val LB_LOGIN_URL = "https://listenbrainz.org/login"
+private const val LB_HOME_URL = "https://listenbrainz.org/"
 private const val LB_TOKEN_URL = "https://listenbrainz.org/settings/"
 private const val DISCOGS_DEV_URL = "https://www.discogs.com/settings/developers"
 private const val VERIFY_TIMEOUT_MS = 15_000L
@@ -122,7 +122,7 @@ private class OnboardingSheet(
     private fun str(@StringRes id: Int, vararg a: Any) = act.getString(id, *a)
 
     private fun urlForStep(step: Int): String? = when {
-        isLb && step == 1 -> LB_LOGIN_URL
+        isLb && step == 1 -> LB_HOME_URL
         isLb && step == 2 -> LB_TOKEN_URL
         !isLb && step == 2 -> DISCOGS_DEV_URL
         else -> null

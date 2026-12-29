@@ -303,6 +303,7 @@ internal fun SettingsActivity.renderNowLiveHistory() {
     if (prefs.getBoolean("scrobble_yt_music", true)) players.add("YT Music")
     if (prefs.getBoolean("scrobble_tunein", true)) players.add("TuneIn")
     if (prefs.getBoolean("scrobble_tidal", true)) players.add("Tidal")
+    if (prefs.getBoolean("scrobble_bandcamp", true)) players.add("Bandcamp")
     if (prefs.getBoolean("scrobble_spotify", false)) players.add("Spotify")
     if (prefs.getBoolean("scrobble_apple_music", false)) players.add("Apple Music")
     tvNowActiveTargets.text = if (destinations.isEmpty()) {

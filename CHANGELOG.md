@@ -2,6 +2,17 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.452] - 2026-12-29
+### What's New
+- Built-in Bandcamp scrobbling (`com.bandcamp.android`) is on by default, with a Bandcamp switch under Players & Playback, a Bandcamp filter in History, watched-player status on Now, Trends player attribution, backup support, and Bandcamp search routing in Play.
+- New **On Bandcamp** Discover row and filter chip driven by your Bandcamp scrobbles (when present), overall listening history, and genres. Resolved strictly through open CC0 MusicBrainz and ListenBrainz data without scraping Bandcamp.
+- Genre sheets include an **Explore on Bandcamp** link that opens `bandcamp.com/discover/<genre>` in your browser, and genre Explore also adds verified Bandcamp picks with no API key required.
+- Bandcamp pick sheets offer **Open on Bandcamp** to jump straight to the official page listed on MusicBrainz.
+
+### Bug Fixes
+- ListenBrainz onboarding now opens `listenbrainz.org`, explains that your User Token lets DynamoScrobble log listens ("scrobble"), build Trends, and recommend new music, and guides you to create a MetaBrainz account and copy the token from **Settings > User Settings**.
+- How to Use, sign-in error messages, and the README setup guide now match `listenbrainz.org` and **Settings > User Settings**.
+
 ## [0.451] - 2026-12-28
 ### What's New
 - A new look. Album covers and clear type lead every screen: square covers, less clutter, and two colours with a meaning. One marks what is yours, the other what is new to you.

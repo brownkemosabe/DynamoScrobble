@@ -387,6 +387,7 @@ object TrendsCalculator {
             "spotify" in low || "spotify" in uriLow -> "Spotify"
             "tunein" in low -> "TuneIn Radio"
             "tidal" in low -> "Tidal"
+            "bandcamp" in low -> "Bandcamp"
             "apple" in low -> "Apple Music"
             "last.fm" in low || "lastfm" in low -> "Last.fm"
             low.isBlank() || "listenbrainz" in low -> "ListenBrainz"
@@ -403,6 +404,7 @@ object TrendsCalculator {
             "spotify" in low || "spotify" in uriLow -> "Spotify"
             "tunein" in low -> "TuneIn Radio"
             "tidal" in low -> "Tidal"
+            "bandcamp" in low -> "Bandcamp"
             "apple" in low -> "Apple Music"
             "netflix" in low -> "Other Media"
             "import" in low -> null

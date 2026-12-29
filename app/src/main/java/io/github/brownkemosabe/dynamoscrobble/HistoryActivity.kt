@@ -131,6 +131,7 @@ class HistoryActivity : AppCompatActivity() {
                 R.id.chip_hist_tunein -> "TuneIn"
                 R.id.chip_hist_lastfm -> "Last.fm"
                 R.id.chip_hist_apple -> "Apple Music"
+                R.id.chip_hist_bandcamp -> "Bandcamp"
                 else -> checkedIds.firstOrNull()?.let { findViewById<View>(it)?.tag as? String }
             }
             reloadFromStart(jumpBeforeTs = null)
@@ -165,7 +166,7 @@ class HistoryActivity : AppCompatActivity() {
     private fun showPlayerChip(player: String) {
         val group = findViewById<ChipGroup>(R.id.chip_group_history_source)
         val fixed = mapOf(DynamoDbHelper.LOCAL_FILTER to R.id.chip_hist_local, "Spotify" to R.id.chip_hist_spotify, "YouTube Music" to R.id.chip_hist_ytm,
-            "TuneIn" to R.id.chip_hist_tunein, "TuneIn Radio" to R.id.chip_hist_tunein, "Last.fm" to R.id.chip_hist_lastfm, "Apple Music" to R.id.chip_hist_apple)
+            "TuneIn" to R.id.chip_hist_tunein, "TuneIn Radio" to R.id.chip_hist_tunein, "Last.fm" to R.id.chip_hist_lastfm, "Apple Music" to R.id.chip_hist_apple, "Bandcamp" to R.id.chip_hist_bandcamp)
         val id = fixed[player] ?: com.google.android.material.chip.Chip(this, null, com.google.android.material.R.attr.chipStyle).run {
             id = View.generateViewId()
             text = player

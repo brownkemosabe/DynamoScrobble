@@ -39,7 +39,7 @@ object LocalPlayers {
     /** Apps whose plays this phone itself records, as opposed to plays that reached ListenBrainz from elsewhere. */
     fun isPhonePlayer(source: String): Boolean {
         val s = source.lowercase(java.util.Locale.US)
-        return "youtube" in s || "tunein" in s || "tidal" in s || isLocalLabel(source)
+        return "youtube" in s || "tunein" in s || "tidal" in s || "bandcamp" in s || isLocalLabel(source)
     }
 
     fun load(context: Context) {

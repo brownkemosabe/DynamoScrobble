@@ -598,6 +598,7 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.chip_disc_lateral -> "Fresh"
                 R.id.chip_disc_rediscover -> "Builds On"
                 R.id.chip_disc_cf -> "Listeners Like You"
+                R.id.chip_disc_bandcamp -> BandcampRecs.LANE
                 else -> "All"
             }
             renderDiscoverCards()

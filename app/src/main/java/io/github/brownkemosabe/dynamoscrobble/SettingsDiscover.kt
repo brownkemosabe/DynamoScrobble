@@ -41,6 +41,7 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -255,7 +256,11 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         }
     }
     val moreBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = if (pick.sourceUrl.isNotBlank()) "Read the source" else getString(R.string.ui_dive_deeper_read)
+        text = when {
+            BandcampRecs.isBandcampUrl(pick.sourceUrl) -> getString(R.string.bc_open_btn)
+            pick.sourceUrl.isNotBlank() -> "Read the source"
+            else -> getString(R.string.ui_dive_deeper_read)
+        }
         minHeight = dp(48); minimumHeight = dp(48)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -495,6 +500,17 @@ internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
     }
     root.addView(buttonRow(exploreBtn, readBtn))
 
+    BandcampRecs.discoverGenreUrl(genreLabel)?.let { bcUrl ->
+        root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = getString(R.string.bc_explore_genre)
+            minHeight = dp(48); minimumHeight = dp(48)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+            setOnClickListener { openWebLink(bcUrl) }
+        })
+    }
+
     if (nearby.isNotEmpty()) {
         val nearTitle = TextView(this).apply {
             text = getString(R.string.ui_nearby_styles_on_every_noise)
@@ -654,7 +670,31 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
         if (isFinishing || isDestroyed) return@launch
         if (own.isNotEmpty()) enterDiscoverFocus(label, own)
         val online = lbToken.isNotBlank() || dgToken.isNotBlank()
-        val found = if (!online) emptyList() else withContext(Dispatchers.IO) { discoveryEngine.generateIndependentGenrePicks(tag, lbToken, dgToken) }
+        val found = withContext(Dispatchers.IO) {
+            kotlinx.coroutines.coroutineScope {
+                val baseJob = async {
+                    if (!online) emptyList() else try {
+                        discoveryEngine.generateIndependentGenrePicks(tag, lbToken, dgToken)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+                val bcJob = async {
+                    val nowSec = System.currentTimeMillis() / 1000L
+                    val known = runCatching { ArtistNovelty.familiarKeys(ArtistNovelty.index(db.getArtistTasteStats(nowSec)), nowSec) }.getOrDefault(emptySet())
+                    try {
+                        discoveryEngine.generateBandcampGenrePicks(tag, known)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+                baseJob.await() + bcJob.await()
+            }
+        }
         if (isFinishing || isDestroyed) return@launch
         val hidden = if (found.isEmpty()) emptySet() else withContext(Dispatchers.IO) { runCatching { db.getDismissedPickKeys() }.getOrDefault(emptySet()) }
         val here = if (own.isNotEmpty() && discoverFocusLabel == label) discoverFocusPicks.map { TrackNormalizer.buildKey(it.artist, it.title) }.toSet() else emptySet()
@@ -686,7 +726,7 @@ internal fun DynamoDbHelper.ownMusicIn(tag: String): List<DiscoveryPick> {
 }
 
 /** Bump whenever pick generation, tagging or display rules change (13: spoken audio never seeds a pick; 12: no Discogs images; 11: genres on musician cards; 10: music-site entries and source links; 9: entry type label on Today in Music History cards; 8: stricter Today in Music History, drops saved picks built by the old filter; 7: plain-English history labels, event dates, new-release dates, daily reasons; 6: genres on history and artist picks, capped birthdays, daily picks; 5: source-free pick text, whole-sentence notes). */
-internal const val DISCOVER_CACHE_SCHEMA = 13
+internal const val DISCOVER_CACHE_SCHEMA = 14
 
 /** [stamp] = false keeps the old "generated at" time (hiding one pick must not make old picks look fresh). */
 internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>, stamp: Boolean = true) {
@@ -1300,6 +1340,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 "Picks from listeners with similar taste",
                 (byLane["Listeners Like You"].orEmpty() + byLane["Weekly Gems"].orEmpty()),
             )
+            addCarousel("On Bandcamp", "Independent artists on Bandcamp from your genres and listening", byLane[BandcampRecs.LANE].orEmpty())
             addCarousel("Deep Cuts", "Lesser-known tracks from artists within your taste palette", byLane["Deep Cuts"].orEmpty())
 
             addPlaylistRow()
@@ -1724,6 +1765,7 @@ internal fun SettingsActivity.bindLaneBadge(tv: TextView, lane: String) {
         "Builds On" -> "Because You Listen" to 0xFF1F2D3D.toInt()
         "Weekly Gems" -> "Weekly Picks" to 0xFF2E223A.toInt()
         "Listeners Like You" -> "Listeners Like You" to 0xFF2A3A2E.toInt()
+        BandcampRecs.LANE -> BandcampRecs.LANE to 0xFF1A343D.toInt()
         else -> lane to 0xFF2A2F42.toInt()
     }
     tv.text = label

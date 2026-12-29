@@ -24,18 +24,18 @@
 
     <!-- ListenBrainz (required) -->
     <string name="ob_lb_title_1">Open ListenBrainz</string>
-    <string name="ob_lb_body_1">Sign in or create a free account. ListenBrainz is run by the MetaBrainz non-profit.</string>
+    <string name="ob_lb_body_1">Go to listenbrainz.org to sign in or create a free MetaBrainz account. DynamoScrobble uses your User Token to log your listens (\"scrobble\") to ListenBrainz, build your Trends, and recommend new music.</string>
     <string name="ob_lb_open_site">Open listenbrainz.org</string>
     <string name="ob_lb_open_site_again">Open listenbrainz.org again</string>
     <string name="ob_lb_next_copy">Next: copy your token</string>
-    <string name="ob_lb_title_2">Copy your token</string>
-    <string name="ob_lb_body_2">Open your token page, find \"User token\" and tap Copy. Then come back here.</string>
+    <string name="ob_lb_title_2">Copy your User Token</string>
+    <string name="ob_lb_body_2">On ListenBrainz, go to Settings > User Settings (or tap the button below), copy your User Token, then come back here to paste it.</string>
     <string name="ob_lb_open_token">Open your token page</string>
     <string name="ob_lb_open_token_again">Open your token page again</string>
     <string name="ob_lb_title_3">Paste it here</string>
-    <string name="ob_lb_body_3">Tap the button. The app reads your clipboard, checks the token and signs you in.</string>
-    <string name="ob_lb_not_token">That does not look like a ListenBrainz token. It looks like 1a2b3c4d-1234-5678-9abc-def012345678. Go back to step 2 and tap Copy next to \"User token\".</string>
-    <string name="ob_lb_rejected">ListenBrainz did not accept that token. Copy the whole token again from your token page.</string>
+    <string name="ob_lb_body_3">Tap the button below to paste your User Token, check it and connect your account.</string>
+    <string name="ob_lb_not_token">That does not look like a ListenBrainz token. It looks like 1a2b3c4d-1234-5678-9abc-def012345678. Go back to step 2, open Settings > User Settings, and copy your User Token.</string>
+    <string name="ob_lb_rejected">ListenBrainz did not accept that token. Copy the whole User Token again from Settings > User Settings.</string>
     <string name="ob_lb_save_unchecked">Save without checking</string>
     <string name="ob_lb_saved_unchecked">Token saved. It will be checked when you are back online.</string>
     <string name="ob_lb_after">Linked Spotify to ListenBrainz? Keep Spotify off under Settings > Players &amp; Playback > Streaming Services to avoid double scrobbles.</string>

@@ -113,4 +113,28 @@ class OnboardingLogicTest {
         assertEquals(1, OnboardingFlow(3, 0).step)
         assertEquals(3, OnboardingFlow(3, 3).step)
     }
+
+    @Test fun listenBrainzOnboardingNeverUses404LoginUrlAndMatchesMetaBrainzFlow() {
+        val root = java.io.File(".").canonicalFile.let { if (it.name == "app") it.parentFile else it }
+        val shipped = listOf("README.md", "PRIVACY.md").map { java.io.File(root, it) } +
+            java.io.File(root, "app/src/main").walk().filter { it.isFile && (it.extension == "kt" || it.extension == "xml") }
+        val badHits = shipped.filter { it.readText().contains("listenbrainz.org/login", ignoreCase = true) }.map { it.path }
+        assertTrue("found broken listenbrainz.org/login URL in: $badHits", badHits.isEmpty())
+
+        val onboardingXml = java.io.File(root, "app/src/main/res/values/strings_onboarding.xml").readText()
+        assertTrue(onboardingXml.contains("listenbrainz.org"))
+        assertTrue(onboardingXml.contains("MetaBrainz"))
+        assertTrue(onboardingXml.contains("Settings > User Settings"))
+        assertTrue(onboardingXml.contains("User Token"))
+        assertTrue(onboardingXml.contains("scrobble"))
+        assertTrue(onboardingXml.contains("Trends"))
+        assertTrue(onboardingXml.contains("recommend new music"))
+
+        val mainXml = java.io.File(root, "app/src/main/res/values/strings.xml").readText()
+        assertTrue(mainXml.contains("MetaBrainz"))
+        assertTrue(mainXml.contains("Settings > User Settings"))
+        assertTrue(mainXml.contains("scrobble"))
+        assertTrue(mainXml.contains("Trends"))
+        assertTrue(mainXml.contains("recommend new music"))
+    }
 }

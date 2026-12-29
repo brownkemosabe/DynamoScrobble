@@ -94,6 +94,11 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.32 Bandcamp compliance, Android deep-link check and broken login link (v0.452)
+- **What happened.** Step 1 of ListenBrainz onboarding opened `listenbrainz.org/login`, which returns 404 after MetaBrainz moved authentication to the main site flow, and did not state why the User Token is needed. On Bandcamp (`com.bandcamp.android` 3.3.6), `ACTION_VIEW` for `bandcamp.com/search` returned no matching activity, and querying broad MusicBrainz genre tags without a date filter returned pre-2008 acts with no Bandcamp links (0 cards on device).
+- **Fix.** Step 1 now opens `listenbrainz.org`, explains that the User Token lets DynamoScrobble scrobble listens, build Trends, and recommend new music, and guides users to **Settings > User Settings**. Play routing targets `com.bandcamp.android` via `MEDIA_PLAY_FROM_SEARCH` (with `ACTION_SEARCH` fallback). Bandcamp recommendations stay strictly on open CC0 MusicBrainz/ListenBrainz data (never scraping Bandcamp), prioritise specific styles and post-2008 artists (`begin:[2008 TO *]`, falling back if empty), preserve `On Bandcamp` cards through `DynamoQaGate` per-lane dedupe, and map compound genre labels (`Soul & R&B`, `Film & Stage`) to real Bandcamp slugs and MusicBrainz tags.
+- **Flagged, not changed.** The pre-existing `lookupBandcamp` cover fallback (`ArtworkRepository.kt` / `FastCovers.kt`) reads HTML from MusicBrainz-linked Bandcamp album pages; flagged for owner review against Bandcamp's Acceptable Use Policy.
+
 ### 1.28 One play, two dates (v0.451)
 - **What happened.** An account held each Spotify play twice: once from the streaming link, dated when the song ended, and once from an import, dated when it began. The import carries no length, so the copy was recognised only when the other one came second.
 - **Fix.** `PlayCopies` pairs them: the same moment, a start and an end one song apart, or a paused song with nothing else played in between. One play stands for one copy only, so a song heard twice stays two. Copies leave the figures and lists; the history keeps both. On one history of 151,000 plays, 1.5% were copies.
@@ -242,6 +247,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.452 | Bandcamp scrobbling, open-data Bandcamp recommendations, ListenBrainz setup URL fix | Support Bandcamp listeners without scraping Bandcamp, and fix the 404 onboarding link. |
 | 0.451 | Love, On my shelf, records you return to, artist evolution | Let the listener teach the app, and show devotion as well as volume. |
 | 0.451 | One rule for copies and for what is music, one Sync, last known page first | A figure is only useful when it is right, current and there when you look. |
 | 0.451 | Any player by tick list, own files first, neutral web search | No single service should be needed. |

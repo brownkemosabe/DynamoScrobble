@@ -56,9 +56,9 @@ The arrows point at the parts worth trying first.
 
 ### First 5 Minutes
 1. **Install the APK** (see Quick Install below). Android may warn about an unknown app: allow install from your file manager or browser.
-2. **Create a free ListenBrainz account** at [listenbrainz.org](https://listenbrainz.org).
+2. **Create a free MetaBrainz account from [listenbrainz.org](https://listenbrainz.org).** DynamoScrobble uses your User Token to log your listens ("scrobble") to ListenBrainz, build your Trends, and recommend new music.
    - **Connect Spotify to ListenBrainz (recommended):** Open [ListenBrainz Music Services](https://listenbrainz.org/settings/music-services/details/) and link your Spotify account so Spotify plays sync server-side without duplicates.
-   - **Copy your User Token:** Open [ListenBrainz Settings](https://listenbrainz.org/settings/) and copy your **User Token**.
+   - **Copy your User Token:** Open **Settings > User Settings** ([listenbrainz.org/settings/](https://listenbrainz.org/settings/)) and copy your **User Token**.
 3. **Follow the in-app walkthrough** (or open **Settings -> Help & Troubleshooting -> How to use** / **Replay guided walkthrough**): tap **Paste Token Now** to save your ListenBrainz User Token. *(Last.fm is optional; Discogs token is optional for deeper genre/style and anniversary data.)*
 4. **Allow Notification Access** when asked. This lets DynamoScrobble detect active players and auto-sleep when idle. Keep default Battery Optimization enabled (or set Unrestricted only if your phone kills long tracks).
 5. **Play a song** for about half its length. It appears under **Recently played** on the **Now** tab. You can also tap **Listening** on the persistent notification to switch between installed local music players.
@@ -85,7 +85,7 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 | Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |
 | Spotify | Off | Leave OFF if you linked Spotify to record listens on ListenBrainz or Last.fm, otherwise plays are counted twice. Still provides local live preview. |
 | Apple Music | Off | Turn ON to record listens from the Apple Music app. Linking Apple Music in ListenBrainz Music Services is for playback only, so it does not replace this switch. Also shows a live preview when OFF. Play Activity CSV/ZIP import in **Settings -> History & Imports**. |
-| Bandcamp | Not built in | The app uses Bandcamp only for album covers. You can try ticking the Bandcamp app under **Music players to record**, but this has not been tested. |
+| Bandcamp | On | Scrobbles music played in the Bandcamp app (`com.bandcamp.android`) via playback notification and supports Bandcamp search routing. Recommendations appear in **On Bandcamp** using open MusicBrainz/ListenBrainz data and your listening history, linking out to official Bandcamp pages without scraping Bandcamp. |
 
 Spotify history: request your "Extended streaming history" from Spotify privacy settings, then import the ZIP or JSON in **Settings -> History & Imports**.
 
@@ -142,7 +142,7 @@ All external metadata, artwork, and third-party libraries are cited in-app under
 - **Discogs API:** Accessed using the user's own personal Discogs token under the Discogs API Terms of Use, with attribution. Used for genres, styles, landmark releases, collector counts, personnel and session notes, and the user's own wantlist and collection (read-only, kept on the phone). Calls stay within Discogs' 60 per minute limit.
 - **On This Day music lists (onthisday.com/music):** the day's music events are read from the public page on demand, used only to name the entry, and each card links back to the source page.
 - **Wikipedia / Wikimedia REST API (`On This Day` & Summaries):** Article text is **CC BY-SA 4.0** with attribution; thumbnails carry their individual Wikimedia Commons licenses and are fetched on demand.
-- **Bandcamp:** the cover on an album page is read only when MusicBrainz links that page. The app never searches Bandcamp.
+- **Bandcamp:** Bandcamp scrobbling uses Android media notifications. Bandcamp recommendations are resolved strictly from open MusicBrainz/ListenBrainz data and your own listening on the phone, linking out to official Bandcamp pages without searching or scraping Bandcamp. For album covers, the pre-existing cover fallback reads only an album page linked by MusicBrainz (flagged for review against Bandcamp's Acceptable Use Policy).
 - **Last.fm API:** Send-only. It receives scrobbles and now-playing updates when the user supplies their own API key and session. No Last.fm data is read.
 - **Spotify oEmbed:** Public cover thumbnails for songs, matched through ListenBrainz or a Spotify link in your own listens. No account or key is used.
 - **Every Noise at Once (Glenn McDonald):** The bundled `enao_genres.json` is a small app-specific genre grouping table (78 genres with approximate coordinates) modelled on the idea of the Every Noise map; the app does not contact or scrape `everynoise.com`.

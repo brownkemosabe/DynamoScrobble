@@ -103,6 +103,7 @@ object SettingsBackupCodec {
         "scrobble_yt_music" to PrefType.BOOLEAN,
         "scrobble_tunein" to PrefType.BOOLEAN,
         "scrobble_tidal" to PrefType.BOOLEAN,
+        "scrobble_bandcamp" to PrefType.BOOLEAN,
         "scrobble_spotify" to PrefType.BOOLEAN,
         "ignore_spotify_connect" to PrefType.BOOLEAN,
         "scrobble_apple_music" to PrefType.BOOLEAN,

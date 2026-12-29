@@ -349,6 +349,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
         ScrobbleSource.SPOTIFY -> prefs.getBoolean("scrobble_spotify", false)
         ScrobbleSource.APPLE_MUSIC -> prefs.getBoolean("scrobble_apple_music", false)
         ScrobbleSource.TIDAL -> prefs.getBoolean("scrobble_tidal", true)
+        ScrobbleSource.BANDCAMP -> prefs.getBoolean("scrobble_bandcamp", true)
     }
 
     companion object {
