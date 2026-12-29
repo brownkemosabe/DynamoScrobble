@@ -123,14 +123,40 @@ internal class FastCovers(
             return list.filter { it.isNotBlank() && it.length < 200 && !BAD.containsMatchIn(it) }
         }
 
-        data class Found(val title: String, val about: String, val image: String)
+        data class Found(val title: String, val about: String, val image: String, val aliases: List<String> = emptyList())
 
         fun parsePages(json: String): List<Found>? = runCatching {
-            val a = JSONObject(json).getJSONObject("query").getJSONArray("pages")
+            val query = JSONObject(json).getJSONObject("query")
+            val incoming = HashMap<String, MutableList<String>>()
+            fun recordLinks(arr: JSONArray?) {
+                if (arr == null) return
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val from = o.optString("from", "")
+                    val to = o.optString("to", "")
+                    if (from.isNotBlank() && to.isNotBlank()) incoming.getOrPut(to) { ArrayList() }.add(from)
+                }
+            }
+            recordLinks(query.optJSONArray("normalized"))
+            recordLinks(query.optJSONArray("redirects"))
+            fun aliasesFor(title: String): List<String> {
+                val seen = LinkedHashSet<String>()
+                val queue = ArrayDeque<String>()
+                queue.add(title)
+                while (queue.isNotEmpty()) {
+                    val cur = queue.removeFirst()
+                    for (prev in incoming[cur].orEmpty()) {
+                        if (prev != title && seen.add(prev)) queue.add(prev)
+                    }
+                }
+                return seen.toList()
+            }
+            val a = query.getJSONArray("pages")
             (0 until a.length()).mapNotNull { i ->
                 val o = a.getJSONObject(i)
                 val src = o.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-                if (src.startsWith("https://")) Found(o.optString("title", ""), o.optString("description", ""), src) else null
+                val title = o.optString("title", "")
+                if (src.startsWith("https://")) Found(title, o.optString("description", ""), src, aliasesFor(title)) else null
             }
         }.getOrNull()
 
@@ -142,20 +168,32 @@ internal class FastCovers(
         private val MUSICAL = listOf("musician", "singer", "band", "pianist", "saxophon", "guitarist", "drummer", "composer", "trumpet", "rapper", "vocalist", "duo", "trio", "group",
             "producer", "bassist", "songwriter", "dj", "disc jockey", "violinist", "cellist", "orchestra", "ensemble", "flautist", "flutist", "organist", "percussionist", "harpist", "conductor", "music")
 
+        /** True only when a Wikipedia short description names a musician or musical act (word-bounded, never an album). */
+        fun isMusicianDescription(description: String): Boolean {
+            val d = description.lowercase(Locale.US)
+            return d.isNotBlank() && MUSICAL.any { Regex("\\b${Regex.escape(it)}").containsMatchIn(d) } && ALBUM_BY.find(description) == null
+        }
+
         fun pickPage(found: List<Found>, want: Page): String? {
             val artist = TrackNormalizer.normalizeArtist(want.artist)
             if (artist.isBlank()) return null
             if (want.album.isBlank()) return found.firstOrNull { f ->
-                TrackNormalizer.normalizeArtist(f.title.replace(NAME_TAG, "")) == artist &&
-                    f.about.lowercase(Locale.US).let { d -> MUSICAL.any { Regex("\\b${Regex.escape(it)}").containsMatchIn(d) } && ALBUM_BY.find(f.about) == null }
+                val names = listOf(f.title) + f.aliases
+                names.any { TrackNormalizer.normalizeArtist(it.replace(NAME_TAG, "")) == artist } &&
+                    isMusicianDescription(f.about)
             }?.image
             val album = TrackNormalizer.normalizeTitle(want.album.replace(EDITION, ""))
             if (album.isBlank()) return null
             return found.firstOrNull { f ->
                 if (!RELEASE.containsMatchIn(f.about)) return@firstOrNull false
                 val by = TrackNormalizer.normalizeArtist(ALBUM_BY.find(f.about)?.groupValues?.get(1).orEmpty())
-                // Whole words, so "Can" is not "Candi Staton".
-                (TrackNormalizer.normalizeTitle(f.title) == album || TrackNormalizer.normalizeTitle(f.title.replace(ALBUM_TAG, "")) == album) && rerecorded(f.title) == rerecorded(want.album) &&
+                val names = listOf(f.title) + f.aliases
+                // Whole words, so "Can" is not "Candi Staton". Check canonical page and matched alias for re-recordings.
+                val nameOk = names.any { n ->
+                    (TrackNormalizer.normalizeTitle(n) == album || TrackNormalizer.normalizeTitle(n.replace(ALBUM_TAG, "")) == album) &&
+                        rerecorded(n) == rerecorded(want.album)
+                }
+                nameOk && rerecorded(f.title) == rerecorded(want.album) &&
                     by.isNotBlank() && (" $artist " in " $by " || " $by " in " $artist ")
             }?.image
         }
@@ -212,17 +250,5 @@ internal class FastCovers(
             val got = songKey(o.optString("title", "")); val want = songKey(title)
             img.takeIf { it.startsWith("https://") && got.isNotBlank() && got == want }
         }.getOrNull()
-
-        private val BANDCAMP = Regex("https?://([a-z0-9-]+\\.bandcamp\\.com/album/[A-Za-z0-9_-]+)")
-
-        /** The album's Bandcamp page, as MusicBrainz lists it. The app never searches Bandcamp. */
-        fun bandcampPage(json: String): String? = BANDCAMP.find(json.replace("\\/", "/"))?.let { "https://" + it.groupValues[1] }
-
-        fun bandcampCover(html: String, album: String): String? {
-            fun meta(p: String) = Regex("<meta[^>]+property=\"og:$p\"[^>]+content=\"([^\"]+)\"").find(html)?.groupValues?.get(1).orEmpty()
-            val want = TrackNormalizer.normalizeTitle(album)
-            if (want.isBlank() || " $want " !in " " + TrackNormalizer.normalizeTitle(TextFix.line(meta("title"))) + " ") return null
-            return meta("image").takeIf { Regex("https://f\\d\\.bcbits\\.com/img/a\\d+_\\d+\\.(?:jpg|png)").matches(it) }?.replace(Regex("_\\d+\\."), "_2.")
-        }
     }
 }

@@ -86,7 +86,7 @@ class ArtworkRepository private constructor(context: Context) {
         val now = System.currentTimeMillis()
         if (now - warmedAt < 4 * 60_000L) return
         warmedAt = now
-        for (url in listOf("https://en.wikipedia.org/w/api.php", "https://upload.wikimedia.org/robots.txt", "https://labs.api.listenbrainz.org/", "https://open.spotify.com/robots.txt", "https://coverartarchive.org/", "https://api.listenbrainz.org/", "https://musicbrainz.org/robots.txt")) {
+        for (url in listOf("https://en.wikipedia.org/w/api.php", "https://thumb.wikimedia.org/robots.txt", "https://upload.wikimedia.org/robots.txt", "https://labs.api.listenbrainz.org/", "https://open.spotify.com/robots.txt", "https://coverartarchive.org/", "https://api.listenbrainz.org/", "https://musicbrainz.org/robots.txt")) {
             val req = Request.Builder().url(url).head().header("User-Agent", AppMeta.USER_AGENT).build()
             httpClient.newCall(req).enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { warmedAt = 0L }
@@ -200,13 +200,13 @@ class ArtworkRepository private constructor(context: Context) {
             override fun sizeOf(key: String, value: Bitmap): Int =
                 (value.byteCount / 1024).coerceAtLeast(1)
         }
-        // One-time: earlier builds cached "no art" answers that newer fallbacks (Deezer album, Cover Art Archive) can now fill.
+        // One-time: earlier builds cached "no art" answers before Wikipedia redirect handling and newer fallbacks.
         Thread {
             runCatching {
                 val prefs = appContext.getSharedPreferences("artwork_meta", Context.MODE_PRIVATE)
-                if (!prefs.getBoolean("miss_cleared_v3", false)) {
+                if (!prefs.getBoolean("miss_cleared_v4", false)) {
                     db.clearNegativeArtworkMisses()
-                    prefs.edit().putBoolean("miss_cleared_v3", true).apply()
+                    prefs.edit().putBoolean("miss_cleared_v4", true).apply()
                 }
             }
         }.start()
@@ -499,7 +499,6 @@ class ArtworkRepository private constructor(context: Context) {
                     "release-id" to { if (hints.releaseMbid.isNotBlank()) ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/${hints.releaseMbid}/front-250") else null },
                     "listenbrainz" to { lookupListenBrainzCover(primary, albumOrTitle, hints.recordingMbid, entityType) },
                     MB_SOURCE to { null },
-                    BANDCAMP_SOURCE to { null },
                     "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "track") },
                     MB_TRACK_SOURCE to { trackAlbum.takeIf { it.isNotBlank() }?.let { ResolvedArtworkMeta(imageUrl = "", albumName = it) } },
                     ITUNES_SOURCE to { if (SourcePolicy.allowed("iTunes Search")) lookupItunesAlbumMeta(primary, trackAlbum.ifBlank { albumOrTitle }) else null },
@@ -516,17 +515,11 @@ class ArtworkRepository private constructor(context: Context) {
 
             var meta: ResolvedArtworkMeta? = null
             var bmp: Bitmap? = null
-            var group = ""
             val steps = ArrayList<String>()
             search@ for ((name, lookup) in sources) {
                 val t0 = android.os.SystemClock.elapsedRealtime()
                 val found: List<ResolvedArtworkMeta> = when (name) {
-                    MB_SOURCE -> fromMusicBrainz(albumOrTitle).also { group = it.firstOrNull()?.imageUrl.orEmpty().substringAfter("/release-group/", "").substringBefore('/') }
-                    // Independent releases often have a Bandcamp page and no archived cover. MusicBrainz says which page is the album's own.
-                    BANDCAMP_SOURCE -> if (group.isBlank()) emptyList() else {
-                        ServiceGates.MUSICBRAINZ.await()
-                        listOfNotNull(step { runCatching { lookupBandcamp(group, albumOrTitle) }.getOrNull() })
-                    }
+                    MB_SOURCE -> fromMusicBrainz(albumOrTitle)
                     // iTunes calls are spaced seconds apart: they queue on their own, never in a slot another cover could use.
                     ITUNES_SOURCE -> listOfNotNull(itunesGate.withPermit { step { runCatching { lookup() }.getOrNull() } })
                     else -> {
@@ -673,14 +666,6 @@ class ArtworkRepository private constructor(context: Context) {
         won ?: Quick(null, failed)
     }
 
-    /** The cover shown on the album's own Bandcamp page, when MusicBrainz links one. */
-    private fun lookupBandcamp(releaseGroup: String, album: String): ResolvedArtworkMeta? {
-        val links = executeGetText("https://musicbrainz.org/ws/2/release?release-group=$releaseGroup&inc=url-rels&fmt=json&limit=25") ?: return null
-        val page = FastCovers.bandcampPage(links) ?: return null
-        val html = executeGetText(page) ?: return null
-        return FastCovers.bandcampCover(html, album)?.let { ResolvedArtworkMeta(imageUrl = it) }
-    }
-
     /**
      * Backend-only cross-verification against MusicBrainz, Discogs, and Wikipedia to avoid
      * mismatched cover art (e.g. pulling The Wall art for Pink Floyd's "Dogs" instead of Animals).
@@ -794,8 +779,8 @@ class ArtworkRepository private constructor(context: Context) {
         awaitSlot = { ServiceGates.MUSICBRAINZ.await() },
         search = { q, limit ->
             val url = "https://musicbrainz.org/ws/2/release-group?query=${URLEncoder.encode(q, "UTF-8")}&fmt=json&limit=$limit"
-            // A busy server answers 503 now and then. Another turn, a little later each time, is cheaper than a missing cover.
-            executeGetText(url) ?: run { throttleMusicBrainz(); executeGetText(url) } ?: run { Thread.sleep(2_500L); throttleMusicBrainz(); executeGetText(url) }
+            // A busy server answers 503 now and then. One gentle retry avoids stalling a whole batch of covers for ~9 s.
+            executeGetText(url) ?: run { Thread.sleep(1_200L); throttleMusicBrainz(); executeGetText(url) }
         },
     )
 
@@ -878,18 +863,19 @@ class ArtworkRepository private constructor(context: Context) {
         return thumb.takeIf { it.startsWith("https://") }?.let { ResolvedArtworkMeta(imageUrl = it) }
     }
 
-    /** Wikipedia page thumbnail for an artist (freely licensed in most cases). Accepted only if the page is about a musician. */
+    /** Wikipedia page thumbnail for an artist (freely licensed in most cases). Accepted only if the page description names a musician/act. */
     private fun lookupWikipediaArtistThumb(artist: String): ResolvedArtworkMeta? {
         if (artist.isBlank()) return null
-        val title = URLEncoder.encode(artist.trim().replace(" ", "_"), "UTF-8")
-        val body = executeGetText("https://en.wikipedia.org/api/rest_v1/page/summary/$title") ?: return null
-        val o = runCatching { JSONObject(body) }.getOrNull() ?: return null
-        val blurb = (o.optString("description", "") + " " + o.optString("extract", "").take(240)).lowercase(Locale.US)
-        val musical = listOf("musician", "singer", "band", "pianist", "saxophon", "guitarist", "drummer", "composer", "trumpet", "rapper", "vocalist", "duo", "trio", "group")
-        if (musical.none { it in blurb }) return null
-        if (!candidateMatches(artist, "", o.optString("title", ""), "")) return null
-        val src = o.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-        return src.takeIf { it.startsWith("https://") }?.let { ResolvedArtworkMeta(imageUrl = it) }
+        val candidates = listOf(artist.trim(), "${artist.trim()} (musician)", "${artist.trim()} (band)")
+        for (cand in candidates) {
+            val title = URLEncoder.encode(cand.replace(" ", "_"), "UTF-8")
+            val body = executeGetText("https://en.wikipedia.org/api/rest_v1/page/summary/$title") ?: continue
+            val o = runCatching { JSONObject(body) }.getOrNull() ?: continue
+            if (!FastCovers.isMusicianDescription(o.optString("description", ""))) continue
+            val src = o.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+            if (src.startsWith("https://")) return ResolvedArtworkMeta(imageUrl = src)
+        }
+        return null
     }
 
     private fun lookupItunesAlbumMeta(artist: String, album: String): ResolvedArtworkMeta? {
@@ -1051,7 +1037,6 @@ class ArtworkRepository private constructor(context: Context) {
 
     companion object {
         private const val MB_SOURCE = "musicbrainz"
-        private const val BANDCAMP_SOURCE = "bandcamp"
         private const val MB_TRACK_SOURCE = "musicbrainz-track"
         private const val ITUNES_SOURCE = "itunes"
         /** A cover that arrives sooner than this came from the phone, not the network. */
@@ -1085,8 +1070,8 @@ class ArtworkRepository private constructor(context: Context) {
                 instance ?: ArtworkRepository(context).also { instance = it }
             }
 
-        /** 3: LB/MB/CAA first, Spotify/Wikipedia fallbacks, every candidate vetted by [candidateMatches]; v1 took the first hit. */
-        const val ART_RULES_VERSION = "v3"
+        /** 4: word-bounded Wikipedia musician descriptions + redirect aliases (prevents non-musical "Oglala band" matches). */
+        const val ART_RULES_VERSION = "v4"
 
         /** Same key [buildCacheKey] gives an album, usable without an instance. */
         fun albumCacheKey(artist: String, album: String): String {

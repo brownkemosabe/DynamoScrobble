@@ -220,6 +220,8 @@ class SettingsActivity : AppCompatActivity() {
     internal val discoverCustomPicks: Boolean get() = discoverFocusPicks.isNotEmpty()
     /** Names the focused view (Find Similar / explore) so the header says what you are looking at. */
     internal var discoverFocusLabel: String = ""
+    /** Genre slug source for the user-tapped Bandcamp discover button in a focus view. */
+    internal var discoverFocusBandcampGenre: String = ""
     internal var discoverFocusJob: kotlinx.coroutines.Job? = null
     /** What the Discover list was last built from; an unchanged signature means a tab switch needs no rebuild. */
     internal var lastDiscoverSig: Int = 0
@@ -585,7 +587,7 @@ class SettingsActivity : AppCompatActivity() {
             if (suppressDiscoverChipListener) return@setOnCheckedStateChangeListener
             // Any chip leaves the focus view: a filter never has to show "Nothing here yet" because of a Find Similar.
             discoverFocusJob?.cancel()
-            discoverFocusPicks = emptyList(); discoverFocusLabel = ""; lastRenderedDiscoverFilter = ""
+            discoverFocusPicks = emptyList(); discoverFocusLabel = ""; discoverFocusBandcampGenre = ""; lastRenderedDiscoverFilter = ""
             selectedDiscoverFilter = when (checkedIds.firstOrNull()) {
                 R.id.chip_disc_list -> "Listening List"
                 R.id.chip_disc_loved -> "Loved"
@@ -598,7 +600,6 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.chip_disc_lateral -> "Fresh"
                 R.id.chip_disc_rediscover -> "Builds On"
                 R.id.chip_disc_cf -> "Listeners Like You"
-                R.id.chip_disc_bandcamp -> BandcampRecs.LANE
                 else -> "All"
             }
             renderDiscoverCards()

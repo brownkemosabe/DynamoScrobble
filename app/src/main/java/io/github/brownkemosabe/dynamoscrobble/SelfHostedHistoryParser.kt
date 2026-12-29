@@ -51,8 +51,8 @@ object SelfHostedHistoryParser {
     private val WRAPPERS = listOf("listens", "data", "history", "items")
 
     fun parse(text: String, fileName: String = ""): ImportParseResult {
-        val rows = runCatching { readRows(text.trimStart('\uFEFF'), fileName) }.getOrDefault(emptyList())
-        return collect(rows.asSequence())
+        val rows = try { readRows(text.trimStart('\uFEFF'), fileName) } catch (_: Exception) { emptySequence() }
+        return collect(rows)
     }
 
     /** Reads a file of any size a record at a time: CSV, or one JSON object per line. Null when it is neither. */
@@ -132,31 +132,31 @@ object SelfHostedHistoryParser {
         return ""
     }
 
-    private fun readRows(text: String, fileName: String): List<Map<String, String>> {
+    private fun readRows(text: String, fileName: String): Sequence<Map<String, String>> {
         val t = text.trim()
-        if (t.isEmpty()) return emptyList()
+        if (t.isEmpty()) return emptySequence()
         if (t.startsWith("[")) return fromArray(JSONArray(t))
         if (t.startsWith("{")) {
             // JSONL (several objects, one per line) is checked first: org.json would read only the first object of such text.
             val objectLines = t.lineSequence().map { it.trim() }.filter { it.startsWith("{") }.toList()
             if (objectLines.size > 1 && objectLines.all { it.endsWith("}") }) {
-                return objectLines.mapNotNull { runCatching { flatten(JSONObject(it)) }.getOrNull() }
+                return objectLines.asSequence().mapNotNull { runCatching { flatten(JSONObject(it)) }.getOrNull() }
             }
             val whole = runCatching { JSONObject(t) }.getOrNull()
             if (whole != null) {
                 for (w in WRAPPERS) whole.optJSONArray(w)?.let { return fromArray(it) }
                 val firstArray = whole.keys().asSequence().mapNotNull { whole.optJSONArray(it) }.firstOrNull()
                 if (firstArray != null) return fromArray(firstArray)
-                return listOf(flatten(whole))
+                return sequenceOf(flatten(whole))
             }
             return t.lineSequence().map { it.trim() }.filter { it.startsWith("{") }
-                .mapNotNull { runCatching { flatten(JSONObject(it)) }.getOrNull() }.toList()
+                .mapNotNull { runCatching { flatten(JSONObject(it)) }.getOrNull() }
         }
-        return fromCsv(t)
+        return fromCsv(t).asSequence()
     }
 
-    private fun fromArray(a: JSONArray): List<Map<String, String>> =
-        (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::flatten) }
+    private fun fromArray(a: JSONArray): Sequence<Map<String, String>> =
+        (0 until a.length()).asSequence().mapNotNull { a.optJSONObject(it)?.let(::flatten) }
 
     /** Lower-cases keys; ListenBrainz-style "track_metadata" / "additional_info" objects are folded in. */
     private fun flatten(o: JSONObject): Map<String, String> {

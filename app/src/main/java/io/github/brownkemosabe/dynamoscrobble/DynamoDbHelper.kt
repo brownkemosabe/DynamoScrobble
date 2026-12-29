@@ -960,22 +960,6 @@ class DynamoDbHelper private constructor(context: Context) :
         return out
     }
 
-    /** Most-played artists heard on Bandcamp (music only, placeholders skipped), used to seed Bandcamp recommendations. */
-    fun queryBandcampArtists(limit: Int = 10): List<String> {
-        leftOutIds()
-        val out = ArrayList<String>()
-        readableDatabase.rawQuery(
-            "SELECT MIN(artist) FROM scrobble_history WHERE LOWER(source) LIKE '%bandcamp%' AND ${LeftOutPlays.COUNTS} GROUP BY norm_artist ORDER BY COUNT(*) DESC, MAX(listened_at) DESC LIMIT CAST(? AS INTEGER)",
-            arrayOf(limit.coerceIn(1, 50).toString()),
-        ).use { c ->
-            while (c.moveToNext()) {
-                val name = c.getString(0).orEmpty().trim()
-                if (name.isNotBlank() && !TrackNormalizer.isPlaceholderArtist(name)) out.add(name)
-            }
-        }
-        return out
-    }
-
     /** Per-artist totals over the whole library in one GROUP BY: all-time, last 90 days, last 30 days, and listening time. */
     fun getArtistTasteStats(nowSec: Long): List<ArtistStat> {
         leftOutIds()

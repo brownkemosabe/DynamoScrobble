@@ -32,6 +32,33 @@ class FastCoversTest {
     @Test fun aPhotoIsOfAMusician() {
         assertNotNull(pick("Sade", "", f("Sade", "Topics referred to by the same term"), f("Sade (singer)", "British singer and songwriter (born 1959)")))
         assertNull(pick("Can", "", f("Can", "Metal container"))); assertNull(pick("Prince", "", f("Prince (album)", "1979 studio album by Prince")))
+        assertTrue(FastCovers.isMusicianDescription("American rock band"))
+        assertFalse(FastCovers.isMusicianDescription("Lakota war leader (c. 1840–1877)"))
+        assertFalse(FastCovers.isMusicianDescription("1979 studio album by Prince"))
+        assertFalse(FastCovers.isMusicianDescription("Topics referred to by the same term"))
+        assertFalse(FastCovers.isMusicianDescription(""))
+        assertEquals(
+            "https://thumb.wikimedia.org/band.jpg",
+            FastCovers.pickPage(
+                listOf(
+                    FastCovers.Companion.Found("Crazy Horse", "Lakota war leader (c. 1840–1877)", "https://thumb.wikimedia.org/leader.jpg"),
+                    FastCovers.Companion.Found("Crazy Horse (band)", "American rock band", "https://thumb.wikimedia.org/band.jpg"),
+                ),
+                FastCovers.Page("Crazy Horse", ""),
+            ),
+        )
+    }
+
+    @Test fun redirectsMatchWithSafetyChecks() {
+        val yeJson = """{"query":{"redirects":[{"from":"Ye (musician)","to":"Kanye West"}],"pages":[{"title":"Kanye West","description":"American rapper and producer (born 1977)","thumbnail":{"source":"https://thumb.wikimedia.org/ye.jpg"}}]}}"""
+        val pages = FastCovers.parsePages(yeJson)!!
+        assertEquals("https://thumb.wikimedia.org/ye.jpg", FastCovers.pickPage(pages, FastCovers.Page("Ye", "")))
+        assertNull("wrong artist still rejected", FastCovers.pickPage(pages, FastCovers.Page("Sade", "")))
+
+        val albumJson = """{"query":{"redirects":[{"from":"Alt Name (album)","to":"Real Name"}],"pages":[{"title":"Real Name","description":"2020 studio album by Real Artist","thumbnail":{"source":"https://thumb.wikimedia.org/a.jpg"}}]}}"""
+        val albumPages = FastCovers.parsePages(albumJson)!!
+        assertEquals("https://thumb.wikimedia.org/a.jpg", FastCovers.pickPage(albumPages, FastCovers.Page("Real Artist", "Alt Name")))
+        assertNull("wrong artist album redirect rejected", FastCovers.pickPage(albumPages, FastCovers.Page("Other Artist", "Alt Name")))
     }
 
     @Test fun songsAreMatchedToTheirOwnAnswer() {
@@ -49,14 +76,6 @@ class FastCoversTest {
         fun o(i: Int, a: String, t: String, r: String) = """{"index":$i,"artist_credit_name":"$a","recording_name":"$t","release_name":"$r"}"""
         assertEquals(listOf(null, "Release Some Tension", null), FastCovers.parseAlbums("[${o(1, "SWV", "Rain", "Release Some Tension")},${o(0, "Sade", "Other", "Promise")},${o(2, "X", "Y", "Greatest Hits")},null]", ask))
         assertNull(FastCovers.parseAlbums("{}", ask))
-    }
-
-    @Test fun bandcampIsReadOnlyFromTheLinkedAlbumPage() {
-        assertEquals("https://some-label.bandcamp.com/album/quiet-one", FastCovers.bandcampPage("""{"url":{"resource":"https:\/\/some-label.bandcamp.com\/album\/quiet-one"}}"""))
-        assertNull(FastCovers.bandcampPage("""{"resource":"https://some-label.bandcamp.com/"}""")); assertNull(FastCovers.bandcampPage("""{"resource":"https://bandcamp.com/search?q=x"}"""))
-        val html = """<meta property="og:title" content="Quiet One, by Some Label"><meta property="og:image" content="https://f4.bcbits.com/img/a123456_5.jpg">"""
-        assertEquals("https://f4.bcbits.com/img/a123456_2.jpg", FastCovers.bandcampCover(html, "Quiet One")); assertNull(FastCovers.bandcampCover(html, "Loud One"))
-        assertNull(FastCovers.bandcampCover(html.replace("f4.bcbits.com", "evil.example"), "Quiet One"))
     }
 
     @Test fun aScreenOfCoversIsOneRequest() = runBlocking {

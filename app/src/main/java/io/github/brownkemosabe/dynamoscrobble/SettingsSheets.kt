@@ -354,9 +354,7 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
         "Bandcamp scrobbling is built in and on by default, with a Bandcamp filter in History and search routing in Play.",
-        "New On Bandcamp row and filter in Discover, using your Bandcamp plays, overall listening and genres via open MusicBrainz and ListenBrainz data (no Bandcamp scraping).",
-        "Genre sheets now include an Explore on Bandcamp button that opens that genre in your browser.",
-        "Bandcamp recommendations open straight to the artist's official Bandcamp page from the pick sheet.",
+        "Discover independent music on Bandcamp buttons in genre sheets, Genre Drift/Radios, and Find Similar open that genre directly in your browser.",
     )
     val bugFixes = listOf(
         "ListenBrainz setup now opens listenbrainz.org, explains why your User Token is needed (scrobbling, Trends and new music recommendations), and guides you to create a MetaBrainz account and copy it from Settings > User Settings.",

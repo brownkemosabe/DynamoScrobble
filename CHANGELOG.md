@@ -5,13 +5,15 @@
 ## [0.452] - 2026-12-29
 ### What's New
 - Built-in Bandcamp scrobbling (`com.bandcamp.android`) is on by default, with a Bandcamp switch under Players & Playback, a Bandcamp filter in History, watched-player status on Now, Trends player attribution, backup support, and Bandcamp search routing in Play.
-- New **On Bandcamp** Discover row and filter chip driven by your Bandcamp scrobbles (when present), overall listening history, and genres. Resolved strictly through open CC0 MusicBrainz and ListenBrainz data without scraping Bandcamp.
-- Genre sheets include an **Explore on Bandcamp** link that opens `bandcamp.com/discover/<genre>` in your browser, and genre Explore also adds verified Bandcamp picks with no API key required.
-- Bandcamp pick sheets offer **Open on Bandcamp** to jump straight to the official page listed on MusicBrainz.
+- Genre sheets, **Radios for you** / Genre Drift, and **Find Similar** / genre focus views include a native tonal **Discover on Bandcamp** chip (`ic_open_in_new`, `8dp` corners) that opens `bandcamp.com/discover/<genre>` in your browser when tapped. The genre follows your live scrobble history and tapped card/genre.
 
 ### Bug Fixes
 - ListenBrainz onboarding now opens `listenbrainz.org`, explains that your User Token lets DynamoScrobble log listens ("scrobble"), build Trends, and recommend new music, and guides you to create a MetaBrainz account and copy the token from **Settings > User Settings**.
 - How to Use, sign-in error messages, and the README setup guide now match `listenbrainz.org` and **Settings > User Settings**.
+- Wikipedia cover lookups now follow `query.normalized` and `query.redirects` aliases (fixing redirected artists and albums such as stage-name changes) and pre-warm `thumb.wikimedia.org`.
+- Artist photo fallback now shares `FastCovers.isMusicianDescription()` (word-bounded, description-only) so non-musical entries mentioning "band" in body text never match; bumped `ART_RULES_VERSION` to `v4`.
+- MusicBrainz `503` retry backoff trimmed from ~9 s to one `1.2 s` retry, with one-time `miss_cleared_v4` reset of stale negative `MISS` cache rows.
+- `SelfHostedHistoryParser.parse()` streams JSON arrays lazily as a `Sequence` and catches `Exception` only (fixes `OutOfMemoryError` on 500k-row imports on `512 MB` heaps).
 
 ## [0.451] - 2026-12-28
 ### What's New

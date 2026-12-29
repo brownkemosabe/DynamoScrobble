@@ -31,7 +31,7 @@ object SourcePolicy {
         Source("Cover Art Archive", Status.NOT_STATED, 0.0, "API page read 23 Dec 2026: no rate limit or restriction stated; each cover belongs to its rights holder"),
         Source("ListenBrainz Labs", Status.NOT_STATED, 0.0, "index and API pages read 23 Dec 2026: no separate terms stated; used for similar artists and song ids, a screen per request"),
         Source("Spotify oEmbed", Status.NOT_STATED, 0.0, "terms and design pages read 23 Dec 2026: display allowed, cache temporary, shown whole with a link back; Widget Terms not read"),
-        Source("Bandcamp", Status.NOT_STATED, 0.0, "Acceptable Use Policy checked via web search 29 Dec 2026: prohibits automated scraping and data mining; Bandcamp recommendations use only CC0 MusicBrainz/ListenBrainz data and link out to official pages; scrobbling uses Android media notifications. Pre-existing linked-album cover fetch flagged for owner review"),
+        Source("Bandcamp", Status.NOT_STATED, 0.0, "Acceptable Use Policy read 29 Dec 2026: prohibits automated scraping and data mining; the app never fetches or scrapes Bandcamp pages or APIs. Scrobbling uses Android media notifications, and genre/search buttons open bandcamp.com only when tapped"),
     )
 
     private val byName = ALL.associateBy { it.name }
