@@ -7,8 +7,7 @@
 - None in this update.
 
 ### Bug Fixes
-- Navigation pills (AMOLED and Liquid Glass) now keep equal horizontal spacing and vertical padding around every icon+label block regardless of which tab is selected.
-- Inactive navigation labels match the active label text size (bold and accent colour mark selection instead of shrinking `"Discover"` by 10 px), and pill side insets are removed so spacing spans the full pill width.
+- Navigation pills (AMOLED and Liquid Glass) now use equal icon centres with no horizontal shifting, symmetric `8dp` left/right padding, and balanced vertical padding (`4dp` top / `14dp` bottom).
 
 ## [0.453] - 2027-01-02 (first beta)
 ### What's New

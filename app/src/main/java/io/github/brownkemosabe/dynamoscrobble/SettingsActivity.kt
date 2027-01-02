@@ -1349,7 +1349,7 @@ class SettingsActivity : AppCompatActivity() {
             lp.gravity = android.view.Gravity.BOTTOM
             lp.setMargins(0, 0, 0, 0)
             bottomNavPillCard.layoutParams = lp
-            bottomNav.setPadding(dp(8), 0, dp(8), 0)
+            bottomNav.setPaddingRelative(dp(8), 0, dp(8), 0)
             navLp.height = dp(if (showLabels) 64 else 52)
             bottomNav.layoutParams = navLp
             bottomNavDivider.layoutParams = (bottomNavDivider.layoutParams as android.widget.FrameLayout.LayoutParams).apply { bottomMargin = navLp.height }
@@ -1365,8 +1365,8 @@ class SettingsActivity : AppCompatActivity() {
             lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
             lp.setMargins(0, 0, 0, dp(16))
             bottomNavPillCard.layoutParams = lp
-            // Let items span the full pill width so equal spacing never clamps the first tab against a side inset.
-            bottomNav.setPadding(0, 0, 0, 0)
+            // Option 2: equal icon centres with symmetric 8dp side padding on both AMOLED and Glass pills (approved on device).
+            bottomNav.setPaddingRelative(dp(8), 0, dp(8), 0)
             val fontScale = resources.configuration.fontScale
             navLp.height = if (fontScale > 1.15f) android.view.ViewGroup.LayoutParams.WRAP_CONTENT else dp(if (showLabels) 64 else 50)
             bottomNav.minimumHeight = dp(if (showLabels) 64 else 50)
@@ -1423,13 +1423,17 @@ class SettingsActivity : AppCompatActivity() {
     private val navSpacer = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyNavSpacing() }
 
     /**
-     * Keeps equal visual room before, between and after each icon+label block across all bar styles (AMOLED pill, glass pill, docked).
-     * Matches inactive label text size to the active size (bold vs regular distinguishes selection without shrinking "Discover" by 10 px)
-     * and measures the label actually shown on each tab.
+     * Option 2 on pills (AMOLED and Glass): equal 3-slot icon centres with zero horizontal shift and symmetric 20dp side padding.
+     * Docked bar keeps equal visual label gaps via [NavSpacing].
      */
     private fun applyNavSpacing() {
         val items = (bottomNav.getChildAt(0) as? android.view.ViewGroup)?.let { m -> (0 until m.childCount).map { m.getChildAt(it) } }.orEmpty()
         if (items.isEmpty()) return
+        val style = PreferenceManager.getDefaultSharedPreferences(this).getString("nav_bar_style", "classic").orEmpty()
+        if (style != "classic") {
+            items.forEach { it.translationX = 0f }
+            return
+        }
         val labeled = bottomNav.labelVisibilityMode != com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED
         val selectedId = bottomNav.selectedItemId
         val widths = items.map { item ->

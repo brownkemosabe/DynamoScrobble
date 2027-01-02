@@ -356,10 +356,10 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Balanced icon and label spacing across every navigation pill style (AMOLED and Liquid Glass).",
+        "Equal icon spacing and symmetric padding on both navigation pill styles (AMOLED and Liquid Glass).",
     )
     val bugFixes = listOf(
-        "Matched inactive and active navigation label sizes, removed the asymmetric pill side inset, and centred icon+label blocks vertically so gaps stay equidistant whichever tab is selected.",
+        "Navigation pills now use equal icon centres with no horizontal shifting, symmetric 8dp side padding, and centred vertical padding (4dp top / 14dp bottom).",
     )
 }
 
