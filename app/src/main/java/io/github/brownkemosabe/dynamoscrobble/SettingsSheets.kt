@@ -356,24 +356,10 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Recommended Artists fills up with artists you have never heard, however long your history is.",
-        "Genre Drift and the radios follow where genres really come from. Each card says why, such as \"Nu Jazz draws on Jazz and Soul\".",
-        "More radios: what you play now and what is next door, in two rows, and Bandcamp pages for your own top genres.",
-        "Covers and artist photos are found by ID, so far fewer are missing or wrong.",
-        "Genres are learned for your whole history, not only for your top artists.",
-        "Add a player from Android's own list. Renamed and modified players are recognised by name.",
-        "A clearer start: a tour with arrows, a step for notification access, help when Android greys it out, and a new How to Use.",
-        "Now says when detection is not connected, and plays made offline are sent without opening the app.",
+        "Balanced icon and label spacing across every navigation pill style (AMOLED and Liquid Glass).",
     )
     val bugFixes = listOf(
-        "A song paused for a while after it was recorded is no longer counted twice.",
-        "Songs under two minutes on repeat count every time, as on other scrobblers.",
-        "Plays are kept when the phone's clock is wrong or a server gives an odd answer.",
-        "Only the player controls of your music apps are read. Android 12 and later never hands over messages.",
-        "A slow service no longer removes a row from Discover, and the page stays where you scrolled.",
-        "Top songs show the record you usually play them from.",
-        "Hidden picks stay hidden in radios and Find Similar.",
-        "Streaming and radio apps are together in Settings, and the tabs are evenly spaced.",
+        "Matched inactive and active navigation label sizes, removed the asymmetric pill side inset, and centred icon+label blocks vertically so gaps stay equidistant whichever tab is selected.",
     )
 }
 

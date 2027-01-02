@@ -2,6 +2,14 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.454] - 2027-01-02 (beta)
+### What's New
+- None in this update.
+
+### Bug Fixes
+- Navigation pills (AMOLED and Liquid Glass) now keep equal horizontal spacing and vertical padding around every icon+label block regardless of which tab is selected.
+- Inactive navigation labels match the active label text size (bold and accent colour mark selection instead of shrinking `"Discover"` by 10 px), and pill side insets are removed so spacing spans the full pill width.
+
 ## [0.453] - 2027-01-02 (first beta)
 ### What's New
 - Recommended Artists fills up with artists you have never heard, however long your history is.

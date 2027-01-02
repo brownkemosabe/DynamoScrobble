@@ -631,6 +631,7 @@ class SettingsActivity : AppCompatActivity() {
                 R.id.nav_trends -> renderTrends()
                 R.id.nav_discover -> onDiscoverTabOpened()
             }
+            bottomNav.post { applyNavSpacing() }
             true
         }
     }
@@ -1336,9 +1337,9 @@ class SettingsActivity : AppCompatActivity() {
         // The chosen tab is told by its coloured icon and bold name alone. Clear, not switched off, so the spacing stays the same.
         bottomNav.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
         // Icon and name together stand in the middle of the bar. The clear space round the icon is taller than the letters' own, so equal
-        // paddings would set the pair 4dp too low.
-        bottomNav.itemPaddingTop = dp(if (showLabels) 5 else 9)
-        bottomNav.itemPaddingBottom = dp(if (showLabels) 13 else 9)
+        // paddings would set the pair too low; 4dp top / 14dp bottom centres icon+label vertically inside the 64dp bar.
+        bottomNav.itemPaddingTop = dp(if (showLabels) 4 else 9)
+        bottomNav.itemPaddingBottom = dp(if (showLabels) 14 else 9)
 
         val lp = bottomNavPillCard.layoutParams as android.widget.FrameLayout.LayoutParams
         val navLp = bottomNav.layoutParams
@@ -1348,6 +1349,7 @@ class SettingsActivity : AppCompatActivity() {
             lp.gravity = android.view.Gravity.BOTTOM
             lp.setMargins(0, 0, 0, 0)
             bottomNavPillCard.layoutParams = lp
+            bottomNav.setPadding(dp(8), 0, dp(8), 0)
             navLp.height = dp(if (showLabels) 64 else 52)
             bottomNav.layoutParams = navLp
             bottomNavDivider.layoutParams = (bottomNavDivider.layoutParams as android.widget.FrameLayout.LayoutParams).apply { bottomMargin = navLp.height }
@@ -1363,6 +1365,8 @@ class SettingsActivity : AppCompatActivity() {
             lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
             lp.setMargins(0, 0, 0, dp(16))
             bottomNavPillCard.layoutParams = lp
+            // Let items span the full pill width so equal spacing never clamps the first tab against a side inset.
+            bottomNav.setPadding(0, 0, 0, 0)
             val fontScale = resources.configuration.fontScale
             navLp.height = if (fontScale > 1.15f) android.view.ViewGroup.LayoutParams.WRAP_CONTENT else dp(if (showLabels) 64 else 50)
             bottomNav.minimumHeight = dp(if (showLabels) 64 else 50)
@@ -1412,18 +1416,34 @@ class SettingsActivity : AppCompatActivity() {
         bottomNav.removeOnLayoutChangeListener(navSpacer)
         bottomNav.addOnLayoutChangeListener(navSpacer)
         bottomNav.requestLayout()
+        bottomNav.post { applyNavSpacing() }
     }
 
     /** Runs after every layout of the bar, so it also follows text size, rotation and a hidden name. */
-    private val navSpacer = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+    private val navSpacer = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyNavSpacing() }
+
+    /**
+     * Keeps equal visual room before, between and after each icon+label block across all bar styles (AMOLED pill, glass pill, docked).
+     * Matches inactive label text size to the active size (bold vs regular distinguishes selection without shrinking "Discover" by 10 px)
+     * and measures the label actually shown on each tab.
+     */
+    private fun applyNavSpacing() {
         val items = (bottomNav.getChildAt(0) as? android.view.ViewGroup)?.let { m -> (0 until m.childCount).map { m.getChildAt(it) } }.orEmpty()
+        if (items.isEmpty()) return
+        val labeled = bottomNav.labelVisibilityMode != com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED
+        val selectedId = bottomNav.selectedItemId
         val widths = items.map { item ->
             val icon = item.findViewById<View>(com.google.android.material.R.id.navigation_bar_item_icon_view)?.width ?: 0
-            // Always the bold name's width: the tabs must not move when another one is chosen.
-            val name = item.findViewById<TextView>(com.google.android.material.R.id.navigation_bar_item_large_label_view)?.takeIf { bottomNav.labelVisibilityMode != com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED }
-            maxOf(icon.toFloat(), name?.let { it.paint.measureText(it.text.toString()) } ?: 0f)
+            val large = item.findViewById<TextView>(com.google.android.material.R.id.navigation_bar_item_large_label_view)
+            val small = item.findViewById<TextView>(com.google.android.material.R.id.navigation_bar_item_small_label_view)
+            if (labeled && large != null && small != null && small.textSize != large.textSize) {
+                small.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, large.textSize)
+            }
+            val shown = if (!labeled) null else if (item.id == selectedId) large else small
+            maxOf(icon.toFloat(), shown?.let { it.paint.measureText(it.text.toString()) } ?: 0f)
         }
-        NavSpacing.shifts(widths, items.sumOf { it.width }.toFloat(), bottomNav.paddingLeft.toFloat()).forEachIndexed { i, x -> items[i].translationX = x }
+        val room = items.sumOf { it.width }.toFloat()
+        NavSpacing.shifts(widths, room, bottomNav.paddingLeft.toFloat()).forEachIndexed { i, x -> items[i].translationX = x }
     }
 
     private var startupDialog: AlertDialog? = null

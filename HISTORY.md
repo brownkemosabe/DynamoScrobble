@@ -94,6 +94,9 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.34 Measure the label actually drawn on navigation pills (v0.454)
+- **Why tabs still looked slightly off after v0.453.** `navSpacer` measured `navigation_bar_item_large_label_view` even for inactive tabs, which shrink under Material 3's default scale (`"Discover"` 143 px active vs 133 px inactive; `"Now"` 70 vs 67 px), leaving 73/78/81/78 px gaps on `Now` and clamping the first tab against the 8dp side inset. Matching inactive label text size to the active size, measuring the shown label, dropping the side inset on pills, and shifting vertical item padding 1dp (4dp top / 14dp bottom) keeps all four horizontal gaps and both vertical margins balanced on both AMOLED and Liquid Glass pills.
+
 ### 1.33 The first beta: find the rule, not the example (v0.453)
 - **A map of sound is not a family tree.** Genre Drift said "Qawwali sits between Folk and Jazz" because a small hand-made chart put the three close together. Every such sentence now comes from the origins each genre's own Wikipedia page states (`GenreRoots`), checked link by link. Lesson: a figure that is fine for sorting can be false as a sentence.
 - **Exclude first, then cut.** Recommended Artists kept the twelve closest names and then removed everyone already heard. On a long history one card was left. Turning the two steps round gave 24.
