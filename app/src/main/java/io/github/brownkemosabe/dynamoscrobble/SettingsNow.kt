@@ -58,8 +58,11 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
     val hasToken = getEffectiveLbToken().isNotBlank()
     val autoWakeEnabled = PlaybackNotificationListener.isEnabled(this)
 
+    val detectionOff = ListenerLink.missing(s, autoWakeEnabled)
+
     val (serviceLabel, serviceTone) = when {
         !hasToken -> "Setup needed" to Tone.WARN
+        detectionOff -> getString(R.string.capture_not_connected) to Tone.WARN
         s.serviceRunning && s.playbackState.contains("PLAYING", ignoreCase = true) ->
             "Scrobbling" to Tone.OK
         s.serviceRunning -> "Listening (Ready)" to Tone.OK
@@ -68,6 +71,7 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
     }
     applyPillStyle(pillServiceState, serviceTone)
     pillServiceState.text = serviceLabel
+    bindDetectionTap(hasToken && detectionOff)
 
     val tokenMsg = s.tokenStatus
     val cachedUser = prefs.getString("verified_username", "").orEmpty().trim()
@@ -123,6 +127,7 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
             artist = liveArtist,
             albumOrTitle = s.currentAlbum.ifBlank { liveTitle },
             discogsToken = SecurePrefs.getSecret(this, "discogs_token"),
+            hints = ArtHints(albumKnown = s.currentAlbum.isNotBlank(), track = liveTitle),
         )
     } else {
         tvPlaybackSource.text = if (autoWakeEnabled) getString(R.string.main_auto_sleep_ready) else getString(R.string.ui_waiting_for_playback)
@@ -193,9 +198,44 @@ internal fun SettingsActivity.renderStatus(s: AppStatusSnapshot) {
     (supportFragmentManager.findFragmentById(R.id.settings) as? SettingsFragment)?.refreshDynamicSummaries()
 }
 
+/** The status line opens Android's notification access page while detection is not connected, and is plain text otherwise. */
+private fun SettingsActivity.bindDetectionTap(on: Boolean) {
+    if (on == pillServiceState.hasOnClickListeners()) return
+    pillServiceState.minHeight = if (on) dp(48) else 0
+    pillServiceState.gravity = android.view.Gravity.CENTER_VERTICAL
+    pillServiceState.setOnClickListener(if (!on) null else View.OnClickListener {
+        PlaybackNotificationListener.askToReconnect(this)
+        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.onFailure {
+            Toast.makeText(this, getString(R.string.ui_open_notification_access_in_an), Toast.LENGTH_SHORT).show()
+        }
+    })
+    pillServiceState.isClickable = on
+    pillServiceState.isFocusable = on
+    if (on) ViewCompat.replaceAccessibilityAction(pillServiceState,
+        androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, getString(R.string.capture_open_access), null)
+}
+
+/** One wait at a time; it ends with the screen that started it. */
+private var listenerWait: kotlinx.coroutines.Job? = null
+
+/** With access granted, gives Android ten seconds to connect the listener, asking once on the way, before the status line says anything. */
+private fun SettingsActivity.waitForListener(accessGranted: Boolean) {
+    val s = ServiceStatusStore.state.value
+    // Access taken away: once it is granted again, the wait starts anew.
+    if (!accessGranted && s.listenerWaitedOut) ServiceStatusStore.update { it.copy(listenerWaitedOut = false) }
+    if (!accessGranted || s.listenerConnected || s.listenerWaitedOut || listenerWait?.isActive == true) return
+    listenerWait = lifecycleScope.launch {
+        delay(ListenerLink.WAIT_MS / 2)
+        if (!ServiceStatusStore.state.value.listenerConnected) PlaybackNotificationListener.askToReconnect(applicationContext)
+        delay(ListenerLink.WAIT_MS / 2)
+        ListenerLink.waitedOut()
+    }
+}
+
 internal fun SettingsActivity.refreshSetupChecklist() {
     val hasToken = getEffectiveLbToken().isNotBlank()
     val hasListener = PlaybackNotificationListener.isEnabled(this)
+    waitForListener(hasListener)
     val hasPerms = hasAudioAndNotificationPermissions()
 
     if (hasToken && hasListener && hasPerms) {
@@ -208,7 +248,7 @@ internal fun SettingsActivity.refreshSetupChecklist() {
     tvSetupSubtitle.text = if (remaining == 1) getString(R.string.ui_1_step_left_to_finish_setup) else getString(R.string.ui_steps_left_takes_less_than_a_m, remaining)
 
     updateSetupStep(hasToken, ivSetupToken, tvSetupTokenDesc, btnSetupToken, getString(R.string.ob_setup_token_desc), "Token saved", "Connect")
-    updateSetupStep(hasListener, ivSetupListener, tvSetupListenerDesc, btnSetupListener, "Needed for auto-sleep & streaming players", "Auto-sleep & player access enabled", "Enable")
+    updateSetupStep(hasListener, ivSetupListener, tvSetupListenerDesc, btnSetupListener, getString(R.string.main_needed_for_auto_sleep_streaming_pl), getString(R.string.walkthrough_hear_done), getString(R.string.main_enable))
     updateSetupStep(
         hasPerms, ivSetupPermissions, tvSetupPermissionsDesc, btnSetupPermissions,
         "Allow notifications & audio tag reading",
@@ -342,7 +382,7 @@ internal fun SettingsActivity.renderNowLiveHistory() {
                 row.findViewWithTag<TextView>(TIME_TAG)?.let { tv -> agoText(nowSec, run.latest.listenedAt).let { if (tv.text.toString() != it) tv.text = it } }
                 row.findViewById<ImageView>(R.id.iv_run_art)?.let {
                     // A search still running is left to finish; restarting it on every tick would mean it never does.
-                    if (it.imageTintList != null && !ArtworkRepository.get(this@renderNowLiveHistory).isLoading(it)) bindNowArt(it, run.latest, dgToken)
+                    if (ArtworkRepository.get(this@renderNowLiveHistory).let { art -> art.isMissingCover(it) && !art.isLoading(it) }) bindNowArt(it, run.latest, dgToken)
                 }
             }
             return@launch

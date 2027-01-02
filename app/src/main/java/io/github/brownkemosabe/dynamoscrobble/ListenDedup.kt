@@ -10,12 +10,14 @@ object ListenDedup {
 
     fun isDuplicate(a: HistoryListenRow, b: HistoryListenRow): Boolean {
         if (a.normArtist != b.normArtist || a.normTitle != b.normTitle) return false
-        return samePlay(a.listenedAt, a.source, b.listenedAt, b.source)
+        return samePlay(a.listenedAt, a.source, b.listenedAt, b.source, maxOf(a.durationMs, b.durationMs))
     }
 
     /** The time rule alone, for two plays already known to be the same song. */
-    fun samePlay(tsA: Long, sourceA: String, tsB: Long, sourceB: String): Boolean {
+    fun samePlay(tsA: Long, sourceA: String, tsB: Long, sourceB: String, durationMs: Long = 0L): Boolean {
         val dt = kotlin.math.abs(tsA - tsB)
-        return dt <= SAME_SOURCE_WINDOW_SEC || (dt <= CROSS_SOURCE_WINDOW_SEC && !sourceA.equals(sourceB, ignoreCase = true))
+        // A short song on repeat is a new play each time, so its window ends before the song does.
+        val own = if (durationMs in 30_000L..133_000L) minOf(SAME_SOURCE_WINDOW_SEC, durationMs / 1000L * 9L / 10L - 1L) else SAME_SOURCE_WINDOW_SEC
+        return dt <= own || (dt <= CROSS_SOURCE_WINDOW_SEC && !sourceA.equals(sourceB, ignoreCase = true))
     }
 }

@@ -17,7 +17,7 @@ See your trends, get recommendations from your own and adjacent tastes, and catc
 
 Free and open source for life. No ads, no subscription, no big company behind it.
 
-It's still in its alpha stage for Android 11+, and it's completely vibecoded, though with a lot of love.
+It's still in its beta stage for Android 11+, and it's completely vibecoded, though with a lot of love.
 
 Cheers - To The Power of Your Music.<br>
 Brown Kemosabe
@@ -50,7 +50,7 @@ The arrows point at the parts worth trying first.
 |---|---|
 | ![A pick, with why it was chosen, Love and On my shelf](docs/screenshots/pick_page.png) | ![Song page: plays, Love and Save](docs/screenshots/song_page.png) |
 
-| Music players to record | Accent colours |
+| Players of your own files | Accent colours |
 |---|---|
 | ![Tick every player you use](docs/screenshots/players.png) | ![Accent colours, three of them high contrast](docs/screenshots/accents.png) |
 
@@ -59,11 +59,11 @@ The arrows point at the parts worth trying first.
 2. **Create a free MetaBrainz account from [listenbrainz.org](https://listenbrainz.org).** DynamoScrobble uses your User Token to log your listens ("scrobble") to ListenBrainz, build your Trends, and recommend new music.
    - **Connect Spotify to ListenBrainz (recommended):** Open [ListenBrainz Music Services](https://listenbrainz.org/settings/music-services/details/) and link your Spotify account so Spotify plays sync server-side without duplicates.
    - **Copy your User Token:** Open **Settings > User Settings** ([listenbrainz.org/settings/](https://listenbrainz.org/settings/)) and copy your **User Token**.
-3. **Follow the in-app walkthrough** (or open **Settings -> Help & Troubleshooting -> How to use** / **Replay guided walkthrough**): tap **Paste Token Now** to save your ListenBrainz User Token. *(Last.fm is optional; Discogs token is optional for deeper genre/style and anniversary data.)*
-4. **Allow Notification Access** when asked. This lets DynamoScrobble detect active players and auto-sleep when idle. Keep default Battery Optimization enabled (or set Unrestricted only if your phone kills long tracks).
+3. **Follow the tour.** Arrows point to each button, and it checks off what is done. It is always under **Settings -> Help, Updates & About -> Replay the tour**, next to **How to use**. *(Last.fm is optional; Discogs token is optional for deeper genre/style and anniversary data.)*
+4. **Allow Notification Access** when asked. Without it nothing is recorded. Only the player controls of your music apps are read, never messages. If Android greys the switch out ("Restricted setting"), open **App info -> ⋮ -> Allow restricted settings**, then try again. Keep default Battery Optimization enabled (or set Unrestricted only if your phone kills long tracks).
 5. **Play a song** for about half its length. It appears under **Recently played** on the **Now** tab. You can also tap **Listening** on the persistent notification to switch between installed local music players.
 
-Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notification Access is enabled, and confirm your player is switched on under **Settings -> Players**.
+Nothing showing up? Check **Settings -> Permissions, Battery & Cache** for Notification Access, and **Settings -> Players & Playback** for your player.
 
 ---
 
@@ -79,7 +79,7 @@ Nothing showing up? Check **Settings -> Permissions & Battery**, verify Notifica
 ## Which players should I switch on?
 | Player | Default | Notes |
 |---|---|---|
-| Your local music player | Always on (no switch) | Poweramp, PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Phonograph, Samsung Music and VLC are recognised at once. Any other music app works too: tick it under **Settings -> Players -> Music players to record**. Tick as many as you like. Each player is recorded under its own name. |
+| Your local music player | Always on (no switch) | Poweramp, PlayerPro, Musicolet, Oto, GoneMAD, Pulsar, BlackPlayer, Neutron, Symfonium, foobar2000, Retro Music, Phonograph, Samsung Music and VLC are recognised at once. Renamed and modified versions are recognised by name. Any other app works too: **Settings -> Players & Playback -> Add a player** opens Android's own list. Add as many as you like. Each player is recorded under its own name. |
 | YouTube Music | On | Scrobbles music tracks. Also watches the regular YouTube app (and Morphe/ReVanced builds) and counts a video only when it is music: a Topic or VEVO channel, or a title that says official audio, video or lyrics. A plain "Artist - Song" title counts only when ListenBrainz or MusicBrainz knows the song. Talks, news, comedy, gaming, live streams, shorts and long mixes are ignored. |
 | TuneIn Radio | On | Filters station callsigns/ads and scrobbles identified songs after 30s on live radio. |
 | Tidal | On | Scrobbles via Tidal (`com.aspiro.tidal`) playback notification and supports Tidal search routing. |

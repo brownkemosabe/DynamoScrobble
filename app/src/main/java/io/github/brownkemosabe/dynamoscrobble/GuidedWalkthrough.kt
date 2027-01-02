@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.doOnNextLayout
 import androidx.preference.PreferenceManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -21,6 +22,9 @@ private data class WalkthroughStep(
     val secondaryAction: (() -> Unit)? = null,
     /** Secondary button simply moves to the next step ("Skip for now"). */
     val secondaryAdvances: Boolean = false,
+    /** Already done: the button says so instead of asking again. */
+    val done: () -> Boolean = { false },
+    val doneLabel: String = "",
 )
 
 internal fun SettingsActivity.launchGuidedWalkthroughIfFirstRun() {
@@ -144,12 +148,11 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
     navRow.addView(skipBtn)
     navRow.addView(nextBtn)
 
-    col.addView(stepBadge)
-    col.addView(titleTv)
-    col.addView(bodyTv)
-    col.addView(actionBtn)
-    col.addView(secondaryBtn)
-    col.addView(privacyCheck)
+    // The words scroll when the text is set large; Skip and Next always stay in reach below them.
+    val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    for (v in listOf(stepBadge, titleTv, bodyTv, actionBtn, secondaryBtn, privacyCheck)) words.addView(v)
+    val scroll = androidx.core.widget.NestedScrollView(this).apply { addView(words) }
+    col.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
     col.addView(navRow)
     card.addView(col)
     host.addView(card)
@@ -158,6 +161,8 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
     var privacyAccepted = prefs.getBoolean("privacy_accepted_v1", false)
 
+    var redraw: () -> Unit = {}
+    var resumeWatch: androidx.lifecycle.DefaultLifecycleObserver? = null
     fun dismissTour() {
         prefs.edit().putBoolean("walkthrough_done_v1", true).apply()
         // A fresh install seeds the update-notes marker here, so the version just installed never
@@ -165,10 +170,11 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         if (UpdateNotesPolicy.shouldSeedOnOnboardingDismiss(fromSandbox, prefs.getString(UpdateNotesPolicy.KEY_LAST_SEEN_VERSION, null))) {
             prefs.edit().putString(UpdateNotesPolicy.KEY_LAST_SEEN_VERSION, AppMeta.VERSION_NAME).apply()
         }
+        resumeWatch?.let { lifecycle.removeObserver(it) }
         decor.removeView(host)
     }
 
-    val steps = listOf(
+    val steps = listOfNotNull(
         WalkthroughStep(
             title = getString(R.string.walkthrough_welcome_title),
             body = getString(R.string.walkthrough_welcome_body),
@@ -178,12 +184,22 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             primaryAction = { showPrivacyPolicySheet() },
         ),
         WalkthroughStep(
+            title = getString(R.string.walkthrough_hear_title),
+            body = getString(R.string.walkthrough_hear_body),
+            targetProvider = { if (cardSetup.visibility == View.VISIBLE) btnSetupListener else null },
+            beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
+            primaryActionLabel = getString(R.string.walkthrough_hear_primary),
+            primaryAction = { openNotificationAccessWithDisclosure() },
+            done = { PlaybackNotificationListener.isEnabled(this) },
+            doneLabel = getString(R.string.walkthrough_hear_done),
+        ),
+        WalkthroughStep(
             title = getString(R.string.walkthrough_player_title),
             body = getString(R.string.walkthrough_player_body),
             targetProvider = { null },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
             primaryActionLabel = getString(R.string.walkthrough_player_choose),
-            primaryAction = { showMusicPlayers { actionBtn.text = getString(R.string.walkthrough_player_chosen, musicPlayersSummary()) } },
+            primaryAction = { pickPlayer { redraw() } },
         ),
         WalkthroughStep(
             title = getString(R.string.ob_wt_lb_title),
@@ -191,9 +207,11 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             targetProvider = { if (cardSetup.visibility == View.VISIBLE) btnSetupToken else pillAccount },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
             primaryActionLabel = getString(R.string.ob_wt_lb_primary),
-            primaryAction = { showConnectTokenSheet(startStep = 1, autoOpen = true) },
+            primaryAction = { showConnectTokenSheet(startStep = 1, autoOpen = true) { redraw() } },
             secondaryActionLabel = getString(R.string.ob_have_token),
-            secondaryAction = { showConnectTokenSheet(startStep = 3) },
+            secondaryAction = { showConnectTokenSheet(startStep = 3) { redraw() } },
+            done = { getEffectiveLbToken().isNotBlank() },
+            doneLabel = getString(R.string.ob_connected),
         ),
         WalkthroughStep(
             title = getString(R.string.ob_wt_dc_title),
@@ -201,9 +219,11 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
             targetProvider = { btnOpenSettings },
             beforeShow = { bottomNav.selectedItemId = R.id.nav_now },
             primaryActionLabel = getString(R.string.ob_wt_dc_primary),
-            primaryAction = { showConnectDiscogsSheet(startStep = 2, autoOpen = true) },
+            primaryAction = { showConnectDiscogsSheet(startStep = 2, autoOpen = true) { redraw() } },
             secondaryActionLabel = getString(R.string.ob_wt_dc_secondary),
             secondaryAdvances = true,
+            done = { SecurePrefs.getSecret(this, "discogs_token").isNotBlank() },
+            doneLabel = getString(R.string.ob_connected),
         ),
         WalkthroughStep(
             title = getString(R.string.walkthrough_trends_title),
@@ -234,13 +254,17 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
         titleTv.text = s.title
         bodyTv.text = s.body
         if (s.primaryActionLabel != null && s.primaryAction != null) {
+            val done = s.done()
             actionBtn.visibility = View.VISIBLE
-            actionBtn.text = s.primaryActionLabel
+            actionBtn.isEnabled = !done
+            actionBtn.text = if (done) s.doneLabel
+                else if (s.title == getString(R.string.walkthrough_player_title) && LocalPlayers.addedApps().isNotEmpty()) getString(R.string.walkthrough_player_chosen, musicPlayersSummary())
+                else s.primaryActionLabel
             actionBtn.setOnClickListener { s.primaryAction.invoke() }
         } else {
             actionBtn.visibility = View.GONE
         }
-        if (s.secondaryActionLabel != null && (s.secondaryAction != null || s.secondaryAdvances)) {
+        if (s.secondaryActionLabel != null && !s.done() && (s.secondaryAction != null || s.secondaryAdvances)) {
             secondaryBtn.visibility = View.VISIBLE
             secondaryBtn.text = s.secondaryActionLabel
             secondaryBtn.setOnClickListener {
@@ -291,13 +315,20 @@ internal fun SettingsActivity.launchGuidedWalkthrough(fromSandbox: Boolean = fal
                 }
             }
             card.layoutParams = lp
+            card.doOnNextLayout { spotlight.pointFrom(card) }
         }
     }
+    redraw = { if (host.isAttachedToWindow) renderStep() }
+    // Back from Android's own screens the step shows at once that it is done.
+    resumeWatch = object : androidx.lifecycle.DefaultLifecycleObserver {
+        override fun onResume(owner: androidx.lifecycle.LifecycleOwner) { if (host.isAttachedToWindow) host.postDelayed({ if (host.isAttachedToWindow) renderStep() }, 300L) }
+    }.also { lifecycle.addObserver(it) }
 
     skipBtn.setOnClickListener { dismissTour() }
     nextBtn.setOnClickListener {
         if (idx < steps.lastIndex) {
             idx++
+            scroll.scrollTo(0, 0)
             renderStep()
         } else {
             dismissTour()

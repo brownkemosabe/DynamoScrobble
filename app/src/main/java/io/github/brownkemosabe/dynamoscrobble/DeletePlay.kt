@@ -90,7 +90,7 @@ internal object DeletePlay {
 /** The plays History shows as this one line: the row itself, the copies folded into it, and those hidden as second copies. */
 internal fun DynamoDbHelper.samePlays(row: HistoryListenRow): List<HistoryListenRow> {
     val near = nearbyPlays(row).filter {
-        it.id == row.id || (it.normArtist == row.normArtist && ListenDedup.samePlay(row.listenedAt, row.source, it.listenedAt, it.source) && abs(row.listenedAt - it.listenedAt) <= DeletePlay.window(row))
+        it.id == row.id || (it.normArtist == row.normArtist && ListenDedup.samePlay(row.listenedAt, row.source, it.listenedAt, it.source, row.durationMs) && abs(row.listenedAt - it.listenedAt) <= DeletePlay.window(row))
     }
     val hidden = PlayCopies.together(readableDatabase, row.id, row.listenedAt) - near.map { it.id }.toSet()
     if (hidden.isEmpty()) return near

@@ -79,17 +79,37 @@ object HistoryKinds {
      */
     const val CURRENT_PREFIX = "wiki9_"
     /**
-     * Name used to look up a cover. Events from the music day list carry no artist of their own (the title stands in), so guessing a cover
-     * from it can show the wrong record. Without a real image or a person, the card keeps its plain placeholder.
+     * Name used to look up a cover. Bare events from the music day list carry no artist of their own (the title stands in),
+     * so guessing a cover from them can show the wrong record. Releases/concerts whose real artist was parsed are safe to look up.
      */
     fun coverArtist(pick: DiscoveryPick): String =
-        if (pick.entityType == "history" && pick.imageUrl.isBlank() && pick.kind != "Birthday" && pick.kind != "Death") "" else pick.artist
+        if (pick.entityType == "history" && pick.imageUrl.isBlank() && pick.kind != "Birthday" && pick.kind != "Death" &&
+            (pick.artist.isBlank() || pick.artist.equals(pick.title, ignoreCase = true))
+        ) "" else pick.artist
+
+    private val QUOTED_NAME = Regex("[\"\u201C]([^\"\u201C\u201D]{2,60})[\"\u201D]")
+    private val RELEASE_KIND = Regex("\\b(?:single|song|album|LP|EP|soundtrack|mixtape|compilation)\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * True when a release entry is about a single: '"Superwoman" single released by ...'. The word nearest the title decides, so
+     * 'releases "X", the first single from the album "Y"' is a single and '"Y", an album with the hit single "X"' is not.
+     */
+    fun isSingle(pick: DiscoveryPick): Boolean {
+        val text = pick.editorialDetail.ifBlank { pick.reason }
+        if (pick.entityType != "history" || typeLabel(text) != "Anniversary") return false
+        val title = TrackNormalizer.albumKey(pick.title)
+        val at = QUOTED_NAME.findAll(text).firstOrNull { TrackNormalizer.albumKey(it.groupValues[1].trim().trimEnd(',', ';', ':')) == title }?.range ?: return false
+        // Words inside a title ("Single Ladies") say nothing about what was released.
+        val words = QUOTED_NAME.replace(text) { " ".repeat(it.value.length) }
+        val nearest = RELEASE_KIND.findAll(words).minByOrNull { if (it.range.first > at.last) it.range.first - at.last else at.first - it.range.last } ?: return false
+        return nearest.value.equals("single", true) || nearest.value.equals("song", true)
+    }
 
     /** A person's page title without its disambiguation ("JoJo (singer)" becomes "JoJo"), so tag and genre lookups find them. */
     fun personName(title: String): String = title.replace(Regex("\\s*\\([^)]*\\)\\s*$"), "").trim()
 
     /** Entries from the music-only day source (onthisday.com/music). Bump the number when its parsing rules change. */
-    const val OTD_PREFIX = "otd3_"
+    const val OTD_PREFIX = "otd6_"
     fun isCurrent(cacheKey: String): Boolean = cacheKey.startsWith(CURRENT_PREFIX) || cacheKey.startsWith(OTD_PREFIX)
 
     /** Page that an entry came from, so a card can open its source: the day page for music-site entries, the article for Wikipedia. */
@@ -179,6 +199,48 @@ object OnThisDayMusic {
         else -> ""
     }
 
+    private val RELEASED_BY = Regex("\\breleased\\s+by\\s+([^;:(]+)", RegexOption.IGNORE_CASE)
+    private val BY_AFTER_QUOTED = Regex("\"[^\"]{2,60}\"\\s+by\\s+([^;:(]+)", RegexOption.IGNORE_CASE)
+    private val SUBJECT_VERB = Regex("^(\\p{Lu}[^;:\"]{1,45}?)\\s+(?:releases?|performs?|opens?\\s+a\\s+tour)\\b")
+
+    private val LABEL_WORD = Regex("\\b(?:records?|recordings|(?:sony|universal|warner|bmg) music|warner bros)\\b", RegexOption.IGNORE_CASE)
+    private val LABELS = setOf("sony", "bmg", "emi", "rca", "rca victor", "mca", "cbs", "columbia", "capitol", "atlantic", "decca", "parlophone",
+        "motown", "polydor", "island", "def jam", "geffen", "elektra", "virgin", "stax", "sub pop", "blue note", "verve")
+    private fun isLabel(name: String) = LABEL_WORD.containsMatchIn(name) || name.split('/').any { it.trim().lowercase(java.util.Locale.US) in LABELS }
+
+    private val STARTS_WITH_WHEN = Regex("^(?:in|on|at|after|before|during|for|with|from)\\s", RegexOption.IGNORE_CASE)
+    private val LAST_OF_LIST = Regex("^(?:\\p{Lu}\\S*(?:\\s+\\p{Lu}\\S*){0,2}\\s+)?(?:&|and)\\s+\\p{Lu}\\S*")
+    private val ONE_OF_LIST = Regex("^\\p{Lu}\\S*(?:\\s+\\p{Lu}\\S*){0,2}$")
+
+    /** "Crosby, Stills, Nash & Young" whole; "Prince, his fifth" is Prince. Blank for "Tyler, the Creator", which may be a name or a remark. */
+    private fun beforeComma(s: String): String {
+        val parts = s.split(",").map { it.trim() }
+        for (i in 1 until parts.size) {
+            if (LAST_OF_LIST.containsMatchIn(parts[i])) return if (STARTS_WITH_WHEN.containsMatchIn(s)) "" else (parts.take(i + 1)).joinToString(", ")
+            if (!ONE_OF_LIST.matches(parts[i])) break
+        }
+        return if (parts.size > 1 && Regex("^the\\s+\\p{Lu}\\S*$").matches(parts[1])) "" else parts[0]
+    }
+
+    /** Where, when and how, after a name: "in 1971", "on June 3", "in the US", "on vinyl", "and their band". "Men at Work" and "Alice in Chains" stay whole. */
+    private val AFTER_NAME = Regex(
+        "\\s+(?:(?:in|at|on|for|with)\\s+(?:\\d|(?:January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|" +
+            "US|USA|UK|U\\.S|U\\.K|NYC|America|Britain|England|Europe|Japan|Germany|France|Canada|Australia|London|New York|Los Angeles|San Francisco|Chicago|Nashville)\\b|\\p{Ll})|and\\s+(?:their|his|her)\\s+\\p{Ll}|released\\s).*$")
+    private val AT_THE_NAME = Regex("\\sat\\s+the\\s+\\p{Lu}")
+
+    /** Extracts a real artist name from standard onthisday.com sentence shapes, or "" when ambiguous. A record label is not an artist. */
+    private fun extractArtist(text: String): String {
+        fun name(raw: String): String = raw.trim().trimEnd('.', ',')
+            .takeIf { it.length in 2..48 && !it.equals("the", true) && !isLabel(it) }.orEmpty()
+        /** "Panic! at the Disco" or a band at a venue: the words cannot tell. */
+        fun afterBy(shape: Regex): String = shape.find(text)?.groupValues?.get(1)?.let { beforeComma(it) }
+            ?.let { if (AT_THE_NAME.containsMatchIn(it)) "" else name(it.replace(AFTER_NAME, "")) }.orEmpty()
+        return afterBy(RELEASED_BY).ifBlank { afterBy(BY_AFTER_QUOTED) }.ifBlank {
+            // The verb ends the name here, so nothing is cut off; a comma is fine only inside a list of names.
+            SUBJECT_VERB.find(text)?.groupValues?.get(1)?.takeIf { beforeComma(it) == it.trim() }?.let { name(it) }.orEmpty()
+        }
+    }
+
     /**
      * Concerts and album/single releases only, newest first. Generic trivia, awards and stage openings/closings are dropped
      * so every card represents a real music release or performance.
@@ -194,15 +256,18 @@ object OnThisDayMusic {
             val yearsAgo = if (year > 1900 && curYear > year) curYear - year else 0
             val kindLabel = label(text, yearsAgo)
             if (kindLabel.isEmpty()) return@mapNotNull null
-            val title = QUOTED.find(text)?.groupValues?.get(1) ?: text.take(60).substringBeforeLast(' ', text.take(60))
+            val quoted = QUOTED.find(text)?.groupValues?.get(1)?.trim()?.trimEnd(',', ';', ':')
+            val title = (quoted ?: text.take(60).substringBeforeLast(' ', text.take(60))).trim().trimEnd(',', ';', ':')
+            val parsedArtist = extractArtist(text)
+            val isRelease = kindLabel.startsWith("Released", true)
             MusicHistoryEvent(
                 eventDate = mmDd,
                 cacheKey = "${HistoryKinds.OTD_PREFIX}events_${year}|${title.take(28)}",
                 title = title,
                 subtitle = "$year \u2022 $kindLabel: $text",
                 entityType = "history",
-                artist = title,
-                album = "",
+                artist = parsedArtist.ifBlank { title },
+                album = if (isRelease && quoted != null && parsedArtist.isNotBlank()) title else "",
                 year = year,
                 imageUrl = "",
                 sourceLabel = "$year \u2022 $kindLabel",

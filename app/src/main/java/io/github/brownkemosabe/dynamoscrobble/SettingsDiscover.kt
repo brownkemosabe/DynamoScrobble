@@ -97,7 +97,7 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
         entityType = if (pick.entityType == "artist") "artist" else "album",
         artist = HistoryKinds.coverArtist(pick),
         albumOrTitle = pick.album.ifBlank { pick.title },
-        directUrl = pick.imageUrl,
+        directUrl = directCover(pick),
         discogsToken = dgToken,
         hints = coverHints(pick),
     )
@@ -349,6 +349,23 @@ internal fun SettingsActivity.showLinerNotesSheet(pick: DiscoveryPick) {
     }
     // A saved record is removed from the saved list, not hidden.
     if (pick.lane != TOP_ALBUMS_LANE && pick.lane != "Listening List") root.addView(dismissBtn)
+    if (pick.entityType == "artist") {
+        // Photos on Wikimedia Commons are free to use with credit: this opens the page that names the photographer and the licence.
+        val credit = TextView(this).apply {
+            setText(R.string.photo_credit); textSize = 11f; setTextColor(getColor(R.color.app_text_secondary)); visibility = View.GONE
+            minHeight = dp(48); gravity = android.view.Gravity.CENTER
+        }
+        root.addView(credit)
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(SHEET_SETTLE_MS)
+            repeat(4) {
+                val page = withContext(Dispatchers.IO) { ArtworkRepository.get(this@showLinerNotesSheet).photoCredit(pick.artist) }
+                if (!dialog.isShowing || isFinishing || isDestroyed) return@launch
+                if (page != null) { credit.visibility = View.VISIBLE; credit.setOnClickListener { openWebLink(page) }; return@launch }
+                kotlinx.coroutines.delay(1_500L) // the photo may still be on its way
+            }
+        }
+    }
     showScrollableSheet(dialog, root)
 }
 
@@ -409,6 +426,12 @@ private fun SettingsActivity.dropCard(key: String): Boolean {
     return found
 }
 
+/** The status line with the real number of saved records. */
+private suspend fun SettingsActivity.showDiscoverStatus() {
+    val saved = withContext(Dispatchers.IO) { db.getListeningList().size }
+    if (!discoverRefreshing && !isFinishing && !isDestroyed) tvDiscoverStatus.text = discoverStatusText(saved)
+}
+
 /** Updates the Save buttons already on screen. Rebuilding the whole tab for one tap made it stutter. */
 private fun SettingsActivity.showSavedState(key: String, saved: Boolean) {
     if (selectedDiscoverFilter == "Listening List") { renderDiscoverCards(); return }
@@ -425,7 +448,7 @@ private fun SettingsActivity.showSavedState(key: String, saved: Boolean) {
 }
 
 internal fun SettingsActivity.showSubgenreDeepDiveSheet(genreLabel: String) {
-    val nearby = tagEngine.findNearbyEnaoGenres(genreLabel, limit = 4)
+    val nearby = GenreRoots.relatives(genreLabel).map { DriftSuggestion.display(it) }
     val dialog = BottomSheetDialog(this)
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -583,7 +606,7 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
     discoverFocusJob = lifecycleScope.launch {
         val (picks, seedGenre) = withContext(Dispatchers.IO) {
             val known = runCatching { db.getArtistPlayCounts().filterValues { it >= 3 }.keys }.getOrDefault(emptySet())
-            val found = discoveryEngine.generateArtistDeepDivePicks(artist, lbToken, known)
+            val found = withoutHidden(discoveryEngine.generateArtistDeepDivePicks(artist, lbToken, known))
             val tagsMap = runCatching { db.getAllArtistTagsMap() }.getOrDefault(emptyMap())
             val canonGenres = runCatching { DailyPicksStore.canon(this@diveDeeperOnArtist).first.associate { DailyPicker.artistKey(it.name) to it.genre } }.getOrDefault(emptyMap())
             val resolved = CardGenre.of(
@@ -600,7 +623,7 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
             enterDiscoverFocus("Similar to $artist", picks, seedGenre)
         } else {
             Toast.makeText(this@diveDeeperOnArtist, getString(R.string.ui_no_additional_matches_for, artist), Toast.LENGTH_SHORT).show()
-            tvDiscoverStatus.text = discoverStatusText(0)
+            showDiscoverStatus()
         }
     }
 }
@@ -609,7 +632,9 @@ internal fun SettingsActivity.diveDeeperOnArtist(artist: String) {
 private const val FIRST_COVERS_MS = 6_000L
 
 private const val RADIO_ROW = "radio_row"
-private const val RADIO_BANDCAMP_BTN = "radio_bandcamp_btn"
+private const val RADIO_NOW = "radio_now"
+private const val RADIO_NEAR = "radio_near"
+private const val RADIO_BANDCAMP = "radio_bandcamp"
 
 /** Quiet tonal chip matching the app's 8dp control language for external Bandcamp genre links. */
 private fun SettingsActivity.bandcampChip(
@@ -638,26 +663,30 @@ private fun SettingsActivity.bandcampChip(
         setOnClickListener { openWebLink(url) }
     }
 
-/** Radio buttons: two genres of the moment and up to three next door. Drawn empty, then filled by [refreshRadios]. */
+/** Radios in two rows that scroll sideways: what is being played, then what is next door. Drawn empty, then filled by [refreshRadios]. */
 internal fun SettingsActivity.addRadios(fallbackGenre: String = "") {
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    fun chipRow(name: String) = android.widget.HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        clipToPadding = false
+        visibility = View.GONE
+        addView(com.google.android.material.chip.ChipGroup(context).apply { tag = name; isSingleLine = true; chipSpacingHorizontal = dp(8) })
+    }
+    fun label(id: Int, size: Float, strong: Boolean) = TextView(this).apply {
+        setText(id)
+        textSize = size
+        setTextColor(getColor(if (strong) R.color.app_text_primary else R.color.app_text_secondary))
+        if (strong) typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) else setPadding(0, dp(2), 0, dp(4))
+    }
     discoverCardsContainer.addView(LinearLayout(this).apply {
         tag = RADIO_ROW
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        addView(TextView(context).apply {
-            text = getString(R.string.radio_title)
-            textSize = 16f
-            setTextColor(getColor(R.color.app_text_primary))
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-        })
-        addView(TextView(context).apply { text = getString(R.string.radio_about); textSize = 14f; setTextColor(getColor(R.color.app_text_secondary)); setPadding(0, dp(2), 0, dp(4)) })
-        addView(com.google.android.material.chip.ChipGroup(context))
-        addView(bandcampChip("", "", includeGenre = true).apply {
-            tag = RADIO_BANDCAMP_BTN
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
-        })
+        addView(label(R.string.radio_title, 16f, true))
+        addView(label(R.string.radio_about, 14f, false))
+        addView(chipRow(RADIO_NOW))
+        addView(chipRow(RADIO_NEAR))
+        addView(chipRow(RADIO_BANDCAMP))
         setPadding(0, dp(12), 0, dp(8))
     })
     refreshRadios(fallbackGenre)
@@ -666,43 +695,43 @@ internal fun SettingsActivity.addRadios(fallbackGenre: String = "") {
 /** Offers the radios that fit the latest plays. Nothing is redrawn while the choice stays the same. */
 internal fun SettingsActivity.refreshRadios(fallbackGenre: String = "") {
     val row = discoverCardsContainer.findViewWithTag<LinearLayout>(RADIO_ROW) ?: return
+    // What was shown last stands at once, so a redraw does not open and close a gap in the page.
+    if (lastRadioChoices.isNotEmpty()) drawRadios(row, lastRadioChoices, fallbackGenre)
     lifecycleScope.launch {
         val choices = withContext(Dispatchers.IO) { runCatching { discoveryEngine.radioChoices() }.getOrDefault(emptyList()) }
-        val group = row.getChildAt(2) as com.google.android.material.chip.ChipGroup
-        val bcBtn = row.findViewWithTag<com.google.android.material.chip.Chip>(RADIO_BANDCAMP_BTN)
-        val bcGenre = choices.firstOrNull { BandcampRecs.discoverGenreUrl(it.label) != null }?.label
-            ?: fallbackGenre.takeIf { BandcampRecs.discoverGenreUrl(it) != null }.orEmpty()
-        if (isFinishing || isDestroyed || (group.tag == choices && bcBtn?.tag == bcGenre)) return@launch
-        group.tag = choices
+        if (isFinishing || isDestroyed) return@launch
+        lastRadioChoices = choices
+        drawRadios(row, choices, fallbackGenre)
+    }
+}
+
+private fun SettingsActivity.drawRadios(row: LinearLayout, choices: List<RadioChoice>, fallbackGenre: String) {
+    fun fill(name: String, items: List<Any>, make: (Any) -> View) {
+        val group = row.findViewWithTag<com.google.android.material.chip.ChipGroup>(name) ?: return
+        val shelf = group.parent as View
+        if (shelf.tag == items) return
+        shelf.tag = items
         group.removeAllViews()
-        val showRadios = if (choices.isNotEmpty()) View.VISIBLE else View.GONE
-        row.getChildAt(0).visibility = showRadios
-        row.getChildAt(1).visibility = showRadios
-        group.visibility = showRadios
-        row.visibility = if (choices.isNotEmpty() || bcGenre.isNotBlank()) View.VISIBLE else View.GONE
-        for (c in choices) group.addView(com.google.android.material.chip.Chip(this@refreshRadios).apply {
-            text = getString(if (c.near) R.string.radio_near else R.string.radio_now, c.label)
-            setOnClickListener {
-                val token = getEffectiveLbToken()
-                if (token.isBlank()) { openListenBrainzAccount(); return@setOnClickListener }
-                val dg = SecurePrefs.getSecret(this@refreshRadios, "discogs_token")
-                openDriftFocus(getString(R.string.radio_name, c.label), c.label) { discoveryEngine.generateTagRadio(c.tag, token, dg, c.near) }
-            }
-        })
-        if (bcBtn != null) {
-            bcBtn.tag = bcGenre
-            val bcUrl = BandcampRecs.discoverGenreUrl(bcGenre)
-            if (bcUrl != null) {
-                bcBtn.visibility = View.VISIBLE
-                bcBtn.text = getString(R.string.bc_explore_genre_for, bcGenre)
-                bcBtn.contentDescription = "Discover independent $bcGenre music on Bandcamp (opens externally)"
-                bcBtn.setOnClickListener { openWebLink(bcUrl) }
-            } else {
-                bcBtn.visibility = View.GONE
-                bcBtn.setOnClickListener(null)
-            }
+        items.forEach { group.addView(make(it)) }
+        shelf.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+    }
+    fun radio(c: RadioChoice) = com.google.android.material.chip.Chip(this@drawRadios).apply {
+        text = getString(if (c.near) R.string.radio_near else R.string.radio_now, c.label)
+        setOnClickListener {
+            val token = getEffectiveLbToken()
+            if (token.isBlank()) { openListenBrainzAccount(); return@setOnClickListener }
+            val dg = SecurePrefs.getSecret(this@drawRadios, "discogs_token")
+            openDriftFocus(getString(R.string.radio_name, c.label), c.label) { discoveryEngine.generateTagRadio(c.tag, token, dg, c.near) }
         }
     }
+    val (near, now) = choices.partition { it.near }
+    fill(RADIO_NOW, now) { radio(it as RadioChoice) }
+    fill(RADIO_NEAR, near) { radio(it as RadioChoice) }
+    // The listener's own top genres, each with its own Bandcamp page; the ones next door only when those are fewer than two.
+    fill(RADIO_BANDCAMP, BandcampRecs.topGenres(now.map { it.label }, near.map { it.label } + fallbackGenre)) { g ->
+        bandcampChip(g as String, BandcampRecs.discoverGenreUrl(g).orEmpty())
+    }
+    row.visibility = if (choices.isNotEmpty() || fallbackGenre.isNotBlank()) View.VISIBLE else View.GONE
 }
 
 private fun SettingsActivity.openDriftFocus(label: String, bandcampGenre: String = "", load: suspend () -> List<DiscoveryPick>) {
@@ -711,12 +740,12 @@ private fun SettingsActivity.openDriftFocus(label: String, bandcampGenre: String
     Toast.makeText(this, "Loading $label. This can take half a minute.", Toast.LENGTH_SHORT).show()
     discoverFocusJob?.cancel()
     discoverFocusJob = lifecycleScope.launch {
-        val picks = withContext(Dispatchers.IO) { load() }
+        val picks = withoutHidden(withContext(Dispatchers.IO) { load() })
         if (isFinishing || isDestroyed) return@launch
         if (picks.isNotEmpty()) enterDiscoverFocus(label, picks, bandcampGenre)
         else {
             Toast.makeText(this@openDriftFocus, getString(R.string.ui_no_matches_for_right_now, label), Toast.LENGTH_SHORT).show()
-            tvDiscoverStatus.text = discoverStatusText(0)
+            showDiscoverStatus()
         }
     }
 }
@@ -754,7 +783,7 @@ internal fun SettingsActivity.exploreTagInDiscover(tag: String, label: String) {
         }
         else if (own.isEmpty()) {
             Toast.makeText(this@exploreTagInDiscover, getString(if (online) R.string.ui_no_matches_for_right_now else R.string.ui_connect_listenbrainz_or_discog_2, label), Toast.LENGTH_SHORT).show()
-            tvDiscoverStatus.text = discoverStatusText(0)
+            showDiscoverStatus()
         }
     }
 }
@@ -774,7 +803,7 @@ internal fun DynamoDbHelper.ownMusicIn(tag: String): List<DiscoveryPick> {
 }
 
 /** Bump whenever pick generation, tagging or display rules change (15: removed Bandcamp MB lane and page scraping; 14: v0.452 schema; 13: spoken audio never seeds a pick; 12: no Discogs images; 11: genres on musician cards; 10: music-site entries and source links; 9: entry type label on Today in Music History cards; 8: stricter Today in Music History, drops saved picks built by the old filter; 7: plain-English history labels, event dates, new-release dates, daily reasons; 6: genres on history and artist picks, capped birthdays, daily picks; 5: source-free pick text, whole-sentence notes). */
-internal const val DISCOVER_CACHE_SCHEMA = 15
+internal const val DISCOVER_CACHE_SCHEMA = 16
 
 /** [stamp] = false keeps the old "generated at" time (hiding one pick must not make old picks look fresh). */
 internal fun SettingsActivity.saveDiscoverPicks(picks: List<DiscoveryPick>, stamp: Boolean = true) {
@@ -927,6 +956,9 @@ internal suspend fun SettingsActivity.prepareEverything() {
         else if (discoverCardsContainer.childCount == 0 && cachedDiscoveryPicks.isNotEmpty()) renderDiscoverCards()
     }
     if (tabTrends.visibility != View.VISIBLE && lastTrendsRender == null) { kotlinx.coroutines.delay(1_200L); renderTrends() }
+    // Last, and a few requests at a time: genres for the artists in the history that have none yet. The background job goes on from there.
+    kotlinx.coroutines.delay(4_000L)
+    withContext(Dispatchers.IO) { runCatching { GenreFiller(this@prepareEverything, db).run(maxRequests = 4) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it } }
 }
 
 /** The order covers are seen in: the first cards of every row, then the next ones. */
@@ -954,7 +986,9 @@ private suspend fun SettingsActivity.loadCovers(picks: List<DiscoveryPick>) = ko
                 val p = picks.getOrNull(next.getAndIncrement()) ?: break
                 val type = if (p.entityType == "artist") "artist" else "album"
                 val name = p.album.ifBlank { p.title }
-                runCatching { repo.resolveBitmap(repo.buildCacheKey(type, p.artist, name), type, p.artist, name, p.imageUrl, token, coverHints(p)) }
+                val by = HistoryKinds.coverArtist(p)
+                if (by.isBlank() && p.imageUrl.isBlank()) continue
+                runCatching { repo.resolveBitmap(repo.buildCacheKey(type, by, name), type, by, name, directCover(p), token, coverHints(p)) }
                     .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             }
         }
@@ -975,10 +1009,12 @@ internal suspend fun SettingsActivity.loadDiscoverPicksIfNeeded() {
 }
 
 private fun coverHints(p: DiscoveryPick) =
-    ArtHints(p.spotifyUri, p.recordingMbid, albumKnown = p.album.isNotBlank() || p.entityType == "album", track = if (p.recordingMbid.isNotBlank() || p.entityType == "track") p.title else "")
+    ArtHints(p.spotifyUri, p.recordingMbid, albumKnown = p.album.isNotBlank() || p.entityType == "album", track = if (p.recordingMbid.isNotBlank() || p.entityType == "track") p.title else "", single = HistoryKinds.isSingle(p), sleeveUrl = p.imageUrl.takeIf(PickSleeves::isSleeve).orEmpty())
+
+private fun directCover(p: DiscoveryPick) = if (PickSleeves.isSleeve(p.imageUrl)) "" else p.imageUrl
 
 internal fun SettingsActivity.discoverSignature(): Int =
-    cachedDiscoveryPicks.hashCode() * 31 + selectedDiscoverFilter.hashCode()
+    (cachedDiscoveryPicks.hashCode() * 31 + selectedDiscoverFilter.hashCode()) * 31 + db.savedVersion.get().toInt()
 
 /** Status line text: "Updated just now - 86 picks - 2 saved". */
 internal fun SettingsActivity.discoverStatusText(savedCount: Int): String =
@@ -1097,7 +1133,8 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
             }
             if (isFinishing || isDestroyed) return@launch
             // Read again: a pick hidden while this search ran stays hidden.
-            val shown = withoutHidden(picks)
+            val shown = withoutHidden(if (deepCutsOnly) picks else RefreshPolicy.keepRows(picks, keepable(lbUser)))
+            PreferenceManager.getDefaultSharedPreferences(this@refreshDiscoverPicks).edit().putString(PICKS_USER, lbUser).apply()
             cachedDiscoveryPicks = shown
             warmCovers(shown)
             saveDiscoverPicks(shown, stamp = !deepCutsOnly)
@@ -1115,15 +1152,26 @@ internal fun SettingsActivity.refreshDiscoverPicks(forceNetwork: Boolean) {
     }
 }
 
+private const val PICKS_USER = "discover_picks_user"
+
+/** Old cards that may stand in for a row that did not arrive: no Discogs data, which may be shown for six hours only, and nothing made for another account. */
+private fun SettingsActivity.keepable(user: String): List<DiscoveryPick> {
+    val sameUser = user.isNotBlank() && PreferenceManager.getDefaultSharedPreferences(this).getString(PICKS_USER, "") == user
+    return cachedDiscoveryPicks.filter { it.discogsMasterId <= 0L && (sameUser || it.lane !in setOf("Weekly Gems", "Listeners Like You")) }
+}
+
 internal fun SettingsActivity.renderDiscoverCards() {
     renderDiscoverJob?.cancel()
     // The focus view only exists on "All". Any other filter means the user went back to the normal feed.
     if (discoverCustomPicks && selectedDiscoverFilter != "All") { discoverFocusPicks = emptyList(); discoverFocusLabel = ""; discoverFocusBandcampGenre = "" }
     // Remember where the user is (vertical position and each carousel's position) so a rebuild does not jump to the top.
     val sameFilter = lastRenderedDiscoverFilter == selectedDiscoverFilter
-    val keepY = if (sameFilter) tabDiscover.scrollY else 0
+    var keepY = 0
     val carouselStates = HashMap<String, android.os.Parcelable>()
-    if (sameFilter) {
+    // Read at the moment the old cards go: the listener may have scrolled on while the new ones were being prepared.
+    fun rememberPlace() {
+        if (!sameFilter) return
+        keepY = tabDiscover.scrollY
         for (i in 0 until discoverCardsContainer.childCount) {
             val v = discoverCardsContainer.getChildAt(i)
             val rv = v.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rv_crate_carousel) ?: continue
@@ -1162,7 +1210,9 @@ internal fun SettingsActivity.renderDiscoverCards() {
         val artRepo = ArtworkRepository.get(this@renderDiscoverCards)
         if (!discoverRefreshing) tvDiscoverStatus.text = discoverStatusText(savedList.size)
         lastDiscoverSig = discoverSignature()
+        rememberPlace()
         discoverCardsContainer.removeAllViews()
+        if (!sameFilter) tabDiscover.scrollTo(0, 0)
 
         if (selectedDiscoverFilter == "Loved") { addMarkList(Marks.HEARTS); return@launch }
         if (selectedDiscoverFilter == "Shelf") { addMarkList(Marks.SHELF); return@launch }
@@ -1184,7 +1234,15 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 bindLaneBadge(card.findViewById(R.id.tv_pick_lane), "Listening List")
                 card.findViewById<TextView>(R.id.tv_pick_reason).text = PickText.scrubSources(item.sourceHint).ifBlank { getString(R.string.ui_saved) }
                 card.findViewById<TextView>(R.id.tv_pick_title).text = item.title
-                card.findViewById<TextView>(R.id.tv_pick_artist).text = item.artist
+                val artistTv = card.findViewById<TextView>(R.id.tv_pick_artist)
+                if (item.artist.trim().equals(item.title.trim(), ignoreCase = true)) {
+                    val g = genreOf(DiscoveryPick(artist = item.artist, title = item.title, album = item.album, lane = "Listening List", reason = "", entityType = "artist"))
+                    artistTv.text = g
+                    artistTv.visibility = if (g.isBlank()) View.GONE else View.VISIBLE
+                } else {
+                    artistTv.text = item.artist
+                    artistTv.visibility = if (item.artist.isBlank()) View.GONE else View.VISIBLE
+                }
                 artRepo.bindArtwork(
                     imageView = card.findViewById(R.id.iv_pick_art),
                     scope = lifecycleScope,
@@ -1280,8 +1338,11 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 rv.adapter = crateAdapter
             }
 
+            var carouselIdx = 0
             suspend fun addCarousel(title: String, subtitle: String, items: List<DiscoveryPick>) {
                 if (items.isEmpty()) return
+                val prefetchCount = if (carouselIdx < 3) 6 else 2 // prioritize visible top rows before flooding cover gates
+                carouselIdx++
                 val sec = layoutInflater.inflate(R.layout.item_crate_section, discoverCardsContainer, false)
                 sec.findViewById<TextView>(R.id.tv_crate_section_title).text = title
                 sec.findViewById<TextView>(R.id.tv_crate_section_sub).text = subtitle
@@ -1292,7 +1353,7 @@ internal fun SettingsActivity.renderDiscoverCards() {
                 if (aboutItems.isNotEmpty()) lifecycleScope.launch {
                     for (p in aboutItems) { if (isFinishing || isDestroyed) break; runCatching { fetchAboutText(p, dgToken) } }
                 }
-                items.take(6).forEach { p -> // the first screenful loads at once; the rest load as the row is scrolled
+                items.take(prefetchCount).forEach { p -> // first screenful loads at once; lower rows load lazily on scroll
                     artRepo.prefetch(
                         scope = lifecycleScope,
                         entityType = if (p.entityType == "artist") "artist" else "album",
@@ -1384,7 +1445,8 @@ internal fun SettingsActivity.renderDiscoverCards() {
             addCarousel("Recommended Artists", "New to you, drawn from recent and long-time favourites and your own music", byLane["Recommended Artists"].orEmpty())
             addCarousel("Albums Worth Hearing", "Recommended albums you haven't scrobbled yet", byLane["Albums Worth Hearing"].orEmpty())
             addCarousel("Because You Listen", seedSubtitle(byLane["Builds On"].orEmpty(), "Artists and tracks close to what you play"), byLane["Builds On"].orEmpty())
-            addCarousel("New Releases", "New releases from artists you play or follow", byLane["Fresh"].orEmpty())
+            addCarousel("New Releases", if (PreferenceManager.getDefaultSharedPreferences(this@renderDiscoverCards).getString("verified_username", "").isNullOrBlank()) "Just out, from all kinds of music"
+                else "New releases from artists you play or follow", byLane["Fresh"].orEmpty())
             val driftPicks = byLane["Genre Drift"].orEmpty()
             addCarousel("Genre Drift", driftSubtitle(driftPicks), driftPicks)
             addRadios(driftPicks.flatMap { it.genres }.firstOrNull { BandcampRecs.discoverGenreUrl(it) != null }.orEmpty())
@@ -1421,21 +1483,33 @@ internal fun SettingsActivity.renderDiscoverCards() {
             if (selectedDiscoverFilter != "All") card.findViewById<View>(R.id.tv_pick_lane).visibility = View.GONE
             card.findViewById<TextView>(R.id.tv_pick_reason).text = PickText.scrubSources(TextFix.line(pick.reason))
             card.findViewById<TextView>(R.id.tv_pick_title).text = pick.title
-            card.findViewById<TextView>(R.id.tv_pick_artist).text = if (pick.entityType == "history") {
-                // Type, genre and year ("Birthday • Soul & R&B • 1939"); the name is already the title.
-                listOf(pick.kind, pick.genres.firstOrNull().orEmpty().ifBlank { genreOf(pick) }, pick.year).filter { it.isNotBlank() }.joinToString(" • ")
-            } else buildString {
-                append(pick.artist)
-                if (pick.year.isNotBlank()) append(" • ${pick.year}")
-                if (pick.styles.isNotEmpty()) append(" • ${pick.styles.take(2).joinToString(", ")}")
+            val artistTv = card.findViewById<TextView>(R.id.tv_pick_artist)
+            artistTv.text = when {
+                pick.entityType == "history" -> {
+                    // Type, genre and year ("Birthday • Soul & R&B • 1939"); the name is already the title.
+                    listOf(pick.kind, pick.genres.firstOrNull().orEmpty().ifBlank { genreOf(pick) }, pick.year).filter { it.isNotBlank() }.joinToString(" • ")
+                }
+                pick.entityType == "artist" && pick.artist.trim().equals(pick.title.trim(), ignoreCase = true) -> {
+                    // Show genre/styles instead of repeating the artist's own name under the title.
+                    listOfNotNull(
+                        pick.genres.firstOrNull().orEmpty().ifBlank { genreOf(pick) }.takeIf { it.isNotBlank() },
+                        pick.styles.take(2).joinToString(", ").takeIf { it.isNotBlank() },
+                    ).distinct().joinToString(" • ")
+                }
+                else -> buildString {
+                    append(pick.artist)
+                    if (pick.year.isNotBlank()) append(" • ${pick.year}")
+                    if (pick.styles.isNotEmpty()) append(" • ${pick.styles.take(2).joinToString(", ")}")
+                }
             }
+            artistTv.visibility = if (artistTv.text.isBlank()) View.GONE else View.VISIBLE
             artRepo.bindArtwork(
                 imageView = card.findViewById(R.id.iv_pick_art),
                 scope = lifecycleScope,
                 entityType = if (pick.entityType == "artist") "artist" else "album",
                 artist = HistoryKinds.coverArtist(pick),
                 albumOrTitle = pick.album.ifBlank { pick.title },
-                directUrl = pick.imageUrl,
+                directUrl = directCover(pick),
                 discogsToken = dgToken,
                 hints = coverHints(pick),
             )
@@ -1490,12 +1564,19 @@ internal fun SettingsActivity.renderDiscoverCards() {
     }
     renderDiscoverJob = job
     job.invokeOnCompletion { cause ->
-        // Always restore visibility, even when a newer render cancelled this one.
+        // Always restore visibility when this job is the latest render, respecting system animation settings.
         discoverCardsContainer.post {
-            discoverCardsContainer.animate().alpha(1f).translationY(0f).setDuration(180)
-                .setInterpolator(androidx.interpolator.view.animation.FastOutSlowInInterpolator()).start()
+            if (renderDiscoverJob !== job) return@post
+            if (!DesignMotion.animationsEnabled(this@renderDiscoverCards)) {
+                discoverCardsContainer.animate().cancel()
+                discoverCardsContainer.alpha = 1f
+                discoverCardsContainer.translationY = 0f
+            } else {
+                discoverCardsContainer.animate().alpha(1f).translationY(0f).setDuration(180)
+                    .setInterpolator(androidx.interpolator.view.animation.FastOutSlowInInterpolator()).start()
+            }
         }
-        if (cause == null) tabDiscover.post { tabDiscover.scrollTo(0, keepY) }
+        if (cause == null && renderDiscoverJob === job && keepY > 0) tabDiscover.post { tabDiscover.scrollTo(0, keepY) }
     }
 }
 
@@ -1703,7 +1784,9 @@ private class DiscoverCrateAdapter(
         val lines = mutableListOf<String>()
         // The year, and for history what kind of entry it is. The section title already says "Artists" or "Albums".
         if (!isArtist) listOf(pick.year.trim(), pick.kind.takeIf { pick.entityType == "history" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" \u2022 ").takeIf { it.isNotBlank() }?.let { lines.add(it) }
-        if (pick.entityType == "history") {
+        if (pick.lane == "Genre Drift") {
+            lines.add(PickText.scrubSources(pick.reason)) // why this genre is here matters more than how many people own the record
+        } else if (pick.entityType == "history") {
             PickText.historyCardGenre(genre).takeIf { it.isNotBlank() }?.let { lines.add(it) }
             PickText.historyBlurb(pick.reason, pick.title).takeIf { it.isNotBlank() }?.let { lines.add(it) }
         } else {
@@ -1779,7 +1862,7 @@ private class DiscoverCrateAdapter(
             entityType = if (isArtist) "artist" else "album",
             artist = HistoryKinds.coverArtist(pick),
             albumOrTitle = pick.album.ifBlank { pick.title },
-            directUrl = pick.imageUrl,
+            directUrl = directCover(pick),
             discogsToken = discogsToken,
             hints = coverHints(pick),
         )
@@ -1924,51 +2007,99 @@ internal fun android.app.Activity.openWebLink(url: String): Boolean {
 /** Credits & Licences: services, artwork, libraries and the licence, in separate sections. */
 internal fun SettingsActivity.showCreditsSheet() {
     val dialog = BottomSheetDialog(this)
+    val accent = currentAccentColor()
+    val cardAlt = getColor(R.color.app_card_alt)
+    val stroke = getColor(R.color.app_stroke)
+    val textPrimary = getColor(R.color.app_text_primary)
+    val textSecondary = getColor(R.color.app_text_secondary)
+
+    fun roundedCard() = android.graphics.drawable.GradientDrawable().apply {
+        setColor(cardAlt)
+        cornerRadius = dp(14).toFloat()
+        setStroke(dp(1), stroke)
+    }
+
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(18), dp(20), dp(24))
+        setPadding(dp(20), dp(20), dp(20), dp(26))
         setBackgroundColor(getColor(R.color.app_card))
     }
     fun heading(t: String) = TextView(this).apply {
         text = t.uppercase(Locale.US)
-        setTextColor(getColor(R.color.app_accent))
-        textSize = 12f
+        setTextColor(accent)
+        textSize = 11.5f
         letterSpacing = 0.08f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
-        setPadding(0, dp(20), 0, dp(6))
+        setPadding(dp(4), dp(18), dp(4), dp(8))
     }
     fun body(t: String) = TextView(this).apply {
         text = t
-        setTextColor(getColor(R.color.app_text_primary))
-        textSize = 14f
-        setLineSpacing(0f, 1.15f)
+        setTextColor(textSecondary)
+        textSize = 13.5f
+        setLineSpacing(dp(2).toFloat(), 1.2f)
+        background = roundedCard()
+        setPadding(dp(16), dp(12), dp(16), dp(12))
     }
-    /** "Name" in bold, then what it provides and its terms, on one bullet row. */
-    fun row(r: CreditsData.Row) = TextView(this).apply {
-        val sb = android.text.SpannableStringBuilder("\u2022  ")
-        val start = sb.length
-        sb.append(r.name)
-        sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (r.provides.isNotBlank()) sb.append(" \u2013 ").append(r.provides)
-        if (r.terms.isNotBlank()) sb.append(" \u2013 ").append(r.terms)
-        text = sb
-        setTextColor(getColor(R.color.app_text_primary))
-        textSize = 14f
-        setLineSpacing(0f, 1.15f)
-        setPadding(0, 0, 0, dp(8))
+    fun insetDivider() = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            marginStart = dp(16); marginEnd = dp(16)
+        }
+        setBackgroundColor(stroke)
+    }
+    fun creditRow(r: CreditsData.Row) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(11), dp(16), dp(11))
+        addView(TextView(context).apply {
+            text = r.name
+            setTextColor(textPrimary)
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        if (r.provides.isNotBlank()) {
+            addView(TextView(context).apply {
+                text = r.provides
+                setTextColor(textSecondary)
+                textSize = 12.5f
+                setLineSpacing(dp(1).toFloat(), 1.15f)
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
+        if (r.terms.isNotBlank()) {
+            addView(TextView(context).apply {
+                text = r.terms
+                setTextColor(textSecondary)
+                textSize = 11.5f
+                alpha = 0.85f
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+    }
+    fun groupCard(rows: List<CreditsData.Row>) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedCard()
+        rows.forEachIndexed { idx, r ->
+            if (idx > 0) addView(insetDivider())
+            addView(creditRow(r))
+        }
     }
     root.addView(TextView(this).apply {
         text = getString(R.string.credits_title)
-        setTextColor(getColor(R.color.app_text_primary))
+        setTextColor(textPrimary)
         textSize = 20f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(0, 0, 0, dp(2))
+    })
+    root.addView(TextView(this).apply {
+        text = "Open data, services, and open-source libraries"
+        setTextColor(textSecondary)
+        textSize = 13f
     })
     root.addView(heading(getString(R.string.credits_h_data)))
-    CreditsData.SERVICES.forEach { root.addView(row(it)) }
+    root.addView(groupCard(CreditsData.SERVICES))
     root.addView(heading(getString(R.string.credits_h_art)))
     root.addView(body(CreditsData.ARTWORK))
     root.addView(heading(getString(R.string.credits_h_libs)))
-    CreditsData.LIBRARIES.forEach { root.addView(row(it)) }
+    root.addView(groupCard(CreditsData.LIBRARIES))
     root.addView(heading(getString(R.string.credits_h_licence)))
     root.addView(body(CreditsData.LICENCE))
     val full = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -1991,6 +2122,19 @@ internal fun SettingsActivity.openNotificationAccessWithDisclosure() {
             runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.onFailure {
                 Toast.makeText(this, getString(R.string.ui_open_notification_access_in_an), Toast.LENGTH_SHORT).show()
             }
+        }
+        .setNegativeButton(android.R.string.cancel, null)
+        // Android 13 and later block this switch for apps that were not installed from a store, and say so only after a tap.
+        .apply { if (Build.VERSION.SDK_INT >= 33) setNeutralButton(R.string.ui_notif_access_blocked) { _, _ -> showBlockedAccessHelp() } }
+        .show()
+}
+
+private fun SettingsActivity.showBlockedAccessHelp() {
+    AlertDialog.Builder(this)
+        .setTitle(R.string.ui_notif_blocked_title)
+        .setMessage(R.string.ui_notif_blocked_body)
+        .setPositiveButton(R.string.ui_notif_blocked_open) { _, _ ->
+            runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) }
         }
         .setNegativeButton(android.R.string.cancel, null)
         .show()

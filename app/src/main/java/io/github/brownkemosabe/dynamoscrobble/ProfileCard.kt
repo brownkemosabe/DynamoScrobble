@@ -163,7 +163,7 @@ private fun SettingsActivity.profileCard(p: ListeningProfile, token: String, sam
     }
     p.obsession?.takeIf { sameDay }?.let { o ->
         val art = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(12) } }
-        ArtworkRepository.get(this).bindArtwork(art, lifecycleScope, "album", o.artist, o.album.ifBlank { o.title }, discogsToken = token)
+        ArtworkRepository.get(this).bindArtwork(art, lifecycleScope, "album", o.artist, o.album.ifBlank { o.title }, discogsToken = token, hints = ArtHints(albumKnown = o.album.isNotBlank(), track = o.title))
         body.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(14), 0, 0)

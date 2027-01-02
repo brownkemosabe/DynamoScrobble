@@ -41,5 +41,9 @@ class RateGate(private val minIntervalMs: Long, private val clock: () -> Long = 
 object ServiceGates {
     val MUSICBRAINZ = RateGate(1_100L)
     val DISCOGS = RateGate(1_050L)
+    /** ListenBrainz asks each app for no more than one call a second. Look-ups and radios share this; sending plays never waits for them. */
+    val LISTENBRAINZ = RateGate(1_050L)
+    /** Its experimental service is another server with its own count. */
+    val LISTENBRAINZ_LABS = RateGate(1_050L)
     val MUSIC_MAP = RateGate(3_000L)
 }

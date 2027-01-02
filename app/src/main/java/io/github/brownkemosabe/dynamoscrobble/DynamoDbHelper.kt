@@ -114,6 +114,32 @@ data class MusicHistoryEvent(
     val genre: String = "",
 )
 
+/**
+ * Reads page after page until one comes back with fewer than [size] rows. [page] gets the key of the last row read (null at first) and
+ * returns how many rows it read and the key of its last one. One long grouped or sorted cursor starts over for every window it fills.
+ */
+internal inline fun <K : Any> eachPage(size: Int, page: (after: K?) -> Pair<Int, K?>) {
+    var after: K? = null
+    while (true) {
+        val (read, last) = page(after)
+        if (read < size || last == null || last == after) return
+        after = last
+    }
+}
+
+/** One value worked out from a table and kept until the table's version moves. */
+internal class VersionedMemo<V : Any>(private val version: () -> Long) {
+    @Volatile private var kept: Pair<Long, V>? = null
+
+    fun get(read: () -> V): V {
+        kept?.let { if (it.first == version()) return it.second }
+        return synchronized(this) {
+            val now = version() // before reading, so a write during the read is not missed
+            kept?.takeIf { it.first == now }?.second ?: read().also { kept = now to it }
+        }
+    }
+}
+
 class DynamoDbHelper private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
 
@@ -122,6 +148,14 @@ class DynamoDbHelper private constructor(context: Context) :
 
     /** Moves on with every play added, changed or removed, so every figure on screen knows when it is out of date. Starts anew with the app. */
     val historyVersion = kotlinx.coroutines.flow.MutableStateFlow(System.currentTimeMillis())
+    /** Moves with every record saved or taken off the Listening List, from whatever screen. */
+    val savedVersion = java.util.concurrent.atomic.AtomicLong(0L)
+    val tagsVersion = java.util.concurrent.atomic.AtomicLong(0L)
+    /** Artists looked up without finding a genre. No figure changes, so the page is not drawn again, but they must not be asked for again. */
+    private val tagsLookedUp = java.util.concurrent.atomic.AtomicLong(0L)
+    /** Moves on when a MusicBrainz id was saved that changes no figure. Only links, covers and "is this the same song" depend on it. */
+    internal val idsVersion = java.util.concurrent.atomic.AtomicLong(0L)
+    private val tagsMemo = VersionedMemo<Map<String, ArtistTagsEntry>> { tagsVersion.get() * 1_000_000L + tagsLookedUp.get() }
     private val appContext = context.applicationContext
     private val leftOut by lazy { LeftOutPlays(appContext, ::getAppState, { k, v -> putAppState(k, v) }, ::historyChanged) }
 
@@ -585,7 +619,8 @@ class DynamoDbHelper private constructor(context: Context) :
                         val existingSource = c.getString(1)
                         val existingTs = c.getLong(2)
                         val sameSource = existingSource.equals(item.source, ignoreCase = true)
-                        val applicableWindow = if (sameSource) dedupWindowSec else maxOf(180L, (item.durationMs / 1000L) + 30L)
+                        // A song shorter than the window can really have been played again inside it.
+                        val applicableWindow = if (sameSource) (if (!endStamped && item.durationMs in 30_000L..133_000L) minOf(dedupWindowSec, item.durationMs / 1000L * 9L / 10L - 1L) else dedupWindowSec) else maxOf(180L, (item.durationMs / 1000L) + 30L)
                         if (kotlin.math.abs(existingTs - item.listenedAt) <= applicableWindow) {
                             exists = true
                             val existingMbid = c.getString(3)
@@ -630,11 +665,11 @@ class DynamoDbHelper private constructor(context: Context) :
                     val rowId = db.insertWithOnConflict("scrobble_history", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
                     if (rowId > 0L) {
                         inserted += 1
-                        db.delete(
+                        if (db.delete(
                             "listening_list",
                             "norm_artist = ? AND norm_title = ? AND added_at <= ?",
                             arrayOf(item.normArtist, item.normTitle, item.listenedAt.toString()),
-                        )
+                        ) > 0) savedVersion.incrementAndGet()
                     }
                 }
             }
@@ -750,12 +785,19 @@ class DynamoDbHelper private constructor(context: Context) :
     fun playedKeys(): Pair<HashSet<String>, HashSet<String>> {
         val tracks = HashSet<String>()
         val albums = HashSet<String>()
-        readableDatabase.rawQuery("SELECT DISTINCT norm_artist, norm_title, album FROM scrobble_history", null).use { c ->
+        // Songs come straight from the index, page by page; albums are asked for on their own, so no song is read once per album.
+        eachPage<Pair<String, String>>(3_000) { after ->
+            readableDatabase.rawQuery("SELECT DISTINCT norm_artist, norm_title FROM scrobble_history ${if (after == null) "" else "WHERE (norm_artist, norm_title) > (?, ?) "}" +
+                "ORDER BY norm_artist, norm_title LIMIT 3000", after?.let { arrayOf(it.first, it.second) }).use { c ->
+                var last = after
+                while (c.moveToNext()) { last = c.getString(0) to c.getString(1); tracks.add(last.first + "|" + last.second) }
+                c.count to last
+            }
+        }
+        readableDatabase.rawQuery("SELECT DISTINCT norm_artist, album FROM scrobble_history WHERE album <> ''", null).use { c ->
             while (c.moveToNext()) {
-                val a = c.getString(0)
-                tracks.add(a + "|" + c.getString(1))
-                val alb = c.getString(2).orEmpty()
-                if (alb.isNotBlank()) albums.add(a + "|" + TrackNormalizer.normalizeTitle(alb))
+                val alb = c.getString(1).orEmpty()
+                if (alb.isNotBlank()) albums.add(c.getString(0) + "|" + TrackNormalizer.normalizeTitle(alb))
             }
         }
         return tracks to albums
@@ -862,22 +904,25 @@ class DynamoDbHelper private constructor(context: Context) :
         ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
     }
 
-    fun historyBounds(sourceFilter: String? = null, searchQuery: String = ""): Triple<Int, Long, Long> {
+    /** [stop] ends the search early; it then throws OperationCanceledException. */
+    fun historyBounds(sourceFilter: String? = null, searchQuery: String = "", stop: android.os.CancellationSignal? = null): Triple<Int, Long, Long> {
         val (whereClause, args) = buildHistoryFilterClause(sourceFilter, searchQuery)
         readableDatabase.rawQuery(
             "SELECT COUNT(*), COALESCE(MIN(listened_at), 0), COALESCE(MAX(listened_at), 0) FROM scrobble_history WHERE $whereClause",
-            args.toTypedArray(),
+            args.toTypedArray(), stop,
         ).use { c ->
             return if (c.moveToFirst()) Triple(c.getInt(0), c.getLong(1), c.getLong(2)) else Triple(0, 0L, 0L)
         }
     }
 
+    /** [stop] ends the search early; it then throws OperationCanceledException. */
     fun queryHistoryPageKeyset(
         beforeTs: Long?,
         beforeId: Long?,
         sourceFilter: String? = null,
         searchQuery: String = "",
         limit: Int = 200,
+        stop: android.os.CancellationSignal? = null,
     ): List<HistoryListenRow> {
         val (filterSql, filterArgs) = buildHistoryFilterClause(sourceFilter, searchQuery)
         val args = mutableListOf<String>()
@@ -905,7 +950,7 @@ class DynamoDbHelper private constructor(context: Context) :
             ORDER BY listened_at DESC, id DESC
             LIMIT ?
             """.trimIndent(),
-            args.toTypedArray(),
+            args.toTypedArray(), stop,
         ).use { c ->
             return readHistoryRows(c)
         }
@@ -1032,23 +1077,92 @@ class DynamoDbHelper private constructor(context: Context) :
     }
 
     /** Empties the derived artist-tag cache (it is rebuilt from open sources). */
-    fun clearArtistTags() { writableDatabase.delete("artist_tags_cache", null, null) }
+    fun clearArtistTags() { writableDatabase.delete("artist_tags_cache", null, null); tagsVersion.incrementAndGet() }
 
     fun upsertArtistTags(entry: ArtistTagsEntry) {
-        val cv = ContentValues().apply {
-            put("norm_artist", entry.normArtist)
-            put("display_artist", entry.displayArtist)
-            put("tags_json", JSONArray(entry.tags).toString())
-            put("genres_json", JSONArray(entry.genres).toString())
-            if (entry.enaoX != null) put("enao_x", entry.enaoX) else putNull("enao_x")
-            if (entry.enaoY != null) put("enao_y", entry.enaoY) else putNull("enao_y")
-            put("enao_cluster", entry.enaoCluster)
-            put("updated_at", entry.updatedAt)
-        }
-        writableDatabase.insertWithOnConflict("artist_tags_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        writableDatabase.insertWithOnConflict("artist_tags_cache", null, tagValues(entry), SQLiteDatabase.CONFLICT_REPLACE)
+        tagsVersion.incrementAndGet()
     }
 
-    fun getAllArtistTagsMap(): Map<String, ArtistTagsEntry> {
+    private fun tagValues(entry: ArtistTagsEntry) = ContentValues().apply {
+        put("norm_artist", entry.normArtist)
+        put("display_artist", entry.displayArtist)
+        put("tags_json", JSONArray(entry.tags).toString())
+        put("genres_json", JSONArray(entry.genres).toString())
+        if (entry.enaoX != null) put("enao_x", entry.enaoX) else putNull("enao_x")
+        if (entry.enaoY != null) put("enao_y", entry.enaoY) else putNull("enao_y")
+        put("enao_cluster", entry.enaoCluster)
+        put("updated_at", entry.updatedAt)
+    }
+
+    /** A few recordings of an artist from the history, the most played first. */
+    fun recordingsOf(normArtist: String, limit: Int = 5): List<String> {
+        val out = ArrayList<String>()
+        readableDatabase.rawQuery("SELECT recording_mbid FROM scrobble_history WHERE norm_artist = ? AND length(recording_mbid) = 36 GROUP BY recording_mbid ORDER BY COUNT(*) DESC LIMIT CAST(? AS INTEGER)",
+            arrayOf(normArtist, limit.toString())).use { c -> while (c.moveToNext()) out.add(c.getString(0)) }
+        return out
+    }
+
+    /** An artist in the history whose genres are not known, with a recording they are credited on. */
+    data class ArtistToLearn(val normArtist: String, val artist: String, val recordingMbid: String)
+
+    /**
+     * Most played first. An artist once found to have no genre is asked about again after a month; the ones marked so before this
+     * lookup by id existed are asked about once more.
+     */
+    fun artistsWithoutGenres(nowSec: Long, limit: Int): List<ArtistToLearn> {
+        leftOutIds()
+        val first = getAppState(GENRES_BY_ID_SINCE)?.toLongOrNull() ?: nowSec.also { putAppState(GENRES_BY_ID_SINCE, it.toString()) }
+        val out = ArrayList<ArtistToLearn>()
+        readableDatabase.rawQuery(
+            """
+            SELECT scrobble_history.norm_artist, artist, recording_mbid, COUNT(*) AS n, MAX(listened_at)
+            FROM scrobble_history LEFT JOIN artist_tags_cache t ON t.norm_artist = scrobble_history.norm_artist
+            WHERE length(recording_mbid) = 36 AND scrobble_history.norm_artist <> '' AND ${LeftOutPlays.COUNTS}
+              AND (t.norm_artist IS NULL OR (t.tags_json = '[]' AND t.updated_at < CAST(? AS INTEGER)))
+            GROUP BY scrobble_history.norm_artist ORDER BY n DESC LIMIT CAST(? AS INTEGER)
+            """.trimIndent(),
+            arrayOf(maxOf(first, nowSec - 30L * 86_400L).toString(), limit.toString()),
+        ).use { c -> while (c.moveToNext()) out.add(ArtistToLearn(c.getString(0), c.getString(1).orEmpty(), c.getString(2))) }
+        return out
+    }
+
+    /** Adds genres for artists that have none. Genres already known are never replaced. Moves [tagsVersion] once. */
+    fun addArtistGenres(rows: List<ArtistTagsEntry>) {
+        if (rows.isEmpty()) return
+        val w = writableDatabase
+        w.beginTransaction()
+        try {
+            for (e in rows) {
+                val cv = tagValues(e)
+                if (w.update("artist_tags_cache", cv, "norm_artist = ? AND tags_json = '[]'", arrayOf(e.normArtist)) == 0) {
+                    w.insertWithOnConflict("artist_tags_cache", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+                }
+            }
+            w.setTransactionSuccessful()
+        } finally {
+            w.endTransaction()
+        }
+        if (rows.any { it.tags.isNotEmpty() }) tagsVersion.incrementAndGet() else tagsLookedUp.incrementAndGet()
+    }
+
+    /**
+     * The play of a song that carries the record it is usually heard on. A service can file one song under a film or a collection;
+     * the record it was played from most is the one its cover should show. Null when no play names a record.
+     */
+    fun usualRecord(artist: String, title: String): HistoryListenRow? {
+        val of = arrayOf(TrackNormalizer.normalizeArtist(artist), TrackNormalizer.normalizeTitle(title))
+        // The newest play of each record, with how often the song was played from it. Equal counts go to the newer one.
+        readableDatabase.rawQuery(
+            "SELECT $ROW_COLUMNS, COUNT(*) AS n, MAX(listened_at) AS last FROM scrobble_history " +
+                "WHERE norm_artist = ? AND norm_title = ? AND album <> '' GROUP BY lower(album) ORDER BY n DESC, last DESC LIMIT 1", of,
+        ).use { c -> return if (c.moveToFirst()) readHistoryRow(c) else null }
+    }
+
+    /** Every stored artist with its tags. One copy is shared by all who ask until a tag changes, so it can only be read. */
+    fun getAllArtistTagsMap(): Map<String, ArtistTagsEntry> = tagsMemo.get { java.util.Collections.unmodifiableMap(readArtistTags()) }
+
+    private fun readArtistTags(): Map<String, ArtistTagsEntry> {
         val out = mutableMapOf<String, ArtistTagsEntry>()
         readableDatabase.rawQuery(
             "SELECT norm_artist, display_artist, tags_json, genres_json, enao_x, enao_y, enao_cluster, updated_at FROM artist_tags_cache",
@@ -1096,6 +1210,7 @@ class DynamoDbHelper private constructor(context: Context) :
             put("notes", notes)
         }
         writableDatabase.insertWithOnConflict("listening_list", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        savedVersion.incrementAndGet()
     }
 
     /** Saves a whole playlist; songs already on the list stay as they are. Returns how many were added. */
@@ -1113,6 +1228,7 @@ class DynamoDbHelper private constructor(context: Context) :
 
     fun removeFromListeningList(id: Long) {
         writableDatabase.delete("listening_list", "id = ?", arrayOf(id.toString()))
+        savedVersion.incrementAndGet()
     }
 
     fun isInListeningList(artist: String, title: String): Boolean {
@@ -1246,6 +1362,15 @@ class DynamoDbHelper private constructor(context: Context) :
 
     fun clearNegativeArtworkMisses() {
         writableDatabase.delete("artwork_cache", "status = ?", arrayOf("MISS"))
+    }
+
+    /** Removes the album covers that came from a lookup by song, and names them. */
+    fun takeSongLookupSleeves(): List<String> {
+        val where = "entity_type = 'album' AND release_date = '' AND image_url LIKE 'https://coverartarchive.org/release/%-250.jpg'"
+        val keys = ArrayList<String>()
+        readableDatabase.rawQuery("SELECT cache_key FROM artwork_cache WHERE $where", null).use { c -> while (c.moveToNext()) keys.add(c.getString(0)) }
+        if (keys.isNotEmpty()) writableDatabase.delete("artwork_cache", where, null)
+        return keys
     }
 
     fun clearAllArtworkCache() {
@@ -1430,13 +1555,21 @@ class DynamoDbHelper private constructor(context: Context) :
         return out
     }
 
-    /** Records ids found for a track on every history row of it that has none; rows that already have ids are left alone. */
+    /**
+     * Records ids found for a track on every history row of it that has none; rows that already have ids are left alone. The figures are
+     * only out of date when the id can change one: a release groups albums, and an id can bring back a video or a play from a talk app.
+     */
     fun writeBackMbids(artist: String, title: String, recordingMbid: String, releaseMbid: String): Int {
         if (recordingMbid.isBlank()) return 0
         val na = TrackNormalizer.normalizeArtist(artist); val nt = TrackNormalizer.normalizeTitle(title)
         val cv = ContentValues().apply { put("recording_mbid", recordingMbid); if (releaseMbid.isNotBlank()) put("release_mbid", releaseMbid) }
-        return writableDatabase.update("scrobble_history", cv, "norm_artist = ? AND norm_title = ? AND recording_mbid = ''", arrayOf(na, nt)).also { if (it > 0) historyChanged() }
+        return writableDatabase.update("scrobble_history", cv, "norm_artist = ? AND norm_title = ? AND recording_mbid = ''", arrayOf(na, nt))
+            .also { if (it > 0) { if (releaseMbid.isNotBlank() || idDecides(na)) historyChanged() else idsVersion.incrementAndGet() } }
     }
+
+    /** Asked for the whole artist: one matched song makes every play of a channel music. */
+    private fun idDecides(normArtist: String): Boolean = readableDatabase.rawQuery("SELECT DISTINCT source, spotify_uri FROM scrobble_history WHERE norm_artist = ?", arrayOf(normArtist))
+        .use { c -> while (c.moveToNext()) if (MusicRule.idDecides(c.getString(0), c.getString(1))) return true; false }
 
     fun getDismissedPickKeys(): Set<String> {
         val out = HashSet<String>()
@@ -1636,6 +1769,9 @@ class DynamoDbHelper private constructor(context: Context) :
         const val LOCAL_FILTER = "local players"
         private const val DB_NAME = "dynamoscrobble.db"
         private const val DB_VERSION = 8
+        private const val GENRES_BY_ID_SINCE = "genres.by_id.since"
+        private const val ROW_COLUMNS = "id, source, artist, title, album, norm_artist, norm_title, duration_ms, listened_at, recording_mbid, release_mbid, " +
+            "spotify_uri, genres_json, pillar, theme, loved"
         private const val APP_STATE_DDL =
             "CREATE TABLE IF NOT EXISTS app_state (" +
             "state_key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT NULL DEFAULT 0)"

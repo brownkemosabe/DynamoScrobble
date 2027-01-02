@@ -47,7 +47,7 @@ internal fun SettingsActivity.playlistFromTrends() {
         range > 0 -> getString(R.string.pl_last_days, range)
         else -> getString(R.string.main_all_time)
     }
-    preparePlaylist(getString(R.string.pl_top_songs, period), getString(R.string.pl_top_about)) { PlaylistMaker.best(db.songTotals(since, until)) }
+    preparePlaylist(getString(R.string.pl_top_songs, period), getString(R.string.pl_top_about)) { db.onUsualRecords(PlaylistMaker.best(db.songTotals(since, until))) }
 }
 
 private fun SettingsActivity.preparePlaylist(name: String, about: String, make: (Long) -> List<PlaylistTrack>) {

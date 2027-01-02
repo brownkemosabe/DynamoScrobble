@@ -150,7 +150,7 @@ class LastFmClient(
             executeCancellable(req) { resp ->
                 val body = resp.body?.string().orEmpty()
                 val json = runCatching { JSONObject(body) }.getOrNull()
-                val errCode = json?.optInt("error", 0) ?: 0
+                val errCode = json?.optInt("error", 0) ?: 0 // 0: no answer from Last.fm itself, such as an error page on the way
                 if (resp.isSuccessful && errCode == 0) {
                     SubmitResult.Success
                 } else if (errCode in listOf(4, 9, 10, 14, 26)) {
@@ -158,7 +158,7 @@ class LastFmClient(
                 } else if (errCode in listOf(11, 16, 29) || resp.code >= 500 || resp.code == 429) {
                     // Temporary service error / rate limit: keep queued and retry later.
                     SubmitResult.RetryableError(resp.code, json?.optString("message", body.take(120)) ?: "HTTP ${resp.code}")
-                } else if (errCode != 0 || resp.code in 400..499) {
+                } else if (errCode != 0) {
                     // Any other Last.fm error (invalid params, bad signature, ...) will never succeed on retry.
                     SubmitResult.ClientRejected(resp.code, json?.optString("message", body.take(120)) ?: "HTTP ${resp.code}")
                 } else {

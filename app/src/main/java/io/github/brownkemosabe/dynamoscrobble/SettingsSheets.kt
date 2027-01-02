@@ -199,8 +199,11 @@ internal fun SettingsActivity.showHowToUseSheet() {
     val dialog = BottomSheetDialog(this)
     val view = layoutInflater.inflate(R.layout.sheet_how_to_use, null)
     view.findViewById<MaterialButton>(R.id.btn_howto_lb_token)?.setOnClickListener {
-        openWebLink(getString(R.string.listenbrainz_settings_url))
+        dialog.dismiss(); pillAccount.post { showListenBrainzAccount() }
     }
+    view.findViewById<MaterialButton>(R.id.btn_howto_access)?.setOnClickListener { openNotificationAccessWithDisclosure() }
+    view.findViewById<MaterialButton>(R.id.btn_howto_players)?.setOnClickListener { dialog.dismiss(); pillAccount.postDelayed({ showMusicPlayers() }, 360L) }
+    view.findViewById<MaterialButton>(R.id.btn_howto_tour)?.setOnClickListener { dialog.dismiss(); launchGuidedWalkthrough(fromSandbox = true) }
     view.findViewById<MaterialButton>(R.id.btn_howto_lb_services)?.setOnClickListener {
         openWebLink("https://listenbrainz.org/settings/music-services/details/")
     }
@@ -353,12 +356,24 @@ internal data class UpdateNotes(val whatsNew: List<String>, val bugFixes: List<S
 /** Release notes for the version that is installed now. Kept in step with AppMeta.VERSION_NAME. */
 internal object BundledUpdateNotes {
     val whatsNew = listOf(
-        "Bandcamp scrobbling is built in and on by default, with a Bandcamp filter in History and search routing in Play.",
-        "Discover independent music on Bandcamp buttons in genre sheets, Genre Drift/Radios, and Find Similar open that genre directly in your browser.",
+        "Recommended Artists fills up with artists you have never heard, however long your history is.",
+        "Genre Drift and the radios follow where genres really come from. Each card says why, such as \"Nu Jazz draws on Jazz and Soul\".",
+        "More radios: what you play now and what is next door, in two rows, and Bandcamp pages for your own top genres.",
+        "Covers and artist photos are found by ID, so far fewer are missing or wrong.",
+        "Genres are learned for your whole history, not only for your top artists.",
+        "Add a player from Android's own list. Renamed and modified players are recognised by name.",
+        "A clearer start: a tour with arrows, a step for notification access, help when Android greys it out, and a new How to Use.",
+        "Now says when detection is not connected, and plays made offline are sent without opening the app.",
     )
     val bugFixes = listOf(
-        "ListenBrainz setup now opens listenbrainz.org, explains why your User Token is needed (scrobbling, Trends and new music recommendations), and guides you to create a MetaBrainz account and copy it from Settings > User Settings.",
-        "Updated How to Use and sign-in error guidance to match Settings > User Settings.",
+        "A song paused for a while after it was recorded is no longer counted twice.",
+        "Songs under two minutes on repeat count every time, as on other scrobblers.",
+        "Plays are kept when the phone's clock is wrong or a server gives an odd answer.",
+        "Only the player controls of your music apps are read. Android 12 and later never hands over messages.",
+        "A slow service no longer removes a row from Discover, and the page stays where you scrolled.",
+        "Top songs show the record you usually play them from.",
+        "Hidden picks stay hidden in radios and Find Similar.",
+        "Streaming and radio apps are together in Settings, and the tabs are evenly spaced.",
     )
 }
 
@@ -638,75 +653,150 @@ internal fun SettingsActivity.showActivityLogSheet() {
 
 internal fun SettingsActivity.showAboutSheet() {
     val dialog = BottomSheetDialog(this)
+    val accent = currentAccentColor()
+    val cardAlt = getColor(R.color.app_card_alt)
+    val stroke = getColor(R.color.app_stroke)
+    val textPrimary = getColor(R.color.app_text_primary)
+    val textSecondary = getColor(R.color.app_text_secondary)
+
+    fun roundedCard(fill: Int, strokeColor: Int = stroke, radiusDp: Int = 14) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(radiusDp).toFloat()
+        if (strokeColor != 0) setStroke(dp(1), strokeColor)
+    }
+
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(18), dp(20), dp(24))
+        setPadding(dp(20), dp(20), dp(20), dp(26))
         setBackgroundColor(getColor(R.color.app_card))
     }
+
+    // Header: app badge, title, tagline, version pill
     val ver = GitHubOtaUpdater.currentVersionName(this)
-    root.addView(TextView(this).apply {
-        text = getString(R.string.about_title)
-        setTextColor(getColor(R.color.app_text_primary))
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(14))
+    }
+    header.addView(android.widget.ImageView(this).apply {
+        setImageResource(R.mipmap.ic_launcher)
+        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        clipToOutline = true
+        background = roundedCard(cardAlt, 0, 14)
+        layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(14) }
+    })
+    val titleCol = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    titleCol.addView(TextView(this).apply {
+        text = getString(R.string.about_title).removePrefix("About ").ifBlank { "DynamoScrobble" }
+        setTextColor(textPrimary)
         textSize = 20f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     })
-    root.addView(TextView(this).apply {
-        text = "Version $ver"
-        setTextColor(currentAccentColor())
-        textSize = 14f
-        setPadding(0, dp(2), 0, dp(8))
+    titleCol.addView(TextView(this).apply {
+        text = "Listen Deeper, Discover Further"
+        setTextColor(textSecondary)
+        textSize = 13f
+        setPadding(0, dp(1), 0, dp(6))
     })
+    titleCol.addView(TextView(this).apply {
+        text = "v$ver \u2022 Beta \u2022 GPL-3.0"
+        setTextColor(accent)
+        textSize = 11.5f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        background = roundedCard(cardAlt, 0, 999)
+        setPadding(dp(10), dp(3), dp(10), dp(3))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    })
+    header.addView(titleCol)
+    root.addView(header)
+
+    // Purpose card (keeps the owner's own voice intact)
     root.addView(TextView(this).apply {
         text = CreditsData.PURPOSE
-        setTextColor(getColor(R.color.app_text_primary))
+        setTextColor(textPrimary)
         textSize = 14f
-        setPadding(0, 0, 0, dp(12))
+        setLineSpacing(dp(2).toFloat(), 1.15f)
+        background = roundedCard(cardAlt, stroke, 14)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(16)
+        }
     })
+
+    // Grouped links card
     val outValue = android.util.TypedValue()
     theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
-    fun divider() = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
-        setBackgroundColor(getColor(R.color.app_stroke))
+    fun insetDivider() = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            marginStart = dp(16); marginEnd = dp(16)
+        }
+        setBackgroundColor(stroke)
     }
-    /** One tappable row, at least 48dp tall: label on the left, a small hint on the right. */
-    fun row(label: String, hint: String, onClick: () -> Unit) = LinearLayout(this).apply {
+    /** One tappable row, at least 52dp tall: label on the left, subtle hint and chevron/external icon on the right. */
+    fun row(label: String, hint: String, external: Boolean = false, onClick: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
         minimumHeight = dp(52)
         isClickable = true
         isFocusable = true
         setBackgroundResource(outValue.resourceId)
-        setPadding(dp(2), 0, dp(2), 0)
+        setPadding(dp(16), dp(4), dp(14), dp(4))
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         addView(TextView(context).apply {
             text = label
-            setTextColor(getColor(R.color.app_text_primary))
-            textSize = 16f
+            setTextColor(textPrimary)
+            textSize = 15f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        addView(TextView(context).apply {
-            text = hint
-            setTextColor(getColor(R.color.app_text_secondary))
-            textSize = 12f
-        })
+        if (hint.isNotBlank()) {
+            addView(TextView(context).apply {
+                text = hint
+                setTextColor(textSecondary)
+                textSize = 12.5f
+                setPadding(0, 0, dp(6), 0)
+            })
+        }
+        if (external) {
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_open_in_new)
+                imageTintList = android.content.res.ColorStateList.valueOf(textSecondary)
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+            })
+        } else {
+            addView(TextView(context).apply {
+                text = "\u203A"
+                setTextColor(textSecondary)
+                textSize = 20f
+                setPadding(dp(2), 0, dp(2), dp(2))
+            })
+        }
         setOnClickListener { onClick() }
     }
-    root.addView(divider())
-    root.addView(row(getString(R.string.privacy_policy_title), "") { showPrivacyPolicySheet() })
-    root.addView(divider())
-    root.addView(row(getString(R.string.credits_title), "") { showCreditsSheet() })
-    root.addView(divider())
-    root.addView(row(getString(R.string.credits_open_source), "GitHub") { openWebLink(AppMeta.REPO_URL) })
-    root.addView(divider())
-    root.addView(row("Release notes", "GitHub") { openWebLink(CreditsData.RELEASES_URL) })
-    root.addView(divider())
-    root.addView(row("Licence", "GPL-3.0") { openWebLink(CreditsData.LICENCE_URL) })
-    root.addView(divider())
+    val links = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedCard(cardAlt, stroke, 14)
+        clipToOutline = true
+    }
+    links.addView(row(getString(R.string.privacy_policy_title), "") { showPrivacyPolicySheet() })
+    links.addView(insetDivider())
+    links.addView(row(getString(R.string.credits_title), "") { showCreditsSheet() })
+    links.addView(insetDivider())
+    links.addView(row(getString(R.string.credits_open_source), "GitHub", external = true) { openWebLink(AppMeta.REPO_URL) })
+    links.addView(insetDivider())
+    links.addView(row("Release notes", "GitHub", external = true) { openWebLink(CreditsData.RELEASES_URL) })
+    links.addView(insetDivider())
+    links.addView(row("Licence", "GPL-3.0", external = true) { openWebLink(CreditsData.LICENCE_URL) })
+    root.addView(links)
+
     root.addView(TextView(this).apply {
         text = CreditsData.MADE_BY
-        setTextColor(getColor(R.color.app_text_secondary))
+        setTextColor(textSecondary)
         textSize = 12f
-        setPadding(0, dp(14), 0, 0)
+        setLineSpacing(dp(1).toFloat(), 1.2f)
+        setPadding(dp(4), dp(14), dp(4), 0)
     })
     showScrollableSheet(dialog, root)
 }
@@ -715,7 +805,7 @@ internal fun SettingsActivity.showPrivacyPolicySheet() {
     val dialog = BottomSheetDialog(this)
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(18), dp(20), dp(24))
+        setPadding(dp(20), dp(20), dp(20), dp(24))
         setBackgroundColor(getColor(R.color.app_card))
     }
     root.addView(TextView(this).apply {
@@ -723,14 +813,29 @@ internal fun SettingsActivity.showPrivacyPolicySheet() {
         setTextColor(getColor(R.color.app_text_primary))
         textSize = 20f
         setTypeface(typeface, android.graphics.Typeface.BOLD)
-        setPadding(0, 0, 0, dp(10))
+        setPadding(0, 0, 0, dp(4))
+    })
+    root.addView(TextView(this).apply {
+        text = "On-device first \u2022 No ads \u2022 No tracking"
+        setTextColor(currentAccentColor())
+        textSize = 12.5f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(0, 0, 0, dp(12))
     })
     root.addView(TextView(this).apply {
         text = getString(R.string.privacy_policy_body)
         setTextColor(getColor(R.color.app_text_secondary))
         textSize = 13.5f
-        setLineSpacing(dp(2).toFloat(), 1f)
-        setPadding(0, 0, 0, dp(14))
+        setLineSpacing(dp(2).toFloat(), 1.22f)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(getColor(R.color.app_card_alt))
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), getColor(R.color.app_stroke))
+        }
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(16)
+        }
     })
     root.addView(MaterialButton(this).apply {
         text = getString(R.string.ui_ok)

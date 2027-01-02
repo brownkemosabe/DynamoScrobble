@@ -11,6 +11,27 @@ import java.util.concurrent.TimeUnit
 
 data class EnaoCoord(val x: Double, val y: Double, val cluster: String)
 
+/** Finds the place of an artist's tags on the bundled genre map. The patterns are made once and each tag is looked up once. */
+internal class GenreMatcher(private val map: Map<String, EnaoCoord>) {
+    private class Place(val at: EnaoCoord?)
+    // Longer, more specific names first (prevents "folk metal" -> "folk").
+    private val patterns by lazy { map.entries.sortedByDescending { it.key.length }.filter { it.key.length >= 4 }.map { (k, at) -> Regex("\\b${Regex.escape(k)}\\b") to at } }
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, Place>()
+
+    fun find(tags: List<String>): EnaoCoord? {
+        val low = tags.map { it.lowercase(Locale.US) }
+        for (t in low) map[t]?.let { return it }
+        for (t in low) byWord(t)?.let { return it }
+        return null
+    }
+
+    private fun byWord(tag: String): EnaoCoord? {
+        seen[tag]?.let { return it.at }
+        if (seen.size >= 5_000) seen.clear()
+        return patterns.firstOrNull { (p, _) -> p.containsMatchIn(tag) }?.second.also { seen[tag] = Place(it) }
+    }
+}
+
 class TagEnrichmentEngine(
     private val context: Context,
     private val db: DynamoDbHelper,
@@ -21,6 +42,7 @@ class TagEnrichmentEngine(
         .build(),
 ) {
     private val enaoMap: Map<String, EnaoCoord> by lazy { loadEnaoMap() }
+    private val matcher by lazy { GenreMatcher(enaoMap) }
 
     private fun loadEnaoMap(): Map<String, EnaoCoord> = runCatching {
         val raw = context.assets.open("enao_genres.json").bufferedReader().use { it.readText() }
@@ -68,7 +90,7 @@ class TagEnrichmentEngine(
             failures = 0
             val cleaned = cleanFolksonomyTags(rawTags)
                         val mergedTags = if (existing != null && existing.tags.isNotEmpty()) {
-                (cleaned + existing.tags).distinct()
+                (existing.tags + cleaned).distinct() // what was learned by id leads; a search by name only adds
             } else {
                 cleaned
             }
@@ -113,54 +135,7 @@ class TagEnrichmentEngine(
         }.getOrNull()
     }
 
-    fun findEnaoCoord(tags: List<String>): EnaoCoord? {
-        for (t in tags) {
-            val low = t.lowercase(Locale.US)
-            enaoMap[low]?.let { return it }
-        }
-        // Word-boundary match preferring longer/more specific keys (prevents "folk metal" -> "folk")
-        val sortedKeys = enaoMap.entries.sortedByDescending { it.key.length }
-        for (t in tags) {
-            val low = t.lowercase(Locale.US)
-            sortedKeys.firstOrNull { (k, _) ->
-                k.length >= 4 && Regex("\\b${Regex.escape(k)}\\b").containsMatchIn(low)
-            }?.let { return it.value }
-        }
-        return null
-    }
-
-    fun findNearbyEnaoGenres(tag: String, limit: Int = 4): List<String> {
-        val origin = findEnaoCoord(listOf(tag)) ?: return emptyList()
-        val lowTag = tag.trim().lowercase(Locale.US)
-        return enaoMap.entries
-            .filter { (k, c) ->
-                val dx = c.x - origin.x
-                val dy = c.y - origin.y
-                k != lowTag && (dx * dx + dy * dy) > 0.0001
-            }
-            .sortedBy { (_, c) ->
-                val dx = c.x - origin.x
-                val dy = c.y - origin.y
-                dx * dx + dy * dy
-            }
-            .take(limit)
-            .map { (k, _) -> k.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() } }
-    }
-
-    /** Bundled genre map as plain coordinates (lower-case genre name to x, y), for genre-drift suggestions. */
-    fun enaoCoords(): Map<String, Pair<Double, Double>> = enaoMap.mapValues { it.value.x to it.value.y }
-
-    fun findExtrapolatedGenre(targetX: Double, targetY: Double, excludeGenres: Set<String>): String? {
-        val cx = targetX.coerceIn(0.0, 1.0)
-        val cy = targetY.coerceIn(0.0, 1.0)
-        return enaoMap.entries
-            .filter { (k, _) -> k !in excludeGenres }
-            .minByOrNull { (_, c) ->
-                val dx = c.x - cx
-                val dy = c.y - cy
-                dx * dx + dy * dy
-            }?.key
-    }
+    fun findEnaoCoord(tags: List<String>): EnaoCoord? = matcher.find(tags)
 
     companion object {
         /** Tags of the first hit that is really this artist (same name, search score 90 or more). Throws on a bad body. */

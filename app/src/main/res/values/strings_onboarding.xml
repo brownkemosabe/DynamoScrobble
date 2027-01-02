@@ -23,22 +23,22 @@
     <string name="ob_save_failed">Could not save the token securely on this phone. Restart the phone and try again.</string>
 
     <!-- ListenBrainz (required) -->
-    <string name="ob_lb_title_1">Open ListenBrainz</string>
-    <string name="ob_lb_body_1">Go to listenbrainz.org to sign in or create a free MetaBrainz account. DynamoScrobble uses your User Token to log your listens (\"scrobble\") to ListenBrainz, build your Trends, and recommend new music.</string>
+    <string name="ob_lb_title_1">Sign in to ListenBrainz</string>
+    <string name="ob_lb_body_1">ListenBrainz is a free, open home for your listening history. With it the app can log your listens (\"scrobble\"), build your Trends and recommend new music.\n\nTap the button → sign in, or create a free MetaBrainz account → come back here.</string>
     <string name="ob_lb_open_site">Open listenbrainz.org</string>
     <string name="ob_lb_open_site_again">Open listenbrainz.org again</string>
     <string name="ob_lb_next_copy">Next: copy your token</string>
     <string name="ob_lb_title_2">Copy your User Token</string>
-    <string name="ob_lb_body_2">On ListenBrainz, go to Settings > User Settings (or tap the button below), copy your User Token, then come back here to paste it.</string>
+    <string name="ob_lb_body_2">Your User Token lets this app add plays to your account.\n\nTap the button to open Settings > User Settings → find User Token → Copy → come back here.</string>
     <string name="ob_lb_open_token">Open your token page</string>
     <string name="ob_lb_open_token_again">Open your token page again</string>
     <string name="ob_lb_title_3">Paste it here</string>
-    <string name="ob_lb_body_3">Tap the button below to paste your User Token, check it and connect your account.</string>
+    <string name="ob_lb_body_3">Tap the button. The app pastes your token, checks it and connects your account. The token is stored encrypted on this phone.</string>
     <string name="ob_lb_not_token">That does not look like a ListenBrainz token. It looks like 1a2b3c4d-1234-5678-9abc-def012345678. Go back to step 2, open Settings > User Settings, and copy your User Token.</string>
     <string name="ob_lb_rejected">ListenBrainz did not accept that token. Copy the whole User Token again from Settings > User Settings.</string>
     <string name="ob_lb_save_unchecked">Save without checking</string>
     <string name="ob_lb_saved_unchecked">Token saved. It will be checked when you are back online.</string>
-    <string name="ob_lb_after">Linked Spotify to ListenBrainz? Keep Spotify off under Settings > Players &amp; Playback > Streaming Services to avoid double scrobbles.</string>
+    <string name="ob_lb_after">Linked Spotify to ListenBrainz? Keep Spotify off under Settings > Players &amp; Playback > Streaming Services &amp; Radio, so no play counts twice.</string>
 
     <!-- Discogs (optional) -->
     <string name="ob_dc_title_1">Add Discogs</string>
@@ -46,7 +46,7 @@
     <string name="ob_dc_benefits">• How many collectors own or want each album\n• Personnel and session credits\n• Picks from your wantlist and collection\n\nYour token stays encrypted on this phone.</string>
     <string name="ob_dc_next_get">Next: get your token</string>
     <string name="ob_dc_title_2">Generate your token</string>
-    <string name="ob_dc_body_2">Sign in (free). Under \"Personal access token\" tap \"Generate new token\", then tap Copy.</string>
+    <string name="ob_dc_body_2">Tap the button → sign in (free) → under \"Personal access token\" tap Generate new token → Copy → come back here.</string>
     <string name="ob_dc_open">Open Discogs settings</string>
     <string name="ob_dc_open_again">Open Discogs settings again</string>
     <string name="ob_dc_title_3">Paste it here</string>
@@ -65,7 +65,7 @@
 
     <!-- Guided walkthrough -->
     <string name="ob_wt_lb_title">Connect ListenBrainz</string>
-    <string name="ob_wt_lb_body">ListenBrainz keeps your listening history, and everything in this app is built from it. Setup takes three short steps.</string>
+    <string name="ob_wt_lb_body">Your plays are kept on this phone and, when you connect it, in your own free ListenBrainz account. Connecting also brings radios and picks. It takes three short steps, or do it later from Settings.</string>
     <string name="ob_wt_lb_primary">Open ListenBrainz</string>
     <string name="ob_wt_dc_title">Add Discogs (optional)</string>
     <string name="ob_wt_dc_body">Discogs adds collector counts, credits and picks from your wantlist. You can add it later in Settings.</string>

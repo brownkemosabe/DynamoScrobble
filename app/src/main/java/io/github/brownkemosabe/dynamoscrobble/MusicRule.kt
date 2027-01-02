@@ -34,6 +34,37 @@ object MusicRule {
     fun isSpokenChannel(c: Channel) = c.videoPlays > 0 && !c.matched && (PODCAST.containsMatchIn(c.name) || c.spokenTitles >= 2)
 
     fun spokenTitle(title: String) = YoutubeMusicGate.isSpokenTitle(title)
+
+    /** Whether a MusicBrainz id can change if a play, or its whole channel, counts. Everywhere else a play counts with or without one. */
+    fun idDecides(source: String, uri: String) = isVideoSite(source) || spokenApp(source) || episodeLink(uri)
+}
+
+/** Adds plays up into channels. They may come in any order; a channel goes by the name on its newest play. */
+internal class ChannelTally {
+    private class C { var name = ""; var newest = Long.MIN_VALUE; var plays = 0; var video = 0; var matched = false; var single = 0; val spoken = HashSet<String>() }
+    private val all = HashMap<String, C>()
+    // Plays of one song usually follow each other, so its title is judged once and not for every play.
+    private var title: String? = null
+    private var name = ""
+    private var spoken = false
+    private var counts = true
+
+    fun add(artist: String, playName: String, playTitle: String, normTitle: String, source: String, matched: Boolean, at: Long) {
+        val e = all.getOrPut(artist) { C() }
+        if (e.plays++ == 0 || at > e.newest) { e.newest = at; e.name = playName }
+        if (matched) e.matched = true
+        if (!MusicRule.isVideoSite(source)) return
+        e.video++
+        if (playTitle != title || playName != name) {
+            title = playTitle; name = playName
+            spoken = MusicRule.spokenTitle(playTitle)
+            counts = YoutubeMusicGate.countsAsMusic(source, playName, playTitle, "")
+        }
+        if (spoken) e.spoken.add(normTitle)
+        if (!matched && !counts) e.single++
+    }
+
+    fun channels(): List<MusicRule.Channel> = all.map { (a, e) -> MusicRule.Channel(a, e.name, e.plays, e.video, e.matched, e.spoken.size, e.single) }
 }
 
 /** The listener's own word on a channel or artist, which beats every rule. Kept in the settings backup. */
@@ -157,19 +188,15 @@ internal class LeftOutPlays(private val context: Context, private val load: (Str
 
         /** Every channel heard on a video site, with what its plays say about it. */
         fun channels(db: SQLiteDatabase): List<MusicRule.Channel> {
-            class C(val name: String) { var plays = 0; var video = 0; var matched = false; var single = 0; val spoken = HashSet<String>() }
-            val all = HashMap<String, C>()
-            db.rawQuery("SELECT norm_artist, artist, title, norm_title, source, recording_mbid FROM scrobble_history WHERE norm_artist IN " +
-                "(SELECT norm_artist FROM scrobble_history WHERE source LIKE '%youtube%') ORDER BY listened_at DESC", null).use { c ->
-                while (c.moveToNext()) {
-                    val e = all.getOrPut(c.getString(0)) { C(c.getString(1)) }
-                    e.plays++
-                    if (MusicRule.isVideoSite(c.getString(4))) { e.video++; if (MusicRule.spokenTitle(c.getString(2))) e.spoken.add(c.getString(3)) }
-                    if (c.getString(5).isNotBlank()) e.matched = true
-                    else if (!YoutubeMusicGate.countsAsMusic(c.getString(4), c.getString(1), c.getString(2), "")) e.single++
-                }
+            // The plus keeps SQLite on the index that holds the source, so no row has to be opened to find the names.
+            val artists = db.rawQuery("SELECT norm_artist FROM scrobble_history WHERE source LIKE '%youtube%' GROUP BY +norm_artist", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+            val tally = ChannelTally()
+            // A few artists at a time and unsorted: one long sorted cursor starts over for every window it fills.
+            for (some in artists.chunked(50)) db.rawQuery("SELECT norm_artist, artist, title, norm_title, source, recording_mbid, listened_at FROM scrobble_history " +
+                "WHERE norm_artist IN (${some.joinToString(",") { "?" }})", some.toTypedArray()).use { c ->
+                while (c.moveToNext()) tally.add(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5).isNotBlank(), c.getLong(6))
             }
-            return all.map { (a, e) -> MusicRule.Channel(a, e.name, e.plays, e.video, e.matched, e.spoken.size, e.single) }
+            return tally.channels()
         }
 
         fun find(db: SQLiteDatabase, notMusic: Set<String>, music: Set<String>): Set<Long> {
@@ -182,7 +209,7 @@ internal class LeftOutPlays(private val context: Context, private val load: (Str
             val inList = sources.joinToString(",") { SQLiteDatabaseText.quote(it) }.ifEmpty { "''" }
             db.rawQuery("SELECT id, source, artist, title, spotify_uri, norm_artist FROM scrobble_history WHERE recording_mbid = '' AND (source IN ($inList) OR spotify_uri LIKE '%episode%' OR spotify_uri LIKE '%show%')", null).use { c ->
                 while (c.moveToNext()) {
-                    if (c.getString(5) in music) continue
+                    if (c.getLong(0) in out || c.getString(5) in music) continue
                     val s = c.getString(1)
                     if (MusicRule.spokenApp(s) || MusicRule.episodeLink(c.getString(4)) || !YoutubeMusicGate.countsAsMusic(s, c.getString(2), c.getString(3), "")) out.add(c.getLong(0))
                 }

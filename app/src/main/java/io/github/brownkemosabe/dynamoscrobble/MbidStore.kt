@@ -42,21 +42,45 @@ class MbidStore(
         if (e.second.isBlank()) Hit.KnownNone else Hit.Found(e.second)
     }
 
-    /** Pass a blank [id] to record that MusicBrainz answered with no exact match. */
-    fun put(key: String, id: String) = synchronized(lock) {
-        if (key.isBlank()) return@synchronized
+    /** Many at once, written once. */
+    fun putAll(found: Map<String, String>) = synchronized(lock) {
+        if (found.isEmpty()) return@synchronized
         val m = load()
-        m.remove(key)
-        m[key] = now() to id
+        for ((k, id) in found) if (k.isNotBlank()) { m.remove(k); m[k] = now() to id }
+        save(m)
+    }
+
+    private fun save(m: MutableMap<String, Pair<Long, String>>) {
         while (m.size > MAX_ENTRIES) m.remove(m.keys.first())
         val o = JSONObject()
         for ((k, v) in m) o.put(k, JSONObject().put("t", v.first).put("id", v.second))
         write(o.toString())
     }
 
+    /** Pass a blank [id] to record that MusicBrainz answered with no exact match. */
+    fun put(key: String, id: String) = synchronized(lock) {
+        if (key.isBlank()) return@synchronized
+        val m = load()
+        m.remove(key)
+        m[key] = now() to id
+        save(m)
+    }
+
     companion object {
         const val FOUND_TTL_MS = 90L * 24 * 3600 * 1000
         const val NONE_TTL_MS = 3L * 24 * 3600 * 1000
-        const val MAX_ENTRIES = 1500
+        const val MAX_ENTRIES = 3000
+
+        private const val ARTIST_FILE = "dynamo_mbid_stores"
+        private const val ARTIST_KEY = "mbid_store_v3" // v3: ids come from the listener's own plays first; a search by name confused artists who share one
+
+        @Volatile private var artists: MbidStore? = null
+
+        /** The one store of artist ids. Two of them over the same file would undo each other's writes. */
+        fun artists(context: android.content.Context): MbidStore = artists ?: synchronized(this) {
+            artists ?: context.applicationContext.getSharedPreferences(ARTIST_FILE, android.content.Context.MODE_PRIVATE).let { sp ->
+                MbidStore({ sp.getString(ARTIST_KEY, null) }, { sp.edit().putString(ARTIST_KEY, it).apply() })
+            }.also { artists = it }
+        }
     }
 }

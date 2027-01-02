@@ -12,6 +12,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
@@ -141,6 +142,8 @@ class DiscoveryEngine(
     suspend fun generateDeepCutPicks(
         lbToken: String,
         discogsToken: String,
+        /** Told of each part as it arrives, already checked, so a slow service does not cost the others their results. */
+        onFound: (List<DiscoveryPick>) -> Unit = {},
     ): List<DiscoveryPick> = kotlinx.coroutines.coroutineScope {
         val picks = mutableListOf<DiscoveryPick>()
         val now = System.currentTimeMillis() / 1000L
@@ -158,6 +161,13 @@ class DiscoveryEngine(
         val longTailArtists = db.queryLongTailArtists(excludeAfterTs = now - 14L * 86_400L, limit = 6)
         val paletteArtists = (recentTopArtists + longTailArtists).distinct()
         val tagsMap = db.getAllArtistTagsMap()
+        val dismissedKeys = db.getDismissedPickKeys()
+        fun checked(l: List<DiscoveryPick>): List<DiscoveryPick> = DynamoQaGate.verifyRecommendations(l.filter { p ->
+            val key = TrackNormalizer.buildKey(p.artist, p.title)
+            val normAlb = "${TrackNormalizer.normalizeArtist(p.artist)}|${TrackNormalizer.normalizeTitle(p.album.ifBlank { p.title })}"
+            val alreadyHeardTrack = p.entityType == "track" && key in allPlayedKeys
+            key !in dismissedKeys && !alreadyHeardTrack && normAlb !in scrobbledAlbumKeys
+        }, allPlayedKeys).first
         // The radio prompts and the Discogs calls are independent, so they all run side by side.
         val perArtistJob: kotlinx.coroutines.Deferred<List<List<DiscoveryPick>>>? = if (lbToken.isNotBlank()) async {
             kotlinx.coroutines.coroutineScope {
@@ -165,7 +175,7 @@ class DiscoveryEngine(
                     val primary = TrackNormalizer.primaryArtist(archiveArtist)
                     if (primary.isBlank()) null else async {
                         runCatching {
-                            val similar = async { runCatching { similarFromListenBrainz(primary) }.getOrDefault(emptyList()).map { ArtistNovelty.key(it) }.toSet() }
+                            val similar = async { runCatching { similarFromListenBrainz(primary) }.getOrDefault(emptyList()).take(12).map { ArtistNovelty.key(it.name) }.toSet() }
                             val seedGenre = genreFromTags(tagsMap, primary)
                             fetchLbRadioPrompt(
                                 prompt = "artist:($primary)",
@@ -179,8 +189,8 @@ class DiscoveryEngine(
                                 val genre = genreFromTags(tagsMap, p.artist)
                                 val fit = ReasonCheck.fit(ArtistNovelty.key(primary), ArtistNovelty.key(p.artist), similar.await(), seedGenre, genre)
                                 ReasonCheck.deepCutReason(fit, primary, genre)?.let { p.copy(reason = it) }
-                            }.take(5)
-                        }.getOrDefault(emptyList())
+                            }.take(6)
+                        }.getOrDefault(emptyList()).also { onFound(checked(it)) }
                     }
                 }.awaitAll()
             }
@@ -203,7 +213,7 @@ class DiscoveryEngine(
                     mode = "hard",
                     token = lbToken,
                     excludeKeys = allPlayedKeys + recentRows.map { "${it.normArtist}|${it.normTitle}" }.toSet(),
-                    limit = 14,
+                    limit = 20,
                 ).withoutGenreClash(chosenStyle, tagsMap)
             }.getOrDefault(emptyList())
         } else null
@@ -229,7 +239,7 @@ class DiscoveryEngine(
                     )
                 )
             }
-            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 10).forEach { rel ->
+            discogsClient.searchLandmarkReleasesByLabel(discogsToken, chosenLabel, limit = 14).forEach { rel ->
                 val styleHint = rel.styles.take(2).joinToString(", ")
                 val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                 picks.add(
@@ -255,16 +265,9 @@ class DiscoveryEngine(
                 )
             }
         }
+        onFound(checked(picks))
         val ordered = (perArtistJob?.await()?.flatten() ?: emptyList()) + picks + (tagJob?.await() ?: emptyList())
-        val dismissedKeys = db.getDismissedPickKeys()
-        val filtered = ordered.filter { p ->
-            val key = TrackNormalizer.buildKey(p.artist, p.title)
-            val normAlb = "${TrackNormalizer.normalizeArtist(p.artist)}|${TrackNormalizer.normalizeTitle(p.album.ifBlank { p.title })}"
-            val alreadyHeardTrack = p.entityType == "track" && key in allPlayedKeys
-            key !in dismissedKeys && !alreadyHeardTrack && normAlb !in scrobbledAlbumKeys
-        }
-        val (verified, _) = DynamoQaGate.verifyRecommendations(filtered, allPlayedKeys)
-        verified
+        checked(ordered)
     }
 
     /**
@@ -281,7 +284,7 @@ class DiscoveryEngine(
         val primary = TrackNormalizer.primaryArtist(artist).ifBlank { artist.trim() }
         if (primary.isBlank()) return@coroutineScope emptyList()
         val similar = async {
-            runCatching { consensusSimilarArtists(primary, emptySet(), { null }, limit = 16) }.getOrDefault(emptyList())
+            runCatching { consensusSimilarArtists(primary, emptySet(), limit = 16) }.getOrDefault(emptyList())
         }
         val radio = async {
             if (lbToken.isBlank()) emptyList()
@@ -292,7 +295,7 @@ class DiscoveryEngine(
                         fetchLbRadioPrompt(
                             prompt = "artist:($primary)", reason = PickText.similarTo(primary), lane = "Builds On",
                             mode = mode, token = lbToken, excludeKeys = emptySet(), limit = 12,
-                            budgetMs = 9_000L,
+                            budgetMs = 9_000L, tapped = true,
                         )
                     }.getOrDefault(emptyList())
                     if (got.isNotEmpty()) break
@@ -401,9 +404,10 @@ class DiscoveryEngine(
             if (Marks.onShelf(shelf, pick.artist, pick.title, pick.album, pick.entityType)) return
             if (pick.lane == "Fresh" && PickText.isNoiseRelease(pick.title)) return
             if (pick.entityType == "album" && pick.reason != "On your wantlist" && PickText.isCompilationRelease(pick.album.ifBlank { pick.title })) return
-            // One seed must not fill a row: at most 5 picks per identical reason ("Fans of X") within a lane.
+            // One seed must not fill a row: at most 5 picks per identical reason ("Fans of X") within Recommended Artists, 6 in Builds On.
             if (pick.lane == "Recommended Artists" || pick.lane == "Builds On") {
-                if ((perReasonCount["${pick.lane}|${pick.reason}"] ?: 0) >= 5) return
+                val cap = if (pick.lane == "Builds On") 6 else 5
+                if ((perReasonCount["${pick.lane}|${pick.reason}"] ?: 0) >= cap) return
             }
             // One favourite's circle must not fill every row: at most 3 album or track picks per artist across the whole feed.
             if (pick.entityType != "artist") {
@@ -429,15 +433,23 @@ class DiscoveryEngine(
         }
 
         val discogsUser = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getString("discogs_username", "").orEmpty()
-        val artistEnao: (String) -> EnaoCoord? = { n ->
-            artistTagsMap[TrackNormalizer.normalizeArtist(n)]?.tags?.let { tagEngine.findEnaoCoord(it) }
-        }
         // Known = played enough at any time, on this phone, ListenBrainz or an import. The last month alone would recommend old favourites.
         val allArtistStats = db.getArtistTasteStats(now)
         val artistIndex = ArtistNovelty.index(allArtistStats)
         val knownArtistKeys = ArtistNovelty.familiarKeys(artistIndex, now) + Marks.all(context, Marks.SHELF).map { ArtistNovelty.key(it.artist) }
-        fun genreOfArtist(name: String): String =
-            GenreVocab.fromTags(artistTagsMap[TrackNormalizer.normalizeArtist(name)]?.tags.orEmpty())
+        // New-artist recommendations also exclude every artist in local/drive folders and every artist ever played (even 1 play).
+        val localLibraryArtistKeys = seedProfile.entries
+            .filter { "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }
+            .map { ArtistNovelty.key(it.displayArtist) }
+            .filter { it.isNotBlank() }
+            .toSet()
+        val allHistoryArtistKeys = artistIndex.filterValues { it.plays > 0 }.keys
+        val excludedNewArtistKeys = knownArtistKeys + localLibraryArtistKeys + allHistoryArtistKeys
+        fun genreOfArtist(name: String): String {
+            val tags = artistTagsMap[TrackNormalizer.normalizeArtist(name)]?.tags
+                ?: artistTagsMap[ArtistNovelty.key(name)]?.tags.orEmpty()
+            return GenreVocab.fromTags(tags)
+        }
 
         // Lane order below is the final order. Lanes run concurrently (at most LANE_CONCURRENCY at once); results are then
         // merged strictly in this order through addIfNew, so the output and the dedupe rules match a sequential run.
@@ -474,15 +486,16 @@ class DiscoveryEngine(
             } else emptyList()
             val library = seedProfile.entries.filter { "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }.map { it.displayArtist to it.ownedAlbums.size }
             val followed = discogsCollection.map { it.artist }.distinct() + seedProfile.entries.filter { "SPOTIFY" in it.sourceMask }.map { it.displayArtist }
-            val usual = ArtistNovelty.seeds(artistIndex, library, followed, java.util.Random())
+            val usual = ArtistNovelty.seeds(artistIndex, library, followed, java.util.Random(), limit = 12)
             val already = usual.map { ArtistNovelty.key(it) }.toSet()
             brought.putAll(markedSeeds.filterKeys { it !in already })
             Taste.withSeeds(usual, brought.values.map { it.mark.artist })
         }
 
         // 0b. RECOMMENDED ARTISTS (similar-artist consensus) + collaborators of your top artist
-        val recLane = lane("recommended") {
-            val out = mutableListOf<DiscoveryPick>()
+        val recFound = java.util.concurrent.CopyOnWriteArrayList<DiscoveryPick>()
+        val recLane = lane("recommended", { recFound.toList() }) {
+            val out = recFound
             val seedArtistsForRecs = recSeeds.await()
             kotlinx.coroutines.coroutineScope {
                 val collab = async {
@@ -492,26 +505,28 @@ class DiscoveryEngine(
                 }
                 val today = java.time.LocalDate.now().toEpochDay().toInt()
                 val shown = AlbumRotation.decode(runCatching { db.getAppState(ARTISTS_SHOWN_KEY) }.getOrNull())
-                val owned = seedProfile.entries.filter { "LOCAL" in it.sourceMask || "DRIVE" in it.sourceMask }.map { it.normArtist }.toSet()
                 val cands = ArrayList<ArtistNovelty.Candidate>()
+                prepareSimilar(seedArtistsForRecs, excludedNewArtistKeys)
                 for (chunk in seedArtistsForRecs.chunked(3)) {
                     val perSeed = chunk.map { seedArt ->
-                        async { runCatching { consensusSimilarArtists(seedArt, knownArtistKeys, artistEnao, limit = 16) }.getOrDefault(emptyList()) }
+                        async { runCatching { consensusSimilarArtists(seedArt, excludedNewArtistKeys, limit = 20, prepared = true) }.getOrDefault(emptyList()) }
                     }.awaitAll()
                     for ((i, seedArt) in chunk.withIndex()) perSeed[i].forEachIndexed { rank, rel ->
                         val k = ArtistNovelty.key(rel.name)
+                        if (k in excludedNewArtistKeys) return@forEachIndexed
                         val seen = shown[k]
-                        cands.add(ArtistNovelty.Candidate(rel.name, seedArt, 1.0 - rank / 16.0, ArtistNovelty.level(artistIndex[k], now),
+                        cands.add(ArtistNovelty.Candidate(rel.name, seedArt, 1.0 - rank / 20.0, ArtistNovelty.Level.NEW,
                             shownRecently = seen != null && seen != today && seen >= today - AlbumRotation.QUIET_DAYS))
                     }
                 }
-                val row = ArtistNovelty.arrange(cands)
+                val row = ArtistNovelty.arrange(cands, limit = 24)
                 android.util.Log.i("DiscoveryEngine", "recommended: ${cands.size} candidates, ${row.groupingBy { it.level }.eachCount()}")
                 runCatching {
                     db.putAppState(ARTISTS_SHOWN_KEY, AlbumRotation.encode(AlbumRotation.remember(shown, row.map { ArtistNovelty.key(it.name) }, today)), now)
                 }
                 for (rel in row) {
                     val relKey = ArtistNovelty.key(rel.name)
+                    if (relKey in excludedNewArtistKeys) continue
                     // Tags belong to the recommended artist only if we hold them; the seed's tags are context, not a label.
                     val relTags = artistTagsMap[relKey]?.tags.orEmpty()
                     val (relGenres, relStyles) = TagEnrichmentEngine.splitGenresAndStyles(relTags)
@@ -526,35 +541,30 @@ class DiscoveryEngine(
                             entityType = "artist",
                             genres = if (uni.isNotBlank()) listOf(uni) else emptyList(),
                             styles = relStyles,
-                            formatInfo = if (relKey in owned && rel.level == ArtistNovelty.Level.NEW) "In your library, not played yet" else "",
+                            formatInfo = "",
                         )
                     )
                 }
-                out.addAll(collab.await().filter { ArtistNovelty.key(it.artist) !in knownArtistKeys }.take(3))
+                out.addAll(collab.await().filter { ArtistNovelty.key(it.artist) !in excludedNewArtistKeys }.take(4))
             }
             out
         }
 
         // 1. PATHBREAKING: Every Noise frontier + landmark albums + era crate
-        val knownGenreSet = trends30d.genres.map { it.name.lowercase(java.util.Locale.US) }.toSet()
-        val extrapolatedTag = if (trends7d.avgEnaoX != null && trends30d.avgEnaoX != null &&
-            trends7d.avgEnaoY != null && trends30d.avgEnaoY != null
-        ) {
-            val tx = trends7d.avgEnaoX + (trends7d.avgEnaoX - trends30d.avgEnaoX) * 1.5
-            val ty = trends7d.avgEnaoY + (trends7d.avgEnaoY - trends30d.avgEnaoY) * 1.5
-            tagEngine.findExtrapolatedGenre(tx, ty, knownGenreSet)
-        } else null
-        val nextGenre = pickEnaoFrontierGenre(knownGenreSet.toList())
-        val frontierTag = extrapolatedTag ?: nextGenre.ifBlank { StarterTaste.STYLES.random().lowercase(java.util.Locale.US) }
-        val frontierReason = if (extrapolatedTag != null) {
-            "Your recent listening is heading toward $frontierTag"
-        } else if (nextGenre.isNotBlank()) {
-            "A step on from what you play: $frontierTag"
-        } else {
-            "Something different: $frontierTag"
-        }
-        val pathLane = lane("pathbreaking") {
-            val out = mutableListOf<DiscoveryPick>()
+        // Plays per genre. The last week counts double, so a turn in the listening shows here first.
+        val playsByGenre = HashMap<String, Double>()
+        for ((t, w) in listOf(trends30d to 1.0, trends7d to 2.0)) for (g in t.genres + t.styles) playsByGenre.merge(g.name.lowercase(java.util.Locale.US), g.count * w, Double::plus)
+        val exploredGenres = GenreDrift.explored(db.getArtistPlayCounts()) { artistTagsMap[it]?.tags }
+        // The first three genres make up Genre Drift, the next one leads this row, and another is kept for "Because You Listen".
+        val drift = GenreDrift.suggest(playsByGenre, exploredGenres, max = 5)
+        val frontier = drift.getOrNull(3)
+        val frontierTag = frontier?.genre ?: StarterTaste.STYLES.filter { s -> GenreRoots.key(s).let { k -> k !in exploredGenres && playsByGenre.keys.none { GenreRoots.key(it) == k } } }
+            .ifEmpty { StarterTaste.STYLES }.random().lowercase(java.util.Locale.US)
+        val frontierReason = frontier?.reason() ?: "Something different: $frontierTag"
+        val pathFound = java.util.concurrent.CopyOnWriteArrayList<DiscoveryPick>()
+        val albumsReady = java.util.concurrent.atomic.AtomicReference<List<DiscoveryPick>>(emptyList())
+        val pathLane = lane("pathbreaking", { pathFound.toList() + albumsReady.get() }) {
+            val out = pathFound
             kotlinx.coroutines.coroutineScope {
                 val radio = async {
                     if (lbToken.isNotBlank()) {
@@ -562,13 +572,14 @@ class DiscoveryEngine(
                             prompt = "tag:($frontierTag)",
                             reason = frontierReason,
                             lane = "Pathbreaking",
-                            mode = "hard",
+                            mode = "medium",
                             token = lbToken,
                             excludeKeys = allPlayedKeys,
-                            limit = 6,
+                            limit = 14,
                         ).withoutGenreClash(frontierTag, artistTagsMap)
-                    } else emptyList()
+                    } else emptyList<DiscoveryPick>()
                 }
+                launch { out.addAll(radio.await()) } // kept as soon as it is in, so a slow catalogue does not cost it
                 if (discogsToken.isNotBlank()) {
                     // The last week's style leads, so new listening reaches this row quickly; each style reads a different page each day.
                     val albumStyles = (trends7d.styles.take(1).map { it.name } + trends30d.styles.take(2).map { it.name } + seedProfile.topStyles.take(2) + listOf(frontierTag))
@@ -605,6 +616,7 @@ class DiscoveryEngine(
                     }
                     val shownAlbums = AlbumRotation.decode(runCatching { db.getAppState(AlbumRotation.STATE_KEY) }.getOrNull())
                     val ordered = AlbumRotation.preferUnseen(albums.distinctBy { TrackNormalizer.buildKey(it.artist, it.title) }, shownAlbums, todayEpoch) { TrackNormalizer.buildKey(it.artist, it.title) }
+                    albumsReady.set(ordered)
                     runCatching {
                         db.putAppState(
                             AlbumRotation.STATE_KEY,
@@ -612,11 +624,10 @@ class DiscoveryEngine(
                             System.currentTimeMillis() / 1000L,
                         )
                     }
-                    out.addAll(enrichWithAlbumNotes(ordered, discogsToken, max = 3))
                     // Era & Scene crate (e.g. 1958-1968 or 1970-1979)
                     val eraStyle = trends30d.styles.firstOrNull()?.name ?: topGenreHint ?: StarterTaste.genre(now / 86_400L)
                     val eraWindow = StarterTaste.era(eraStyle)
-                    discogsClient.searchLandmarkReleasesByEraAndStyle(discogsToken, eraStyle, eraWindow, limit = 10).forEach { rel ->
+                    discogsClient.searchLandmarkReleasesByEraAndStyle(discogsToken, eraStyle, eraWindow, limit = 14).forEach { rel ->
                         val (gList, sList) = TagEnrichmentEngine.splitGenresAndStyles(rel.genres + rel.styles)
                         out.add(
                             DiscoveryPick(
@@ -636,8 +647,9 @@ class DiscoveryEngine(
                             )
                         )
                     }
+                    // Notes are decoration: they come last and never hold the row open.
+                    out.addAll(kotlinx.coroutines.withTimeoutOrNull(NOTES_BUDGET_MS) { enrichWithAlbumNotes(ordered, discogsToken, max = 3) } ?: ordered)
                 }
-                out.addAll(radio.await())
             }
             out
         }
@@ -655,15 +667,24 @@ class DiscoveryEngine(
         val buildsFound = java.util.concurrent.CopyOnWriteArrayList<DiscoveryPick>()
         val buildsLane = lane("builds-on", { buildsFound.toList() }) {
             val out = buildsFound
-            // Zero-key lateral discovery: cross-referenced similar artists and radio
-            val seeds = trends30d.topArtists.take(3).map { it.name }
+            // Zero-key lateral discovery: prefer recent top artists not already leading Recommended Artists,
+            // so "Because You Listen" adds fresh variety instead of repeating the same seeds and losing picks to dedupe.
+            val recLeadKeys = runCatching { recSeeds.await().take(3).map { ArtistNovelty.key(it) }.toSet() }.getOrDefault(emptySet())
+            val topRecent = trends30d.topArtists.take(8).map { it.name }
+            val distinctSeeds = topRecent.filter { ArtistNovelty.key(it) !in recLeadKeys }
+            val seeds = (distinctSeeds + topRecent).distinctBy { ArtistNovelty.key(it) }.take(4)
+            runCatching { prepareSimilar(seeds, excludedNewArtistKeys) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             val perSeed = kotlinx.coroutines.coroutineScope {
                 seeds.map { seedArtist ->
-                    async { runCatching { consensusSimilarArtists(seedArtist, knownArtistKeys, artistEnao, limit = 5) }.getOrDefault(emptyList()) }
+                    async { runCatching { consensusSimilarArtists(seedArtist, excludedNewArtistKeys, limit = 8, prepared = true) }.getOrDefault(emptyList()) }
                 }.awaitAll()
             }
-            for ((i, seedArtist) in seeds.withIndex()) {
-                perSeed[i].forEach { sim ->
+            // Interleave round-robin across seeds so the first screenful balances all seeds rather than dumping one first.
+            val maxPerSeed = perSeed.maxOfOrNull { it.size } ?: 0
+            for (rank in 0 until maxPerSeed) {
+                for ((i, seedArtist) in seeds.withIndex()) {
+                    val sim = perSeed[i].getOrNull(rank) ?: continue
+                    if (ArtistNovelty.key(sim.name) in excludedNewArtistKeys) continue
                     val g = genreOfArtist(sim.name)
                     out.add(
                         DiscoveryPick(
@@ -678,85 +699,86 @@ class DiscoveryEngine(
                     )
                 }
             }
+            var usedThemeTag = ""
             if (lbToken.isNotBlank()) {
+                // Prefer the listener's top specific style (e.g. "folk rock") over a blunt umbrella like "rock".
+                val specificStyle = trends30d.styles.firstOrNull { it.name.length in 3..28 }?.name?.lowercase(java.util.Locale.US)
                 val topTheme = trends30d.pillars.firstOrNull { it.name != "Unclassified" && it.name in GENRE_GROUP_TAGS }
-                val themeTag = when (topTheme?.name) {
+                val themeTag = specificStyle ?: when (topTheme?.name) {
                     null -> (topGenreHint ?: StarterTaste.genre(now / 86_400L)).lowercase(java.util.Locale.US)
                     else -> GENRE_GROUP_TAGS.getValue(topTheme.name)
                 }
+                val wantGenre = GenreVocab.fromTags(listOf(themeTag)).ifBlank { GenreVocab.infer(themeTag) }
+                usedThemeTag = themeTag.lowercase(java.util.Locale.US)
                 out.addAll(
                     fetchLbRadioPrompt(
                         prompt = "tag:($themeTag)",
-                        reason = PickText.becauseYouLove(topTheme?.name, themeTag),
+                        reason = "From a $themeTag mix",
                         lane = "Builds On",
                         mode = "easy",
                         token = lbToken,
                         excludeKeys = allPlayedKeys,
-                        limit = 6,
-                    ).withoutGenreClash(themeTag, artistTagsMap)
+                        limit = 14,
+                    ).withoutGenreClash(themeTag, artistTagsMap).map { p ->
+                        val g = genreOfArtist(p.artist)
+                        val verifiedReason = if (g.isNotBlank() && wantGenre.isNotBlank() && g.equals(wantGenre, ignoreCase = true)) {
+                            // The style may belong to another group than the one played most; then only the style is named.
+                            PickText.becauseYouLove(topTheme?.name?.takeIf { it == TagEnrichmentEngine.derivePillar(listOf(themeTag), emptyList(), null, db.getUserPillars(), "") }, themeTag)
+                        } else "From a $themeTag mix"
+                        p.copy(
+                            reason = verifiedReason,
+                            genres = if (p.genres.isEmpty() && g.isNotBlank()) listOf(g) else p.genres,
+                        )
+                    }
                 )
             }
 
-            // 3b. SONIC BRIDGE: midpoint genre between your #1 and another top artist on the Every Noise map
-            if (lbToken.isNotBlank() && trends30d.topArtists.size >= 2) {
-                val a1 = trends30d.topArtists[0].name
-                val c1 = artistTagsMap[TrackNormalizer.normalizeArtist(a1)]?.tags?.let { tagEngine.findEnaoCoord(it) }
-                val pair2 = if (c1 != null) {
-                    trends30d.topArtists.drop(1).firstNotNullOfOrNull { art ->
-                        val c2 = artistTagsMap[TrackNormalizer.normalizeArtist(art.name)]?.tags?.let { tagEngine.findEnaoCoord(it) }
-                        if (c2 != null && kotlin.math.hypot(c1.x - c2.x, c1.y - c2.y) >= 0.12) {
-                            art.name to c2
-                        } else null
+            // 3b. BRIDGE: a genre that grew out of two the listener plays.
+            val bridge = drift.drop(4).firstOrNull { it.anchors.size >= 2 && GenreRoots.key(it.genre) != GenreRoots.key(usedThemeTag) }
+            if (lbToken.isNotBlank() && bridge != null) {
+                out.addAll(
+                    provenFor(bridge.genre, fetchLbRadioPrompt(
+                        prompt = "tag:(${bridge.genre})",
+                        reason = bridge.reason(),
+                        lane = "Builds On",
+                        mode = "medium",
+                        token = lbToken,
+                        excludeKeys = allPlayedKeys,
+                        limit = 20,
+                    ).withoutGenreClash(bridge.genre, artistTagsMap)).take(10).map { p ->
+                        if (p.genres.isEmpty()) genreOfArtist(p.artist).takeIf { it.isNotBlank() }?.let { g -> p.copy(genres = listOf(g)) } ?: p else p
                     }
-                } else null
-                if (c1 != null && pair2 != null) {
-                    val (a2, c2) = pair2
-                    val bridgeGenre = tagEngine.findExtrapolatedGenre((c1.x + c2.x) / 2.0, (c1.y + c2.y) / 2.0, knownGenreSet)
-                    if (!bridgeGenre.isNullOrBlank()) {
-                        out.addAll(
-                            fetchLbRadioPrompt(
-                                prompt = "tag:($bridgeGenre)",
-                                reason = "Sits between $a1 and $a2 ($bridgeGenre)",
-                                lane = "Builds On",
-                                mode = "medium",
-                                token = lbToken,
-                                excludeKeys = allPlayedKeys,
-                                limit = 5,
-                            ).withoutGenreClash(bridgeGenre, artistTagsMap)
-                        )
-                    }
-                }
+                )
             }
             out
         }
 
-        // 3c. GENRE DRIFT: genres next to (or between) the ones you play that you have not explored yet, with a few albums each.
-        val driftLane = lane("genre-drift") {
+        // 3c. GENRE DRIFT: genres with a documented tie to the ones played, not explored yet, with a few records each.
+        val driftFound = java.util.concurrent.ConcurrentHashMap<Int, List<DiscoveryPick>>()
+        val driftLane = lane("genre-drift", { driftFound.toSortedMap().values.flatten() }) {
             if (lbToken.isBlank() && discogsToken.isBlank()) return@lane emptyList<DiscoveryPick>()
-            val weights = HashMap<String, Double>()
-            for (g in trends30d.genres + trends30d.styles) weights.merge(g.name.lowercase(java.util.Locale.US), g.count.toDouble(), Double::plus)
-            val playedArtists = db.getArtistPlayCounts().keys
-            val known = artistTagsMap.filterKeys { it in playedArtists }.values.flatMap { e -> e.tags.map { it.lowercase(java.util.Locale.US) } }.toSet() +
-                seedProfile.topGenres.map { it.lowercase(java.util.Locale.US) }
             coroutineScope {
-                GenreDrift.suggest(weights, tagEngine.enaoCoords(), known, max = 3).map { sg ->
+                drift.take(3).mapIndexed { i, sg ->
                     async {
-                        val reason = sg.reason()
                         val picks = generateIndependentGenrePicks(sg.genre, lbToken, discogsToken)
-                        Diversify.byBucket(picks, { TrackNormalizer.normalizeArtist(it.artist) }, limit = 6, maxPerBucket = 1)
-                            .map { it.copy(lane = "Genre Drift", reason = reason) } // the reason names the genre; the card shows the artist's own
+                        val (albums, tracks) = picks.partition { it.entityType == "album" }
+                        // Records filed under the style are what they say; radio tracks have to prove it.
+                        Diversify.byBucket(albums + provenFor(sg.genre, tracks), { TrackNormalizer.normalizeArtist(it.artist) }, limit = 8, maxPerBucket = 1)
+                            .map { it.copy(lane = "Genre Drift", reason = sg.reason()) } // the reason names the genre; the card shows the artist's own
+                            .also { driftFound[i] = it }
                     }
-                }.awaitAll().flatten()
+                }.awaitAll().let { rows -> (0 until (rows.maxOfOrNull { it.size } ?: 0)).flatMap { n -> rows.mapNotNull { it.getOrNull(n) } } } // the genres take turns
             }
         }
 
         // 4. WEEKLY GEMS, 5. LISTENERS LIKE YOU (never-played tracks only)
-        val gemsLane = lane("weekly-gems") { if (lbUsername.isNotBlank()) fetchCreatedForPicks(lbUsername, lbToken) else emptyList() }
+        val gemsLane = lane("weekly-gems") { if (lbUsername.isNotBlank()) withSleeves(fetchCreatedForPicks(lbUsername, lbToken), 20) else emptyList() }
         val collabLane = lane("listeners-like-you") { if (lbUsername.isNotBlank()) fetchCollaborativePicks(lbUsername, allPlayedKeys) else emptyList() }
 
         // 6. DEEP CUTS (own lane, never replaces main picks)
-        val deepLane = lane("deep-cuts") {
-            val base = generateDeepCutPicks(lbToken, discogsToken).take(20)
+        val deepFound = java.util.concurrent.CopyOnWriteArrayList<DiscoveryPick>()
+        val deepLane = lane("deep-cuts", { deepFound.take(20) }) {
+            val base = generateDeepCutPicks(lbToken, discogsToken) { deepFound.addAll(it) }.take(20)
             // Album notes are decoration and each costs two requests on the shared Discogs gate; never let them hold the lane open.
             kotlinx.coroutines.withTimeoutOrNull(NOTES_BUDGET_MS) { enrichWithAlbumNotes(base, discogsToken, max = 3) } ?: base
         }
@@ -834,7 +856,7 @@ class DiscoveryEngine(
             .header("User-Agent", AppMeta.USER_AGENT)
             .get().build()
         val recBody = runCatching {
-            executeCancellable(recReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            lbText(recReq)
         }.getOrDefault("")
         if (recBody.isBlank()) return emptyList()
         val unheard = runCatching {
@@ -854,7 +876,7 @@ class DiscoveryEngine(
             .post(json.toRequestBody("application/json".toMediaType()))
             .build()
         val metaBody = runCatching {
-            executeCancellable(metaReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            lbText(metaReq)
         }.getOrDefault("")
         if (metaBody.isBlank()) return emptyList()
         val meta = runCatching { JSONObject(metaBody) }.getOrNull() ?: return emptyList()
@@ -876,35 +898,11 @@ class DiscoveryEngine(
                     lane = "Listeners Like You",
                     reason = "Played by listeners with a taste like yours",
                     recordingMbid = mbid,
+                    imageUrl = PickSleeves.sleeve(m),
                 )
             )
         }
         return out
-    }
-
-    private fun pickEnaoFrontierGenre(knownGenres: List<String>): String {
-        val candidates = listOf(
-            "spiritual jazz" to listOf("jazz", "free jazz", "post bop"),
-            "jazz fusion" to listOf("jazz", "hard bop", "blues"),
-            "afrobeat" to listOf("funk", "soul", "jazz"),
-            "krautrock" to listOf("progressive rock", "electronic", "psychedelic"),
-            "post-rock" to listOf("rock", "indie rock", "ambient"),
-            "trip-hop" to listOf("electronic", "hip-hop", "downtempo"),
-            "dub" to listOf("reggae", "electronic", "ambient"),
-            "shoegaze" to listOf("alternative rock", "indie rock", "dream pop"),
-            "idm" to listOf("electronic", "ambient", "techno"),
-            "neo-soul" to listOf("soul", "funk", "r&b"),
-            "bossa nova" to listOf("cool jazz", "jazz", "latin"),
-        )
-        val matches = (candidates + listOf(
-            "doom metal" to listOf("metal", "hard rock"), "post-metal" to listOf("metal", "post-rock"), "alt-country" to listOf("country", "indie rock"),
-            "bluegrass" to listOf("country", "folk"), "minimalism" to listOf("classical", "ambient"), "chamber folk" to listOf("folk", "classical"),
-            "cumbia" to listOf("latin", "salsa"), "city pop" to listOf("pop", "disco"), "boom bap" to listOf("hip-hop", "rap"),
-        )).filter { (frontier, triggers) ->
-            knownGenres.any { g -> triggers.any { t -> t in g } } &&
-                knownGenres.none { g -> frontier in g }
-        }.map { it.first }
-        return matches.randomOrNull().orEmpty()
     }
 
     private suspend fun fetchCreatedForPicks(username: String, token: String): List<DiscoveryPick> {
@@ -916,26 +914,25 @@ class DiscoveryEngine(
         }.get().build()
 
         val body = runCatching {
-            executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            lbText(req)
         }.getOrDefault("")
         if (body.isBlank()) return emptyList()
 
         val playlists = runCatching { JSONObject(body).optJSONArray("playlists") }.getOrNull() ?: return emptyList()
-        for (i in 0 until minOf(playlists.length(), 2)) {
-            val pl = playlists.optJSONObject(i)?.optJSONObject("playlist") ?: continue
+        val made = (0 until playlists.length()).mapNotNull { playlists.optJSONObject(it)?.optJSONObject("playlist") }
+        for (pl in WeeklyLists.first(made) { it.optString("title") }) {
             val title = pl.optString("title", "ListenBrainz Playlist")
             val identifier = pl.optString("identifier", "")
             val mbid = identifier.substringAfterLast('/').trim()
             if (mbid.isBlank()) continue
 
-            delay(350L)
             val plUrl = "https://api.listenbrainz.org/1/playlist/$mbid"
             val plReq = Request.Builder().url(plUrl).apply {
                 if (token.isNotBlank()) header("Authorization", "Token $token")
                 header("User-Agent", AppMeta.USER_AGENT)
             }.get().build()
             val plBody = runCatching {
-                executeCancellable(plReq) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+                lbText(plReq)
             }.getOrDefault("")
             if (plBody.isBlank()) continue
 
@@ -943,7 +940,7 @@ class DiscoveryEngine(
                 JSONObject(plBody).getJSONObject("playlist").optJSONArray("track")
             }.getOrNull() ?: continue
 
-            val shortLabel = if (title.contains("Exploration", ignoreCase = true)) "Weekly Exploration" else "Weekly Jams"
+            val shortLabel = WeeklyLists.label(title)
             for (j in 0 until minOf(tracks.length(), 5)) {
                 val t = tracks.optJSONObject(j) ?: continue
                 val artist = t.optString("creator", "").trim()
@@ -969,12 +966,21 @@ class DiscoveryEngine(
 
     /** The radios that fit what is being played now. Local data only; quick enough to ask again after every few plays. */
     fun radioChoices(now: Long = System.currentTimeMillis() / 1000L): List<RadioChoice> {
+        // Asked every minute while Discover is open. Plays lose weight by the day, so an hour-old answer to the same history is still right.
+        val stamp = Triple(db.historyVersion.value, db.tagsVersion.get(), now / 3_600L)
+        lastRadios?.let { (at, was) -> if (at == stamp) return was }
+        return workOutRadios(now).also { lastRadios = stamp to it }
+    }
+
+    @Volatile private var lastRadios: Pair<Triple<Long, Long, Long>, List<RadioChoice>>? = null
+
+    private fun workOutRadios(now: Long): List<RadioChoice> {
         var rows = db.queryMusicSince(now - 30L * 86_400L, 3_000)
         if (rows.size < 20) rows = db.queryMusicSince(0L, 500)
         val tags = db.getAllArtistTagsMap()
         val played = db.getArtistPlayCounts()
-        val known = tags.filterKeys { (played[it] ?: 0) >= 3 }.values.flatMap { e -> e.tags.map { DriftSuggestion.tagOf(it, tagEngine.enaoCoords().keys) } }.toSet()
-        return RadioChoices.pick(rows.map { it.normArtist to now - it.listenedAt }, { tags[it]?.tags.orEmpty() }, tagEngine.enaoCoords(), known)
+        val known = GenreDrift.explored(played) { tags[it]?.tags }
+        return RadioChoices.pick(rows.map { it.normArtist to now - it.listenedAt }, { tags[it]?.tags.orEmpty() }, known)
     }
 
     /**
@@ -983,12 +989,16 @@ class DiscoveryEngine(
      */
     suspend fun generateTagRadio(name: String, token: String, discogsToken: String = "", near: Boolean = true): List<DiscoveryPick> {
         if (token.isBlank() || name.isBlank()) return emptyList()
-        val tag = DriftSuggestion.tagOf(name, tagEngine.enaoCoords().keys)
+        val tag = DriftSuggestion.tagOf(name)
         val label = "From ${DriftSuggestion.display(tag)} radio"
         // A new genre starts with its best-known songs; one already played goes a step further out.
-        var got = fetchLbRadioPrompt("tag:($tag)", label, "Genre Drift", if (near) "easy" else "medium", token, emptySet(), limit = 60, budgetMs = 25_000L)
-        if (got.isEmpty()) got = fetchLbRadioPrompt("tag:($tag)", label, "Genre Drift", if (near) "medium" else "easy", token, emptySet(), limit = 60, budgetMs = 15_000L)
-        val out = shapeRadio(got.withoutGenreClash(tag, db.getAllArtistTagsMap()), db.playedKeys().first)
+        var got = fetchLbRadioPrompt("tag:($tag)", label, "Genre Drift", if (near) "easy" else "medium", token, emptySet(), limit = 60, budgetMs = 25_000L, tapped = true)
+        if (got.isEmpty()) got = fetchLbRadioPrompt("tag:($tag)", label, "Genre Drift", if (near) "medium" else "easy", token, emptySet(), limit = 60, budgetMs = 15_000L, tapped = true)
+        val fitting = got.withoutGenreClash(tag, db.getAllArtistTagsMap())
+        // Artists known for the genre fill the list; the rest only stand in when there are too few of them.
+        val proven = kotlinx.coroutines.withTimeoutOrNull(6_000L) { provenFor(tag, fitting) } ?: fitting
+        val heard = db.playedKeys().first
+        val out = shapeRadio(proven, heard).let { if (it.size >= 8) it else shapeRadio(proven + fitting, heard) }
         android.util.Log.i("DiscoveryEngine", "tag radio '$tag': ${got.size} answered, ${out.size} shown")
         return out.ifEmpty { generateIndependentGenrePicks(tag, token, discogsToken) }
     }
@@ -1008,6 +1018,24 @@ class DiscoveryEngine(
         return filterNot { ReasonCheck.clashes(want, genreFromTags(tags, it.artist)) }
     }
 
+    /** A read from ListenBrainz in its own turn. Refused for haste, it waits as long as it is told and asks once more. */
+    private suspend fun lbText(req: Request): String {
+        for (attempt in 1..2) {
+            ServiceGates.LISTENBRAINZ.await()
+            var waitMs = 0L
+            val text = executeCancellable(req) { r ->
+                if (!r.isSuccessful) android.util.Log.w("DiscoveryEngine", "request answered HTTP ${r.code} for ${r.request.url.encodedPath.substringAfterLast('/')}")
+                if (r.code == 429) waitMs = retryAfterMs(r)
+                HttpLimits.textOrEmpty(r, 6_000_000L)
+            }
+            if (waitMs == 0L) return text
+            delay(waitMs)
+        }
+        return ""
+    }
+
+    private fun retryAfterMs(r: Response): Long = ((r.header("X-RateLimit-Reset-In")?.toLongOrNull() ?: 3L) * 1_000L).coerceIn(1_000L, 8_000L)
+
     private suspend fun fetchLbRadioPrompt(
         prompt: String,
         reason: String,
@@ -1017,12 +1045,13 @@ class DiscoveryEngine(
         excludeKeys: Set<String>,
         limit: Int = 3,
         budgetMs: Long = RADIO_BUDGET_MS,
+        tapped: Boolean = false,
     ): List<DiscoveryPick> {
         // Brackets inside a name end the prompt early and the whole request is refused.
         val kind = prompt.substringBefore(":(")
         val value = prompt.substringAfter(":(").removeSuffix(")").replace(Regex("[():]"), " ").replace(Regex("\\s+"), " ").trim()
         if (value.isBlank()) return emptyList()
-        val sent = if (kind == "tag") DriftSuggestion.tagOf(value, tagEngine.enaoCoords().keys) else value
+        val sent = if (kind == "tag") DriftSuggestion.tagOf(value) else value
         val encoded = URLEncoder.encode("$kind:($sent)", "UTF-8")
         val url = "https://api.listenbrainz.org/1/explore/lb-radio?prompt=$encoded&mode=$mode"
         val req = Request.Builder().url(url)
@@ -1031,15 +1060,27 @@ class DiscoveryEngine(
             .get().build()
         // Radio is built on ListenBrainz's side and can take many seconds; one slow prompt must not hold a lane open.
         val body = runCatching {
-            radioPermits.withPermit {
-                kotlinx.coroutines.withTimeoutOrNull(budgetMs) {
-                    executeCancellable(req) { r ->
-                        if (!r.isSuccessful) android.util.Log.w("DiscoveryEngine", "radio answered HTTP ${r.code} for $kind:($sent)")
-                        if (r.isSuccessful) r.body?.string().orEmpty() else ""
-                    }
-                }.orEmpty()
+            val call: suspend () -> String = {
+                var text = ""
+                for (attempt in 1..2) {
+                    ServiceGates.LISTENBRAINZ.await()
+                    var waitMs = 0L
+                    text = kotlinx.coroutines.withTimeoutOrNull(budgetMs) {
+                        executeCancellable(req) { r ->
+                            if (!r.isSuccessful) android.util.Log.w("DiscoveryEngine", "radio answered HTTP ${r.code} for $kind:($sent)")
+                            // ListenBrainz says in how many seconds it will answer again.
+                            if (r.code == 429) waitMs = retryAfterMs(r)
+                            HttpLimits.textOrEmpty(r, 4_000_000L)
+                        }
+                    }.orEmpty()
+                    if (waitMs == 0L) break
+                    delay(waitMs)
+                }
+                text
             }
-        }.getOrDefault("")
+            // Someone who tapped a button does not stand in line behind a refresh.
+            if (tapped) call() else radioPermits.withPermit { call() }
+        }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; "" }
         if (body.isBlank()) return emptyList()
 
         val payload = runCatching { JSONObject(body).optJSONObject("payload")?.optJSONObject("jspf")?.optJSONObject("playlist") }.getOrNull()
@@ -1047,7 +1088,7 @@ class DiscoveryEngine(
         val tracks = payload.optJSONArray("track") ?: return emptyList()
         val out = mutableListOf<DiscoveryPick>()
         for (i in 0 until tracks.length()) {
-            if (out.size >= limit) break
+            if (out.size >= limit * 2) break
             val item = tracks.optJSONObject(i) ?: continue
             val a = item.optString("creator", "").trim()
             val t = item.optString("title", "").trim()
@@ -1066,7 +1107,7 @@ class DiscoveryEngine(
                 )
             )
         }
-        return out
+        return withSleeves(out, limit)
     }
 
     private suspend fun fetchFreshReleasesPicks(username: String, token: String): List<DiscoveryPick> {
@@ -1080,13 +1121,13 @@ class DiscoveryEngine(
             header("User-Agent", AppMeta.USER_AGENT)
         }.get().build()
         val body = runCatching {
-            executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            lbText(req)
         }.getOrDefault("")
         if (body.isBlank()) return emptyList()
         val releases = runCatching { JSONObject(body).getJSONObject("payload").optJSONArray("releases") }.getOrNull()
             ?: return emptyList()
         val out = mutableListOf<DiscoveryPick>()
-        for (i in 0 until minOf(releases.length(), 4)) {
+        for (i in 0 until minOf(releases.length(), 24)) {
             val rel = releases.optJSONObject(i) ?: continue
             val artist = rel.optString("artist_credit_name", "").trim()
             val releaseName = rel.optString("release_name", "").trim()
@@ -1111,58 +1152,105 @@ class DiscoveryEngine(
 
     // ---- Similar-artist sources (each returns closest-first names; SimilarArtistConsensus cross-references them) ----
 
-    /** At most two ListenBrainz radio requests at once, so a burst does not draw 429 answers. */
-    private val radioPermits = Semaphore(2)
-    private val artistMbidCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val mbidStore = MbidStore(
-        read = { context.getSharedPreferences("dynamo_mbid_stores", Context.MODE_PRIVATE).getString("mbid_store_v2", null) },
-        write = { context.getSharedPreferences("dynamo_mbid_stores", Context.MODE_PRIVATE).edit().putString("mbid_store_v2", it).apply() },
-    )
+    /** One radio at a time, its start spaced like every look-up: two side by side were refused on a phone (HTTP 429). */
+    private val radioPermits = Semaphore(1)
+    private val mbidStore get() = MbidStore.artists(context)
     private val musicMapCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
 
-    /** MusicBrainz artist id by exact name match only; a fuzzy "first hit" would seed the wrong artist. */
-    private suspend fun lookupArtistMbid(name: String): String {
-        val key = TrackNormalizer.normalizeArtist(name)
-        if (key.isBlank()) return ""
-        artistMbidCache[key]?.let { return it }
-        when (val hit = mbidStore.get(key)) {
-            is MbidStore.Hit.Found -> { artistMbidCache[key] = hit.id; return hit.id }
-            MbidStore.Hit.KnownNone -> return ""
-            MbidStore.Hit.Miss -> {}
-        }
-        val enc = URLEncoder.encode("artist:\"$name\"", "UTF-8")
-        val req = Request.Builder().url("https://musicbrainz.org/ws/2/artist?query=$enc&limit=5&fmt=json")
-            .header("User-Agent", AppMeta.USER_AGENT).get().build()
-        MB_GATE.await() // MusicBrainz: at most one request per second, shared by every lane
-        val body = runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
-        val parsed = runCatching { JSONObject(body) }.getOrNull()
-        val id = runCatching {
-            val arr = parsed?.optJSONArray("artists")
-            (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }
-                .firstOrNull { TrackNormalizer.normalizeArtist(it.optString("name", "")) == key && it.optInt("score", 0) >= 90 }
-                ?.optString("id", "").orEmpty()
-        }.getOrDefault("")
-        if (id.isNotBlank()) {
-            artistMbidCache[key] = id
-            mbidStore.put(key, id)
-        } else if (parsed != null && parsed.has("artists")) {
-            mbidStore.put(key, "") // verified MusicBrainz answer with no exact match: do not ask again on every refresh
-        }
-        return id
+    private suspend fun lookupArtistMbid(name: String): String = ArtistIds.find(context, name)
+
+    /** ListenBrainz "similar artists" (labs): derived from what real listeners play together. No account needed. Closest first. */
+    private suspend fun similarFromListenBrainz(seed: String): List<SimilarHit> {
+        val mbid = lookupArtistMbid(TrackNormalizer.primaryArtist(seed))
+        if (mbid.isBlank()) return emptyList()
+        askSimilar(listOf(mbid))
+        return SIMILAR[mbid]?.second.orEmpty()
     }
 
-    /** ListenBrainz "similar artists" (labs): derived from what real listeners play together. No account needed. */
-    private suspend fun similarFromListenBrainz(seed: String): List<String> {
-        val mbid = lookupArtistMbid(seed)
-        if (mbid.isBlank()) return emptyList()
-        val algo = "session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30"
-        val req = Request.Builder().url("https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=$mbid&algorithm=$algo")
-            .header("User-Agent", AppMeta.USER_AGENT).get().build()
-        val body = runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
-        return runCatching {
-            val arr = org.json.JSONArray(body)
-            (0 until arr.length()).map { arr.getJSONObject(it).optString("name", "") }.filter { it.isNotBlank() }.take(20)
-        }.getOrDefault(emptyList())
+    /** What was learned about a seed when its row was prepared. */
+    private fun similarKnown(seed: String): List<SimilarHit> =
+        (mbidStore.get(TrackNormalizer.normalizeArtist(TrackNormalizer.primaryArtist(seed))) as? MbidStore.Hit.Found)?.let { SIMILAR[it.id]?.second }.orEmpty()
+
+    /** Asks about every seed in one request. Answers are kept for a day, so rows that start from the same artists share them. */
+    private suspend fun askSimilar(mbids: List<String>) = SIMILAR_LOCK.withLock {
+        val now = System.currentTimeMillis()
+        val ask = mbids.filter { it.isNotBlank() && (SIMILAR[it]?.first ?: 0L) < now - 24L * 3_600_000L }.distinct()
+        for (some in ask.chunked(15)) {
+            val algo = "session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30"
+            val json = org.json.JSONArray().put(JSONObject().put("artist_mbids", org.json.JSONArray(some)).put("algorithm", algo)).toString()
+            val req = Request.Builder().url("https://labs.api.listenbrainz.org/similar-artists/json").header("User-Agent", AppMeta.USER_AGENT)
+                .post(json.toRequestBody("application/json".toMediaType())).build()
+            ServiceGates.LISTENBRAINZ_LABS.await()
+            val body = try { executeCancellable(req) { r -> HttpLimits.textOrEmpty(r, 4_000_000L) } } catch (e: IOException) { "" }
+            SimilarHits.parse(body, some)?.forEach { (id, hits) -> SIMILAR[id] = now to hits }
+        }
+    }
+
+    /**
+     * Gets ready everything a row of similar artists needs, in two or three requests however many seeds there are: who is close to
+     * them, and the genres of the ones the listener has not played, so an odd match is caught before it is shown.
+     */
+    private suspend fun prepareSimilar(seeds: List<String>, exclude: Set<String>) {
+        // One request settles most of them. The few left are searched for one a second, and not for longer than the row can wait.
+        val names = seeds.map { TrackNormalizer.primaryArtist(it) }.distinct()
+        val known = ArtistIds.findTogether(context, names)
+        val ids = java.util.concurrent.CopyOnWriteArrayList(known.values)
+        kotlinx.coroutines.withTimeoutOrNull(IDS_BUDGET_MS) { for (s in names) if (s !in known) lookupArtistMbid(s).takeIf { it.isNotBlank() }?.let(ids::add) }
+        askSimilar(ids)
+        val fresh = ids.flatMap { id -> SIMILAR[id]?.second.orEmpty().filter { ArtistNovelty.key(it.name) !in exclude }.take(SIMILAR_LOOK) }
+        mbidStore.putAll(fresh.filter { ArtistFiles.isId(it.mbid) }.associate { ArtistNovelty.key(it.name) to it.mbid })
+        learnGenres(fresh)
+    }
+
+    /** Genres for artists the phone knows nothing about yet, a hundred to a request. */
+    private suspend fun learnGenres(hits: List<SimilarHit>) {
+        val known = db.getAllArtistTagsMap()
+        val need = hits.filter { ArtistFiles.isId(it.mbid) && ArtistNovelty.key(it.name) !in known }.distinctBy { it.mbid }
+        for (some in need.chunked(100)) {
+            val url = "https://api.listenbrainz.org/1/metadata/artist/?inc=artist%20tag&artist_mbids=" + some.joinToString(",") { it.mbid }
+            ServiceGates.LISTENBRAINZ.await()
+            val body = try { executeCancellable(Request.Builder().url(url).header("User-Agent", AppMeta.USER_AGENT).knownToListenBrainz(context).get().build()) { r -> HttpLimits.textOrEmpty(r, 4_000_000L) } } catch (e: IOException) { "" }
+            val files = ArtistFiles.artists(body).associateBy { it.mbid }
+            if (files.isEmpty()) return
+            val now = System.currentTimeMillis() / 1000L
+            db.addArtistGenres(some.mapNotNull { h -> files[h.mbid]?.let { f -> ArtistTagsEntry(ArtistNovelty.key(h.name), h.name, f.genres, f.genres.take(5), null, null, "", now) } })
+        }
+    }
+
+    /** What ListenBrainz has on these recordings: credits, genres and the record each is on. Fifty to a request, each asked once. Null when nobody answered. */
+    private suspend fun recordingFiles(tracks: List<DiscoveryPick>): Map<String, JSONObject>? {
+        val ids = tracks.map { it.recordingMbid }.filter { ArtistFiles.isId(it) }.distinct()
+        val out = HashMap<String, JSONObject>()
+        for (id in ids) RECORDINGS.get(id)?.let { out[id] = it }
+        for (some in ids.filter { it !in out }.chunked(50)) {
+            val json = JSONObject().put("recording_mbids", org.json.JSONArray(some)).put("inc", "artist tag release").toString()
+            val req = Request.Builder().url("https://api.listenbrainz.org/1/metadata/recording/").header("User-Agent", AppMeta.USER_AGENT).knownToListenBrainz(context)
+                .post(json.toRequestBody("application/json".toMediaType())).build()
+            ServiceGates.LISTENBRAINZ.await()
+            val o = runCatching { JSONObject(executeCancellable(req) { r -> HttpLimits.textOrEmpty(r, 4_000_000L) }) }
+                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; return null }
+            for (k in o.keys()) o.optJSONObject(k)?.let { out[k] = it; RECORDINGS.put(k, it) }
+        }
+        return out
+    }
+
+    /**
+     * Tracks with the sleeve and the genre that belong to them, settled before they are shown. A recording whose record has no sleeve is
+     * mostly a bootleg or a stray upload: it goes last, and out when there are enough others.
+     */
+    private suspend fun withSleeves(tracks: List<DiscoveryPick>, want: Int): List<DiscoveryPick> {
+        val files = recordingFiles(tracks) ?: return tracks.take(want)
+        return PickSleeves.settle(tracks, files).take(want)
+    }
+
+    /**
+     * Radio tracks by artists who are really known for [genre]. A radio for a small genre fills up with passers-by: one guest spot
+     * is enough for a tag. When nobody answers the question, the tracks are returned as they came.
+     */
+    private suspend fun provenFor(genre: String, tracks: List<DiscoveryPick>): List<DiscoveryPick> {
+        val files = recordingFiles(tracks) ?: return tracks
+        if (files.isEmpty()) return tracks
+        return tracks.filter { p -> GenreDrift.belongs(genre, ArtistFiles.fromRecording(files[p.recordingMbid], p.artist)?.genres.orEmpty()) }
     }
 
     /**
@@ -1192,8 +1280,9 @@ class DiscoveryEngine(
     suspend fun consensusSimilarArtists(
         seed: String,
         exclude: Set<String>,
-        enaoLookup: (String) -> EnaoCoord?,
         limit: Int = 6,
+        /** The whole row was prepared together, so nothing more is asked for one seed. */
+        prepared: Boolean = false,
     ): List<ConsensusArtist> {
         val primary = TrackNormalizer.primaryArtist(seed)
         val cands = mutableListOf<SimilarCandidate>()
@@ -1201,16 +1290,19 @@ class DiscoveryEngine(
             names.forEachIndexed { i, n -> cands.add(SimilarCandidate(n, source, i, names.size)) }
         // The four sources are independent, so ask them at the same time; results are added in a fixed order.
         kotlinx.coroutines.coroutineScope {
-            val lb = async { runCatching { similarFromListenBrainz(primary) }.getOrDefault(emptyList()) }
+            // Artists already played are taken out first and the closest of the rest kept. The other way round, a long history leaves nothing.
+            val lb = async { runCatching { if (!prepared) prepareSimilar(listOf(primary), exclude); if (prepared) similarKnown(primary) else similarFromListenBrainz(primary) }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; emptyList() }
+                .filter { ArtistNovelty.key(it.name) !in exclude }.take(SIMILAR_LOOK).map { it.name } }
             val mm = async { if (SourcePolicy.allowed("Music Map")) runCatching { similarFromMusicMap(primary) }.getOrDefault(emptyList()) else emptyList() }
             val dz = async { if (SourcePolicy.allowed("Deezer")) runCatching { fetchDeezerRelatedArtists(primary, limit = 8).map { it.artist } }.getOrDefault(emptyList()) else emptyList() }
             add("ListenBrainz", lb.await())
             add("Music Map", mm.await())
             add("Deezer", dz.await())
         }
-        val seedCoord = enaoLookup(seed)
+        val tags = runCatching { db.getAllArtistTagsMap() }.getOrDefault(emptyMap())
+        fun tagsOf(name: String) = tags[ArtistNovelty.key(name)]?.tags.orEmpty()
         return SimilarArtistConsensus.merge(cands, seed, exclude)
-            .filter { RecommendationVet.sonicOk(seedCoord, enaoLookup(it.name)) }
+            .filterNot { ReasonCheck.unrelated(tagsOf(primary), tagsOf(it.name)) }
             .take(limit)
     }
 
@@ -1258,6 +1350,7 @@ class DiscoveryEngine(
     }
 
     private suspend fun fetchItunesRecentReleases(artists: List<String>): List<DiscoveryPick> {
+        if (!SourcePolicy.storeSearchAllowed) return emptyList()
         val out = mutableListOf<DiscoveryPick>()
         val curYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val minYear = (curYear - 2).coerceAtLeast(2024)
@@ -1438,6 +1531,13 @@ class DiscoveryEngine(
 
     companion object {
         private const val ARTISTS_SHOWN_KEY = "artists_shown_v1"
+        /** Similar artists by seed id, with the time they were asked for. Small: names and ids of at most a few dozen seeds a day. */
+        private val SIMILAR = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<SimilarHit>>>()
+        private val SIMILAR_LOCK = kotlinx.coroutines.sync.Mutex()
+        /** How many of a seed's unheard neighbours are looked at. */
+        private const val SIMILAR_LOOK = 30
+        private const val IDS_BUDGET_MS = 6_000L
+        private val RECORDINGS = android.util.LruCache<String, JSONObject>(400)
         /** Lanes of a full refresh that may run at the same time. */
         const val LANE_CONCURRENCY = 6
         /** All searches of one refresh end by then; the refresh itself gives up at 75 s. */
@@ -1479,6 +1579,12 @@ class DiscoveryEngine(
             out
         }.getOrDefault(emptyList())
 
+        /** The kinds of tie that mean two artists made music together. */
+        private val WORKED_TOGETHER = mapOf(
+            "member of band" to "Shared a band with", "collaboration" to "Made records with", "supporting musician" to "Played with",
+            "instrumental supporting musician" to "Played with", "vocal supporting musician" to "Sang with", "subgroup" to "Shared a band with",
+        )
+
         fun parseMusicBrainzArtistRelsJson(json: String, seedArtist: String, limit: Int = 3): List<DiscoveryPick> = runCatching {
             val root = JSONObject(json)
             val rels = root.optJSONArray("relations") ?: return emptyList()
@@ -1492,16 +1598,16 @@ class DiscoveryEngine(
                 val name = target.optString("name", "").trim()
                 val norm = TrackNormalizer.normalizeArtist(name)
                 if (name.isBlank() || norm == TrackNormalizer.normalizeArtist(seedArtist) || !seen.add(norm)) continue
-                val roleDesc = type.ifBlank { "collaborated" }
+                val together = WORKED_TOGETHER[type.lowercase(java.util.Locale.US)] ?: continue // married, parent, named after: no reason to listen
                 out.add(
                     DiscoveryPick(
                         artist = name,
                         title = name,
                         album = "",
                         lane = "Recommended Artists",
-                        reason = "Studio & band lineage with $seedArtist ($roleDesc)",
+                        reason = "$together $seedArtist",
                         entityType = "artist",
-                        editorialDetail = "Played on records with $seedArtist ($roleDesc).",
+                        editorialDetail = "$together $seedArtist.",
                     )
                 )
             }

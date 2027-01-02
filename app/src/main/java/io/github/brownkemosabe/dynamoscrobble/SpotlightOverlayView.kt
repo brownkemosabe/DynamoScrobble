@@ -36,10 +36,42 @@ class SpotlightOverlayView @JvmOverloads constructor(
         color = 0xFFF0834B.toInt()
     }
 
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = ringPaint.color
+    }
+
     private var targetRect: RectF? = null
+    private var cardRect: RectF? = null
+
+    /** The explaining card. An arrow runs from it to the highlighted button. */
+    fun pointFrom(card: View) {
+        val mine = IntArray(2).also { getLocationInWindow(it) }; val its = IntArray(2).also { card.getLocationInWindow(it) }
+        val l = (its[0] - mine[0]).toFloat(); val t = (its[1] - mine[1]).toFloat()
+        cardRect = RectF(l, t, l + card.width, t + card.height)
+        invalidate()
+    }
+
+    private fun drawArrow(canvas: Canvas, card: RectF, target: RectF) {
+        val down = target.top >= card.bottom
+        if (!down && target.bottom > card.top) return // side by side or overlapping: the ring alone shows the place
+        val x0 = target.centerX().coerceIn(card.left + 32f * density, card.right - 32f * density).let { it + (card.centerX() - it) * 0.5f }
+        val y0 = if (down) card.bottom + 6f * density else card.top - 6f * density
+        val x1 = target.centerX(); val y1 = if (down) target.top - 7f * density else target.bottom + 7f * density
+        if (Math.abs(y1 - y0) < 22f * density) return
+        val cy = y0 + (y1 - y0) * 0.5f
+        val path = android.graphics.Path().apply { moveTo(x0, y0); cubicTo(x0, cy, x1, cy, x1, y1) }
+        canvas.drawPath(path, arrowPaint)
+        val s = 9f * density; val back = if (down) -s else s
+        canvas.drawPath(android.graphics.Path().apply { moveTo(x1 - s, y1 + back); lineTo(x1, y1); lineTo(x1 + s, y1 + back) }, arrowPaint)
+    }
 
     fun setAccentColor(color: Int) {
         ringPaint.color = color
+        arrowPaint.color = color
         invalidate()
     }
 
@@ -72,6 +104,7 @@ class SpotlightOverlayView @JvmOverloads constructor(
             val radius = 14f * density
             canvas.drawRoundRect(rect, radius, radius, clearPaint)
             canvas.drawRoundRect(rect, radius, radius, ringPaint)
+            cardRect?.let { drawArrow(canvas, it, rect) }
         }
         canvas.restoreToCount(saved)
     }

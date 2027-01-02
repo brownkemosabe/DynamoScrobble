@@ -22,7 +22,42 @@ data class AppStatusSnapshot(
     val lastScrobbleSummary: String = "None yet",
     val queuedCount: Int = 0,
     val recentLogs: List<String> = emptyList(),
+    /** Android has connected the notification listener, so players can be seen. */
+    val listenerConnected: Boolean = false,
+    /** The app was open for [ListenerLink.WAIT_MS] and the listener still had not connected. */
+    val listenerWaitedOut: Boolean = false,
 )
+
+/** Access can be granted while Android has not connected the listener, and then nothing is detected. */
+internal object ListenerLink {
+    const val WAIT_MS = 10_000L
+
+    fun connected() = ServiceStatusStore.update { it.copy(listenerConnected = true, listenerWaitedOut = false) }
+
+    fun disconnected() {
+        if (ServiceStatusStore.state.value.listenerConnected) ServiceStatusStore.log("Android disconnected player detection")
+        ServiceStatusStore.update { it.copy(listenerConnected = false) }
+    }
+
+    /** The wait is over. A listener that connected in the last moment wins. */
+    fun waitedOut() = ServiceStatusStore.update { it.copy(listenerWaitedOut = !it.listenerConnected) }
+
+    /** Say so only when access is granted: without it, setup already asks for it. */
+    fun missing(s: AppStatusSnapshot, accessGranted: Boolean): Boolean = accessGranted && !s.listenerConnected && s.listenerWaitedOut
+}
+
+/** ListenBrainz is asked about the token once a day, not at every start of the service. */
+internal object TokenCheck {
+    const val EVERY_MS = 86_400_000L
+
+    /** Tells one token from another without keeping a second copy of the secret. */
+    fun tag(token: String): Int = token.trim().hashCode()
+
+    fun accepted(status: String): Boolean = status.startsWith("Connected as ", ignoreCase = true)
+
+    fun due(token: String, savedTag: Int, savedStatus: String, savedAtMs: Long, nowMs: Long): Boolean =
+        savedTag != tag(token) || !accepted(savedStatus) || nowMs - savedAtMs !in 0L until EVERY_MS
+}
 
 object ServiceStatusStore {
     private val _state = MutableStateFlow(AppStatusSnapshot())

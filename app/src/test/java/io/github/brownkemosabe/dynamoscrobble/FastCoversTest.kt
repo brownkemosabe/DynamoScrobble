@@ -59,6 +59,9 @@ class FastCoversTest {
         val albumPages = FastCovers.parsePages(albumJson)!!
         assertEquals("https://thumb.wikimedia.org/a.jpg", FastCovers.pickPage(albumPages, FastCovers.Page("Real Artist", "Alt Name")))
         assertNull("wrong artist album redirect rejected", FastCovers.pickPage(albumPages, FastCovers.Page("Other Artist", "Alt Name")))
+
+        val placeholderJson = """{"query":{"pages":[{"title":"Test Band","description":"Rock band","thumbnail":{"source":"https://thumb.wikimedia.org/No_image_available.svg.png"}}]}}"""
+        assertTrue(FastCovers.parsePages(placeholderJson)!!.isEmpty())
     }
 
     @Test fun songsAreMatchedToTheirOwnAnswer() {

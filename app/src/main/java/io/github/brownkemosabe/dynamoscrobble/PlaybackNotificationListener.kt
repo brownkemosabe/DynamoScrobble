@@ -1,6 +1,7 @@
 package io.github.brownkemosabe.dynamoscrobble
 
 import android.content.ComponentName
+import android.app.Notification
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -33,6 +34,9 @@ open class PlaybackNotificationListener : NotificationListenerService() {
     private val watchedControllers = mutableMapOf<String, Pair<MediaController, MediaController.Callback>>()
     private val latestNotifExtras = mutableMapOf<String, android.os.Bundle>()
     private val pendingDebounce = mutableMapOf<ScrobbleSource, Runnable>()
+    /** The song each waiting start is for. */
+    private val pendingKey = mutableMapOf<ScrobbleSource, String>()
+    private val lookedAt = HashSet<String>()
     private val lastDispatchedKey = mutableMapOf<ScrobbleSource, String>()
     private val lastDispatchedGen = mutableMapOf<ScrobbleSource, Int>()
     private val lastDispatchedAt = mutableMapOf<ScrobbleSource, Long>()
@@ -53,6 +57,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.i(TAG, "Auto-Wake listener connected")
+        ListenerLink.connected()
         val sm = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         sessionManager = sm
         val component = accessComponent(this)
@@ -66,12 +71,14 @@ open class PlaybackNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        ListenerLink.disconnected()
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
         clearWatchedControllers()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        ListenerLink.disconnected()
         pendingDebounce.values.forEach { mainHandler.removeCallbacks(it) }
         pendingDebounce.clear()
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
@@ -83,9 +90,12 @@ open class PlaybackNotificationListener : NotificationListenerService() {
         val source = ScrobbleSource.fromPackage(sbn.packageName) ?: return
         if (!shouldObserve(source)) return
 
-        sbn.notification.extras?.let { extras ->
-            latestNotifExtras[sbn.packageName] = extras
-        }
+        // A music app also posts news, comments and offers. Only its player is read, and of that only the three lines that name the music.
+        val isPlayer = sbn.notification.category == Notification.CATEGORY_TRANSPORT || sbn.notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
+        if (!isPlayer && source != ScrobbleSource.POWERAMP) return
+        val lines = android.os.Bundle()
+        for (k in PLAYER_LINES) sbn.notification.extras?.getCharSequence(k)?.let { lines.putCharSequence(k, it.toString()) }
+        latestNotifExtras[sbn.packageName] = lines
 
         val sm = sessionManager
         if (sm != null) {
@@ -105,7 +115,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
                 dispatchExternalMediaState(source, sbn.packageName, ctrl.metadata, ctrl.playbackState)
             } else {
                 // Fallback if MediaSession isn't exposed yet
-                val parsed = MediaMetadataParser.fromAndroidMedia(source, null, sbn.notification.extras, sbn.packageName)?.named(source, sbn.packageName)
+                val parsed = MediaMetadataParser.fromAndroidMedia(source, null, lines, sbn.packageName)?.named(source, sbn.packageName)
                 val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 if (parsed != null && am.isMusicActive) {
                     sessionOwner[source] = sbn.packageName
@@ -133,6 +143,13 @@ open class PlaybackNotificationListener : NotificationListenerService() {
             src != null && shouldObserve(src)
         }
         val activePkgs = allowedActive.map { it.packageName }.toSet()
+        // An app nobody knows is looked at once: it may be a known player under another package name, installed since the start.
+        val strangers = controllers.map { it.packageName }.filter { ScrobbleSource.fromPackage(it) == null && lookedAt.add(it) }
+        if (strangers.isNotEmpty()) Thread {
+            val before = LocalPlayers.renamedApps()
+            runCatching { LocalPlayers.findRenamed(applicationContext) }
+            if (LocalPlayers.renamedApps() != before) mainHandler.post { runCatching { sessionManager?.getActiveSessions(accessComponent(this))?.let(::syncControllers) } }
+        }.start()
 
         // Unregister stale controllers
         val toRemove = watchedControllers.keys.filter { it !in activePkgs }
@@ -145,6 +162,11 @@ open class PlaybackNotificationListener : NotificationListenerService() {
                 forget(src)
                 sendExternalPaused(src)
             }
+            // Poweramp tells of its own pauses, but not when it is closed by force. Its session may only be changing hands, so look again shortly.
+            if (src == ScrobbleSource.POWERAMP) mainHandler.postDelayed({
+                val playing = watchedControllers.any { (p, c) -> ScrobbleSource.fromPackage(p) == ScrobbleSource.POWERAMP && c.first.playbackState?.state == AndroidPlaybackState.STATE_PLAYING }
+                if (!playing) sendExternalPaused(ScrobbleSource.POWERAMP, force = true)
+            }, 2_000L)
         }
 
         // Register new controllers
@@ -242,7 +264,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
             val hadPending = pendingDebounce.remove(source)?.also { mainHandler.removeCallbacks(it) } != null
             val wasReported = lastDispatchedKey.remove(source) != null
             if ((hadPending || wasReported) && ForegroundService.isRunningNow) {
-                sendExternalPaused(source)
+                sendExternalPaused(source, posSec = ((pbState?.position ?: 0L) / 1000L).toInt())
             }
             return
         }
@@ -275,11 +297,16 @@ open class PlaybackNotificationListener : NotificationListenerService() {
         val dedupKey = "$pkg|${parsed.artist}|${parsed.title}|${parsed.durationMs}|$localPreviewOnly"
         if (lastDispatchedKey[source] == dedupKey && lastDispatchedGen[source] == ForegroundService.runGeneration && ForegroundService.isRunningNow &&
             !restarted(posSec, nowMs - (lastDispatchedAt[source] ?: nowMs), parsed.durationMs)) {
+            // Skipped on and back again: the song in between must not start now.
+            if (pendingKey[source] != dedupKey) pendingDebounce.remove(source)?.let { mainHandler.removeCallbacks(it) }
             return
         }
 
         // 2.5s debounce for streaming players to let 0->duration & ads/bumpers settle
+        // The same song reported again while its start waits changes nothing. Starting the wait over would silence a player that reports often.
+        if (pendingDebounce[source] != null && pendingKey[source] == dedupKey) return
         pendingDebounce.remove(source)?.let { mainHandler.removeCallbacks(it) }
+        pendingKey[source] = dedupKey
         val runnable = Runnable {
             pendingDebounce.remove(source)
             lastDispatchedKey[source] = dedupKey
@@ -314,7 +341,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun sendExternalPaused(source: ScrobbleSource, force: Boolean = false) {
+    private fun sendExternalPaused(source: ScrobbleSource, force: Boolean = false, posSec: Int = 0) {
         if (!ForegroundService.isRunningNow) return
         if (!reportedPlaying.remove(source) && !force) return // already reported as stopped (or never started): nothing to tell the service
         runCatching {
@@ -322,6 +349,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
                 action = ForegroundService.ACTION_EXTERNAL_MEDIA_EVENT
                 putExtra(ForegroundService.EXTRA_SOURCE_NAME, source.name)
                 putExtra(ForegroundService.EXTRA_EXT_PLAYING, false)
+                putExtra(ForegroundService.EXTRA_EXT_POS_SEC, posSec) // 0 when the player does not say
             }
             startService(intent)
         }
@@ -353,6 +381,7 @@ open class PlaybackNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        private val PLAYER_LINES = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT)
         /** The same song began again (repeat one): back at the start after most of it has played. */
         internal fun restarted(posSec: Int, sinceStartMs: Long, durationMs: Long): Boolean =
             durationMs > 30_000L && posSec in 0..11 && sinceStartMs >= durationMs * 9 / 10
@@ -361,6 +390,11 @@ open class PlaybackNotificationListener : NotificationListenerService() {
 
         /** The registered listener. Its name is fixed: Android stores the user's Notification access against it. */
         fun accessComponent(context: Context) = ComponentName(context, com.example.listenbrainzpoweramp.PowerampNotificationListener::class.java)
+
+        /** Asks Android to connect the listener again. It may not: nothing is promised. */
+        fun askToReconnect(context: Context) {
+            runCatching { requestRebind(accessComponent(context)) }.onFailure { Log.w(TAG, "Rebind refused: ${it.message}") }
+        }
 
         fun isEnabled(context: Context): Boolean {
             val flat = Settings.Secure.getString(

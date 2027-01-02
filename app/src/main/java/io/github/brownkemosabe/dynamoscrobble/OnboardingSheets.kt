@@ -76,13 +76,13 @@ private fun SettingsActivity.accountChoice(title: String, openLabel: String, ope
         .setNegativeButton(android.R.string.cancel, null).show()
 }
 
-internal fun SettingsActivity.showConnectTokenSheet(startStep: Int = 1, autoOpen: Boolean = false) {
-    OnboardingSheet(this, Service.LISTENBRAINZ, startStep, autoOpen).show()
+internal fun SettingsActivity.showConnectTokenSheet(startStep: Int = 1, autoOpen: Boolean = false, onClosed: () -> Unit = {}) {
+    OnboardingSheet(this, Service.LISTENBRAINZ, startStep, autoOpen, onClosed).show()
 }
 
 /** Discogs connect flow (optional): same 3-step sheet. */
-internal fun SettingsActivity.showConnectDiscogsSheet(startStep: Int = 1, autoOpen: Boolean = false) {
-    OnboardingSheet(this, Service.DISCOGS, startStep, autoOpen).show()
+internal fun SettingsActivity.showConnectDiscogsSheet(startStep: Int = 1, autoOpen: Boolean = false, onClosed: () -> Unit = {}) {
+    OnboardingSheet(this, Service.DISCOGS, startStep, autoOpen, onClosed).show()
 }
 
 private class OnboardingSheet(
@@ -90,6 +90,7 @@ private class OnboardingSheet(
     private val service: Service,
     startStep: Int,
     private val autoOpen: Boolean,
+    private val onClosed: () -> Unit,
 ) {
     private enum class Tone { NONE, INFO, OK, WARN }
 
@@ -138,6 +139,7 @@ private class OnboardingSheet(
         dialog.setOnDismissListener {
             verifyJob?.cancel()
             lifecycleObserver?.let { act.lifecycle.removeObserver(it) }
+            onClosed()
         }
         val obs = object : DefaultLifecycleObserver {
             override fun onResume(owner: LifecycleOwner) {

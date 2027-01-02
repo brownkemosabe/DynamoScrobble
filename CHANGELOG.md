@@ -2,6 +2,27 @@
 
 > **Versioning note:** All builds prior to the first public release follow `0.xxx` pre-1.0 numbering (`v1.0` is reserved for the first public milestone). Prior internal tags (`v3.x`) remain untouched in git history. How a release is made: [docs/RELEASING.md](docs/RELEASING.md). Why things are the way they are: [HISTORY.md](HISTORY.md).
 
+## [0.453] - 2027-01-02 (first beta)
+### What's New
+- Recommended Artists fills up with artists you have never heard, however long your history is.
+- Genre Drift and the radios follow where genres really come from. Each card says why, such as "Nu Jazz draws on Jazz and Soul".
+- More radios: what you play now and what is next door, in two rows, and Bandcamp pages for your own top genres.
+- Covers and artist photos are found by ID, so far fewer are missing or wrong.
+- Genres are learned for your whole history, not only for your top artists.
+- Add a player from Android's own list. Renamed and modified players are recognised by name.
+- A clearer start: a tour with arrows, a step for notification access, help when Android greys it out, and a new How to Use.
+- Now says when detection is not connected, and plays made offline are sent without opening the app.
+
+### Bug Fixes
+- A song paused for a while after it was recorded is no longer counted twice.
+- Songs under two minutes on repeat count every time, as on other scrobblers.
+- Plays are kept when the phone's clock is wrong or a server gives an odd answer.
+- Only the player controls of your music apps are read. Android 12 and later never hands over messages.
+- A slow service no longer removes a row from Discover, and the page stays where you scrolled.
+- Top songs show the record you usually play them from.
+- Hidden picks stay hidden in radios and Find Similar.
+- Streaming and radio apps are together in Settings, and the tabs are evenly spaced.
+
 ## [0.452] - 2026-12-29
 ### What's New
 - Built-in Bandcamp scrobbling (`com.bandcamp.android`) is on by default, with a Bandcamp switch under Players & Playback, a Bandcamp filter in History, watched-player status on Now, Trends player attribution, backup support, and Bandcamp search routing in Play.

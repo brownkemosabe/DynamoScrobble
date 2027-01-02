@@ -48,6 +48,25 @@ internal class CallBatcher<Q, A : Any>(
     }
 }
 
+/** Runs [job] once things have been quiet for [quietMs]. However many ask in the meantime, it runs once. */
+internal class WhenQuiet(private val scope: CoroutineScope, private val quietMs: Long, private val job: () -> Unit) {
+    private var askedAt = 0L
+    private var waiting = false
+
+    private fun now() = System.nanoTime() / 1_000_000L
+
+    fun ask() {
+        if (synchronized(this) { askedAt = now(); !waiting.also { waiting = true } }) scope.launch {
+            while (true) {
+                val left = synchronized(this@WhenQuiet) { (askedAt + quietMs - now()).also { if (it <= 0L) waiting = false } }
+                if (left <= 0L) break
+                delay(left)
+            }
+            runCatching { job() }
+        }
+    }
+}
+
 /**
  * The quick, open routes to a cover. Each answers a whole screen with one request:
  *  - Wikipedia names the cover of an album or a photo of an artist, and its short description says whose album it is.
@@ -58,7 +77,7 @@ internal class FastCovers(
     scope: CoroutineScope,
     private val post: (url: String, body: String, json: Boolean) -> String?,
 ) {
-    data class Page(val artist: String, /** Blank for a photo of the artist. */ val album: String)
+    data class Page(val artist: String, /** Blank for a photo of the artist. */ val album: String, /** [album] is the name of a single, not of an album. */ val single: Boolean = false)
     data class Song(val artist: String, val album: String, val title: String, val recordingMbid: String)
 
     private val pages = CallBatcher<Page, String>(scope, PAGES) { qs ->
@@ -100,6 +119,9 @@ internal class FastCovers(
 
     suspend fun page(artist: String, album: String) = pages.ask(Page(artist, album))
 
+    /** The sleeve of a single. */
+    suspend fun single(artist: String, title: String) = pages.ask(Page(artist, title, single = true))
+
     /** Spotify track ids for a song. With an album named, only that album's own track will do. */
     suspend fun tracks(s: Song): CallBatcher.Answer<List<String>> {
         if (s.album.isBlank() && s.recordingMbid.isNotBlank()) byId.ask(s).let { if (!it.value.isNullOrEmpty()) return it }
@@ -119,8 +141,32 @@ internal class FastCovers(
         fun titlesFor(p: Page): List<String> {
             val a = p.artist.trim()
             val b = p.album.trim().replace(EDITION, "")
-            val list = if (p.album.isBlank()) listOf(a, "$a (musician)", "$a (band)") else listOf(b, "$b (album)", "$b ($a album)")
+            val film = if (p.single) null else soundtrackOf(p.album)
+            val list = when {
+                p.album.isBlank() -> listOf(a, "$a (musician)", "$a (band)")
+                p.single -> withoutSameSongNotes(p.album).let { listOf("$it ($a song)", "$it (song)", it) }
+                film != null -> listOf("$film (soundtrack)", film, "$film (album)")
+                else -> listOf(b, "$b (album)", "$b ($a album)")
+            }
             return list.filter { it.isNotBlank() && it.length < 200 && !BAD.containsMatchIn(it) }
+        }
+
+        /** How players write a soundtrack: "(Music From The Soundtrack)", "[Original Motion Picture Soundtrack]", "- O.S.T.". Wikipedia writes "(soundtrack)". */
+        private const val SOUNDTRACK_WORDS = "(?:soundtrack|motion picture|original score|o\\.s\\.t|ost\\b|(?:music|songs) (?:from|for) the (?:\\w+ ){0,3}(?:film|movie|series|picture))"
+        /** Words that only lead up to "soundtrack". Any other word belongs to the film: "Star Wars: The Empire Strikes Back" is not "Star Wars". */
+        private const val SOUNDTRACK_LEAD = "(?:(?:the|an?|original|official|music|songs|from|for|and|inspired|by|television|tv|series|film|movie|game)\\s+){0,8}"
+        private val SOUNDTRACK_NOTE = Regex("(?:\\s*[(\\[][^()\\[\\]]*\\b$SOUNDTRACK_WORDS[^()\\[\\]]*[)\\]]|(?:\\s+[-\u2013\u2014]|:)\\s+$SOUNDTRACK_LEAD$SOUNDTRACK_WORDS[^()\\[\\]:]*|\\s+(?:o\\.s\\.t\\.?|ost|(?:original|official) (?:motion picture |television |film |game )?(?:soundtrack|score)))\\s*$", RegexOption.IGNORE_CASE)
+
+        /** The film or show a soundtrack album belongs to, or null when the name does not say it is a soundtrack. */
+        fun soundtrackOf(album: String): String? {
+            if (album.length > 200) return null
+            var name = album.trim()
+            var said = false
+            repeat(3) {
+                val cut = name.replace(SOUNDTRACK_NOTE, "")
+                if (cut != name) { said = true; name = cut } else name = name.replace(EDITION, "")
+            }
+            return name.trim().takeIf { said && it.isNotBlank() }
         }
 
         data class Found(val title: String, val about: String, val image: String, val aliases: List<String> = emptyList())
@@ -156,22 +202,40 @@ internal class FastCovers(
                 val o = a.getJSONObject(i)
                 val src = o.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
                 val title = o.optString("title", "")
-                if (src.startsWith("https://")) Found(title, o.optString("description", ""), src, aliasesFor(title)) else null
+                if (src.startsWith("https://") && !NON_COVER_IMAGE.containsMatchIn(src)) {
+                    Found(title, o.optString("description", ""), src, aliasesFor(title))
+                } else null
             }
         }.getOrNull()
 
         private val NAME_TAG = Regex("\\s*\\([^)]*\\)$")
+        private val NON_COVER_IMAGE = Regex("(?:no_image|no-image|ambox_|question_book|wiki_letter|placeholder|symbol_)", RegexOption.IGNORE_CASE)
         /** Wikipedia's own label, "(Sade album)". Any other bracket, "(Taylor's Version)", is part of the name. */
         private val ALBUM_TAG = Regex("\\s*\\([^)]*\\b(?:album|EP|soundtrack|mixtape|score|compilation)\\)$", RegexOption.IGNORE_CASE)
         private val ALBUM_BY = Regex("\\b(?:album|EP|soundtrack|mixtape|score|compilation|single|song)\\b.*? by (.+)$", RegexOption.IGNORE_CASE)
         private val RELEASE = Regex("\\b(?:album|EP|soundtrack|mixtape|score|compilation)\\b", RegexOption.IGNORE_CASE)
-        private val MUSICAL = listOf("musician", "singer", "band", "pianist", "saxophon", "guitarist", "drummer", "composer", "trumpet", "rapper", "vocalist", "duo", "trio", "group",
+        private val SOUNDTRACK = Regex("\\b(?:soundtrack|score)\\b", RegexOption.IGNORE_CASE)
+        /** "single album" is a Korean name for a short album. */
+        private val SINGLE = Regex("\\b(?:single|song)\\b(?! album)", RegexOption.IGNORE_CASE)
+        /** Only the performer counts: "song written by Irving Berlin" does not say whose sleeve is shown. */
+        private val SINGLE_BY = Regex("\\b(?:single|song)(?: (?:recorded|performed|released))? by (.+)$", RegexOption.IGNORE_CASE)
+        private val AFTER_PERFORMER = Regex("\\s+(?:(?:covered|originally|written|popularized|popularised|produced)\\b|from (?:the|their|his|her) ).*$", RegexOption.IGNORE_CASE)
+        private val SONG_TAG = Regex("\\s*\\([^)]*\\b(?:song|single)\\)$", RegexOption.IGNORE_CASE)
+        private val TOGETHER = Regex("\\s*(?:,|&|\\band\\b|\\bwith\\b)\\s*", RegexOption.IGNORE_CASE)
+        private val MUSICAL = listOf("musician", "singer", "pianist", "saxophon", "guitarist", "drummer", "composer", "trumpet", "rapper", "vocalist",
             "producer", "bassist", "songwriter", "dj", "disc jockey", "violinist", "cellist", "orchestra", "ensemble", "flautist", "flutist", "organist", "percussionist", "harpist", "conductor", "music")
+        private val COLLECTIVE = Regex("\\b(?:band|group|duo|trio)s?\\b")
+        /** These are always musicians, with no other word about music: "South Korean boy band", "American girl group". */
+        private val ACT = Regex("\\b(?:(?:boy|girl)[- ]?(?:band|group)|supergroup)s?\\b")
+        private val MUSIC_CONTEXT = Regex("\\b(?:rock|pop|jazz|folk|blues|soul|funk|metal|punk|indie|electronic|ambient|hip[- ]hop|rap|country|reggae|r&b|classical|music|musical|vocal|instrumental|synth|disco|gospel|doo[- ]wop|new wave|ska|grunge|shoegaze|psych\\w*|prog\\w*|alt[- ]|experimental|afrobeat|qawwali|bluegrass|dub|techno|house|trance|lo[- ]?fi|soundtrack|score|choir|choral)\\b")
 
-        /** True only when a Wikipedia short description names a musician or musical act (word-bounded, never an album). */
+        /** True only when a Wikipedia short description names a musician or musical act (word-bounded, never an album or non-musical "band"/"group"). */
         fun isMusicianDescription(description: String): Boolean {
             val d = description.lowercase(Locale.US)
-            return d.isNotBlank() && MUSICAL.any { Regex("\\b${Regex.escape(it)}").containsMatchIn(d) } && ALBUM_BY.find(description) == null
+            if (d.isBlank() || ALBUM_BY.find(description) != null) return false
+            if (ACT.containsMatchIn(d)) return true
+            if (MUSICAL.any { Regex("\\b${Regex.escape(it)}").containsMatchIn(d) }) return true
+            return COLLECTIVE.containsMatchIn(d) && MUSIC_CONTEXT.containsMatchIn(d)
         }
 
         fun pickPage(found: List<Found>, want: Page): String? {
@@ -182,19 +246,44 @@ internal class FastCovers(
                 names.any { TrackNormalizer.normalizeArtist(it.replace(NAME_TAG, "")) == artist } &&
                     isMusicianDescription(f.about)
             }?.image
+            if (want.single) return pickSingle(found, want)
             val album = TrackNormalizer.normalizeTitle(want.album.replace(EDITION, ""))
             if (album.isBlank()) return null
+            val film = soundtrackOf(want.album)?.let { TrackNormalizer.normalizeTitle(it) }.orEmpty()
+            val credited = if (artist == "various" || artist == "va") "various artists" else artist
             return found.firstOrNull { f ->
-                if (!RELEASE.containsMatchIn(f.about)) return@firstOrNull false
+                val release = RELEASE.find(f.about) ?: return@firstOrNull false
+                // "1989 single by X from the album Y" is the page of a single.
+                if ((SINGLE.find(f.about)?.range?.first ?: Int.MAX_VALUE) < release.range.first) return@firstOrNull false
                 val by = TrackNormalizer.normalizeArtist(ALBUM_BY.find(f.about)?.groupValues?.get(1).orEmpty())
                 val names = listOf(f.title) + f.aliases
                 // Whole words, so "Can" is not "Candi Staton". Check canonical page and matched alias for re-recordings.
+                // The film's name alone is enough only for a page that says it is a soundtrack.
+                val isSoundtrack = film.isNotBlank() && (names + f.about).any { SOUNDTRACK.containsMatchIn(it) }
                 val nameOk = names.any { n ->
-                    (TrackNormalizer.normalizeTitle(n) == album || TrackNormalizer.normalizeTitle(n.replace(ALBUM_TAG, "")) == album) &&
+                    val plain = TrackNormalizer.normalizeTitle(n.replace(ALBUM_TAG, ""))
+                    (TrackNormalizer.normalizeTitle(n) == album || plain == album ||
+                        (isSoundtrack && (plain == film || soundtrackOf(n)?.let { TrackNormalizer.normalizeTitle(it) } == film))) &&
                         rerecorded(n) == rerecorded(want.album)
                 }
                 nameOk && rerecorded(f.title) == rerecorded(want.album) &&
-                    by.isNotBlank() && (" $artist " in " $by " || " $by " in " $artist ")
+                    by.isNotBlank() && (" $credited " in " $by " || " $by " in " $credited ")
+            }?.image
+        }
+
+        /** Only a page described as a single or song by this artist. A film, a hero or another singer's song of that name will not do. */
+        private fun pickSingle(found: List<Found>, want: Page): String? {
+            val title = TrackNormalizer.normalizeTitle(withoutSameSongNotes(want.album))
+            if (title.isBlank()) return null
+            fun acts(s: String) = (listOf(s) + s.split(TOGETHER)).map { TrackNormalizer.normalizeArtist(it) }.filter { it.isNotBlank() }
+            return found.firstOrNull { f ->
+                val by = SINGLE_BY.find(f.about)?.groupValues?.get(1)?.replace(AFTER_PERFORMER, "").orEmpty()
+                val names = listOf(f.title) + f.aliases
+                names.any {
+                    (TrackNormalizer.normalizeTitle(it) == title || TrackNormalizer.normalizeTitle(it.replace(SONG_TAG, "")) == title) &&
+                        rerecorded(it) == rerecorded(want.album)
+                } && rerecorded(f.title) == rerecorded(want.album) &&
+                    by.isNotBlank() && (TrackNormalizer.normalizeArtist(want.artist) in acts(by) || TrackNormalizer.normalizeArtist(by) in acts(want.artist))
             }?.image
         }
 

@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Work that must happen even when the app is not open, on Android's own job scheduler (no extra library):
- * - LB_SYNC (every 6 h, and one-off chunks while a reconcile is running): pulls new ListenBrainz listens, re-reads the
+ * - LB_SYNC (every 6 h, and one-off chunks while a reconcile is running): sends plays that still wait for ListenBrainz, pulls new ListenBrainz listens, re-reads the
  *   last 30 days, and walks the whole history when ListenBrainz holds listens the phone lacks (see [LbReconcilePolicy]).
  * - OTA_CHECK (once a day): checks GitHub Releases and posts one notification per new version.
  * Both need a network and survive reboots.
@@ -116,6 +116,9 @@ class BackgroundJobs : JobService() {
         /** True when a reconcile is still under way and another chunk should run. */
         suspend fun runLbSync(ctx: Context): Boolean {
             val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+            runCatching { sendWaitingPlays(ctx) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            // Needs no account: genres for the artists in the history that have none yet.
+            if (StartupGate.requireReady() && ctx.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode != true) runCatching { GenreFiller(ctx, DynamoDbHelper.get(ctx)).run(maxRequests = 20) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             val user = prefs.getString("verified_username", "").orEmpty().trim()
             if (user.isBlank()) return false
             if (!StartupGate.requireReady()) return false
@@ -131,6 +134,20 @@ class BackgroundJobs : JobService() {
             if (rec.message.isNotBlank() && (rec.inserted > 0 || !rec.done)) ServiceStatusStore.log(rec.message)
             prefs.edit().putLong("last_bg_lb_sync_ms", System.currentTimeMillis()).apply()
             return !rec.done
+        }
+
+        /** Plays made without a connection leave with this job, even when no music is played again. */
+        private suspend fun sendWaitingPlays(ctx: Context) {
+            if (!PreferenceManager.getDefaultSharedPreferences(ctx).getBoolean("enable_listenbrainz", true)) return
+            if (!StartupGate.requireReady()) return
+            val token = SecurePrefs.getSecret(ctx, "lb_token").trim()
+            if (token.isBlank()) return
+            val db = DynamoDbHelper.get(ctx)
+            val client = ListenBrainzClient(java.io.File(ctx.filesDir, "scrobble_queue"), onTimeCorrected = db::correctPlayTime)
+            if (!client.hasWaiting()) return
+            val sent = client.flushQueue(token)
+            if (sent > 0) ServiceStatusStore.log("Background sync: sent $sent waiting plays to ListenBrainz")
+            ServiceStatusStore.update { it.copy(queuedCount = client.queuedCount() + db.pendingCount("LASTFM")) }
         }
 
         fun runOtaCheck(ctx: Context) {

@@ -16,6 +16,7 @@ class DynamoScrobbleApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         LocalPlayers.load(this)
+        Thread({ runCatching { LocalPlayers.findRenamed(this) } }, "renamed-players").apply { priority = Thread.MIN_PRIORITY }.start()
         if (StartupGate.needsWork(this)) {
             // Block reads immediately, then finish the Keystore/disk work off the main thread.
             SecurePrefs.blockReads(true)

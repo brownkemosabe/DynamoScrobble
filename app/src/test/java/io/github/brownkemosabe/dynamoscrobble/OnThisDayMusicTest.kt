@@ -62,6 +62,35 @@ class OnThisDayLabelTest {
         assertEquals("Concert", HistoryKinds.typeLabel(parsed[0].sourceLabel))
         assertEquals("Anniversary", HistoryKinds.typeLabel(parsed[1].sourceLabel))
     }
+
+    @Test fun trailingPunctuationIsTrimmedFromTitles() {
+        val html = "<ul><li class=\"event\"><a href=\"/music/events/date/1978\" class=\"date\">1978</a> Rhino Records releases their first album &quot;Wildmania,&quot; in Los Angeles</li></ul>"
+        val parsed = OnThisDayMusic.parse(html, 1, 2, 2027, 0L)
+        assertEquals(1, parsed.size)
+        assertEquals("Wildmania", parsed[0].title)
+        // A label is not the artist: the title stands in and no cover is guessed.
+        assertEquals("Wildmania", parsed[0].artist)
+        assertEquals("", parsed[0].album)
+        assertEquals("", HistoryKinds.coverArtist(parsed[0].toPick()))
+    }
+
+    @Test fun releasedByExtractsRealArtistForCoverLookup() {
+        val html = "<ul><li class=\"event\"><a href=\"/music/events/date/1989\" class=\"date\">1989</a> &quot;Superwoman&quot; single released by Karyn White</li></ul>"
+        val ev = OnThisDayMusic.parse(html, 1, 2, 2027, 0L).single()
+        assertEquals("Superwoman", ev.title)
+        assertEquals("Karyn White", ev.artist)
+        assertEquals("Superwoman", ev.album)
+        assertEquals("Karyn White", HistoryKinds.coverArtist(ev.toPick()))
+    }
+
+    @Test fun byAfterQuotedTitlePrefersArtistOverLabel() {
+        val html = "<ul><li class=\"event\"><a href=\"/music/events/date/1978\" class=\"date\">1978</a> Rhino Records releases their first album, &quot;Wildmania,&quot; by Larry &quot;Wild Man&quot; Fischer</li></ul>"
+        val ev = OnThisDayMusic.parse(html, 1, 2, 2027, 0L).single()
+        assertEquals("Wildmania", ev.title)
+        assertEquals("Larry \"Wild Man\" Fischer", ev.artist)
+        assertEquals("Wildmania", ev.album)
+        assertEquals("Larry \"Wild Man\" Fischer", HistoryKinds.coverArtist(ev.toPick()))
+    }
 }
 
 class CoverArtistTest {

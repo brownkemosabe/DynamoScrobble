@@ -163,11 +163,25 @@ internal suspend fun SettingsActivity.addMarkList(set: String) {
     val held = if (set == Marks.HEARTS) songs.filter { it.kind != Marks.ARTIST }.map { Marks.Mark(Marks.ARTIST, it.artist, it.artist) } else emptyList()
     val marks = (songs + held).distinctBy { it.key }
     if (marks.isEmpty()) { addEmptyDiscoverNote(getString(if (set == Marks.HEARTS) R.string.loved_empty else R.string.shelf_empty)); return }
+    val left = marks.toMutableList()
+    val rows = HashMap<String, View>(); val heads = HashMap<String, TextView>()
+    fun ownArtist(m: Marks.Mark) = set == Marks.SHELF || own.any { it.key == m.key }
+    // Counts, headings and the artists held by a song follow a removal at once. Drawing the page again could read the heart too early.
+    fun taken(m: Marks.Mark) {
+        left.removeAll { it.key == m.key }
+        for (a in left.filter { it.kind == Marks.ARTIST && !ownArtist(it) }) {
+            if (left.none { it.kind != Marks.ARTIST && ArtistNovelty.key(it.artist) == ArtistNovelty.key(a.artist) }) { left.remove(a); rows[a.key]?.visibility = View.GONE }
+        }
+        rows[m.key]?.visibility = View.GONE
+        for ((kind, head) in heads) left.count { it.kind == kind }.let { n -> head.visibility = if (n == 0) View.GONE else View.VISIBLE; head.text = getString(R.string.group_count, head.tag as String, n) }
+        if (left.isEmpty()) addEmptyDiscoverNote(getString(if (set == Marks.HEARTS) R.string.loved_empty else R.string.shelf_empty))
+    }
     for ((kind, title) in listOf(Marks.ARTIST to R.string.disc_chip_artists, Marks.ALBUM to R.string.disc_chip_albums, Marks.TRACK to R.string.disc_chip_tracks)) {
         val group = marks.filter { it.kind == kind }
         if (group.isEmpty()) continue
-        discoverCardsContainer.addView(groupHeading(getString(title), group.size))
+        discoverCardsContainer.addView(groupHeading(getString(title), group.size).also { it.tag = getString(title); heads[kind] = it })
         for (m in group) discoverCardsContainer.addView(LinearLayout(this).apply {
+            rows[m.key] = this
             gravity = android.view.Gravity.CENTER_VERTICAL
             minimumHeight = dp(56)
             addView(LinearLayout(context).apply {
@@ -180,13 +194,13 @@ internal suspend fun SettingsActivity.addMarkList(set: String) {
                 setOnClickListener { launchTrackWithPreference(m.artist, if (m.kind == Marks.ARTIST) m.artist else m.title, if (m.kind == Marks.ALBUM) m.title else "", "", m.kind) }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             // An artist held by a song or album goes when that does.
-            if (m.kind != Marks.ARTIST || set == Marks.SHELF || own.any { it.key == m.key }) addView(MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            if (m.kind != Marks.ARTIST || ownArtist(m)) addView(MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
                 setText(R.string.ui_remove)
                 setOnClickListener {
                     if (set == Marks.SHELF) Marks.setShelved(this@addMarkList, m, false)
                     else if (m.kind == Marks.TRACK) heartSong(m, false) {}
                     else Marks.put(this@addMarkList, Marks.HEARTS, m, false)
-                    (this@apply.parent as View).visibility = View.GONE
+                    taken(m)
                 }
             })
         })
@@ -195,7 +209,7 @@ internal suspend fun SettingsActivity.addMarkList(set: String) {
 }
 
 internal fun SettingsActivity.groupHeading(title: String, count: Int): TextView = TextView(this).apply {
-    text = "$title ($count)"
+    text = getString(R.string.group_count, title, count)
     textSize = 20f
     typeface = DISPLAY_FACE
     setTextColor(getColor(R.color.app_text_primary))

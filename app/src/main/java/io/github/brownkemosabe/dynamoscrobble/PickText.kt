@@ -267,6 +267,16 @@ object RefreshPolicy {
     const val HISTORY_LANE = "Today History"
 
     /**
+     * A row whose service did not answer this time keeps the cards it had, so one slow server never takes a section off the page.
+     * The date row is never kept: yesterday's birthdays are wrong today.
+     */
+    fun keepRows(fresh: List<DiscoveryPick>, previous: List<DiscoveryPick>): List<DiscoveryPick> {
+        val have = fresh.mapTo(HashSet()) { it.lane }
+        val keys = fresh.mapTo(HashSet()) { TrackNormalizer.buildKey(it.artist, it.title) }
+        return fresh + previous.filter { it.lane != HISTORY_LANE && it.lane !in have && TrackNormalizer.buildKey(it.artist, it.title) !in keys }
+    }
+
+    /**
      * A result is a failure when it is empty, has nothing outside the date-bound history lane (every other lane failed),
      * or holds fewer than half the previous number of picks (most lanes failed). A failure never replaces good picks.
      */

@@ -225,6 +225,7 @@ class SettingsActivity : AppCompatActivity() {
     internal var discoverFocusJob: kotlinx.coroutines.Job? = null
     /** What the Discover list was last built from; an unchanged signature means a tab switch needs no rebuild. */
     internal var lastDiscoverSig: Int = 0
+    internal var lastRadioChoices: List<RadioChoice> = emptyList()
     internal var lastRenderedDiscoverFilter: String = ""
     /** Local calendar day (yyyy-MM-dd) of the last Discover render; a different day on resume means Today's Picks and Today in History are stale. */
     internal var discoverRenderedDayKey: String = ""
@@ -1408,6 +1409,21 @@ class SettingsActivity : AppCompatActivity() {
         listOf(tabNow, tabTrends, tabDiscover).forEach { sv ->
             sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollBottomPad)
         }
+        bottomNav.removeOnLayoutChangeListener(navSpacer)
+        bottomNav.addOnLayoutChangeListener(navSpacer)
+        bottomNav.requestLayout()
+    }
+
+    /** Runs after every layout of the bar, so it also follows text size, rotation and a hidden name. */
+    private val navSpacer = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        val items = (bottomNav.getChildAt(0) as? android.view.ViewGroup)?.let { m -> (0 until m.childCount).map { m.getChildAt(it) } }.orEmpty()
+        val widths = items.map { item ->
+            val icon = item.findViewById<View>(com.google.android.material.R.id.navigation_bar_item_icon_view)?.width ?: 0
+            // Always the bold name's width: the tabs must not move when another one is chosen.
+            val name = item.findViewById<TextView>(com.google.android.material.R.id.navigation_bar_item_large_label_view)?.takeIf { bottomNav.labelVisibilityMode != com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED }
+            maxOf(icon.toFloat(), name?.let { it.paint.measureText(it.text.toString()) } ?: 0f)
+        }
+        NavSpacing.shifts(widths, items.sumOf { it.width }.toFloat(), bottomNav.paddingLeft.toFloat()).forEachIndexed { i, x -> items[i].translationX = x }
     }
 
     private var startupDialog: AlertDialog? = null
@@ -1581,6 +1597,10 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("default_streaming_row")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.showDefaultStreamerPicker()
+                true
+            }
+            findPreference<Preference>("add_local_player_row")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.pickPlayer {}
                 true
             }
             findPreference<Preference>("default_local_player_row")?.setOnPreferenceClickListener {

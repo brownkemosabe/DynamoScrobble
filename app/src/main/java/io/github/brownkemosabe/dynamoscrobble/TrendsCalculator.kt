@@ -37,7 +37,8 @@ data class TrendsReport(
     val styles: List<CountShare> = emptyList(),
     val players: List<CountShare>,
     val topArtists: List<CountShare>,
-    val topTracks: List<TopTrackSummary>,
+    /** The most played songs. Each then gets the record it is usually played from, which is the one its cover should show. */
+    var topTracks: List<TopTrackSummary>,
     val peakHour: Int?,
     val hourlyCounts: List<Int> = List(24) { 0 },
     val avgEnaoX: Double? = null,

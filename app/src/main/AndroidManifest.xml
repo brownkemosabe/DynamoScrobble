@@ -181,6 +181,13 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+            <!-- Android 12 and later: chats and messages are never handed to the app, whatever it asks for. -->
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="ongoing|silent|alerting" />
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations" />
         </service>
     </application>
 

@@ -3,6 +3,7 @@ package io.github.brownkemosabe.dynamoscrobble
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
@@ -36,6 +37,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Runs a blocking [read] off the main thread. Cancelling the job calls [stop], and whatever the stopped read throws is dropped. */
+internal suspend fun <T> stoppable(stop: () -> Unit, read: () -> T): T = withContext(Dispatchers.IO) {
+    kotlinx.coroutines.suspendCancellableCoroutine { c ->
+        c.invokeOnCancellation { stop() }
+        c.resumeWith(runCatching(read))
+    }
+}
+
 class HistoryActivity : AppCompatActivity() {
 
     private lateinit var db: DynamoDbHelper
@@ -63,6 +72,8 @@ class HistoryActivity : AppCompatActivity() {
     private var currentJumpBeforeTs: Long? = null
     private var searchDebounceJob: Job? = null
     private var loadGeneration = 0
+    private var pageJob: Job? = null
+    private var countJob: Job? = null
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -233,18 +244,23 @@ class HistoryActivity : AppCompatActivity() {
 
         val source = activeSourceFilter
         val query = activeSearch
-        lifecycleScope.launch {
+        // The search before this one is of no use any more, and each one reads the whole history.
+        pageJob?.cancel()
+        countJob?.cancel()
+        pageJob = lifecycleScope.launch {
             // A small first page draws at once. The whole-history count is slower on a search, so it follows on its own.
-            val page = withContext(Dispatchers.IO) {
-                db.queryHistoryPageKeyset(beforeTs = jumpBeforeTs, beforeId = null, sourceFilter = source, searchQuery = query, limit = FIRST_PAGE_SIZE)
+            val stop = CancellationSignal()
+            val page = stoppable(stop::cancel) {
+                db.queryHistoryPageKeyset(beforeTs = jumpBeforeTs, beforeId = null, sourceFilter = source, searchQuery = query, limit = FIRST_PAGE_SIZE, stop = stop)
             }
             if (gen != loadGeneration || isFinishing || isDestroyed) return@launch
             loadedRows.clear()
             shownEntries.clear()
             appendPage(page, FIRST_PAGE_SIZE, scrollToTop = true)
         }
-        lifecycleScope.launch {
-            val bounds = withContext(Dispatchers.IO) { db.historyBounds(source, query) }
+        countJob = lifecycleScope.launch {
+            val stop = CancellationSignal()
+            val bounds = stoppable(stop::cancel) { db.historyBounds(source, query, stop) }
             if (gen != loadGeneration || isFinishing || isDestroyed) return@launch
             totalMatching = bounds.first
             minTs = bounds.second
@@ -260,14 +276,16 @@ class HistoryActivity : AppCompatActivity() {
         isLoading = true
         val snapTs = lastCursorTs
         val snapId = lastCursorId
-        lifecycleScope.launch {
-            val page = withContext(Dispatchers.IO) {
+        pageJob = lifecycleScope.launch {
+            val stop = CancellationSignal()
+            val page = stoppable(stop::cancel) {
                 db.queryHistoryPageKeyset(
                     beforeTs = snapTs,
                     beforeId = snapId,
                     sourceFilter = activeSourceFilter,
                     searchQuery = activeSearch,
                     limit = PAGE_SIZE,
+                    stop = stop,
                 )
             }
             if (gen != loadGeneration || isFinishing || isDestroyed) return@launch
@@ -491,7 +509,7 @@ private class HistoryPageAdapter(
                 (holder as RowVH).bind(entry)
                 // Have the cover a screen ahead in memory before its row arrives.
                 (position + AHEAD).takeIf { it < itemCount }?.let { getItem(it) as? HistoryEntry.Row }?.item?.let {
-                    artRepo.prefetchSaved(scope, it.artist, it.album.ifBlank { it.title })
+                    artRepo.prefetchSaved(scope, it.artist, it.album.ifBlank { it.title }, ArtHints(albumKnown = it.album.isNotBlank(), track = it.title))
                 }
             }
             is HistoryEntry.Day -> (holder as DayVH).tv.text = entry.label

@@ -1,65 +1,71 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
-    <PreferenceCategory app:title="Local Players &amp; Radio">
-        <!-- Local players have no switch: they always scrobble when they play (v0.439). -->
+    <!-- Players of the listener's own files have no switch: they always scrobble when they play (v0.439). -->
+    <PreferenceCategory app:title="Your music files">
+        <Preference
+            app:key="add_local_player_row"
+            app:title="@string/players_add"
+            app:summary="@string/players_add_about" />
+
+        <Preference
+            app:key="default_local_player_row"
+            app:title="@string/players_row"
+            app:summary="@string/players_known_work" />
+    </PreferenceCategory>
+
+    <!-- In the order of the alphabet: no service comes first for any other reason. -->
+    <PreferenceCategory app:title="Streaming Services &amp; Radio">
         <SwitchPreferenceCompat
-            app:key="scrobble_yt_music"
-            app:title="YouTube Music"
-            app:summary="Scrobbles music from YouTube Music and music videos in YouTube or Morphe. Talks, news and other videos are ignored."
+            app:key="scrobble_apple_music"
+            app:title="Apple Music"
+            app:summary="Turn on to record what you play in the Apple Music app. Linking it on ListenBrainz is for playback only"
+            app:defaultValue="false" />
+
+        <SwitchPreferenceCompat
+            app:key="scrobble_bandcamp"
+            app:title="Bandcamp"
+            app:summary="Records what you play in the Bandcamp app"
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat
-            app:key="scrobble_tunein"
-            app:title="TuneIn Radio"
-            app:summary="Scrobbles recognized songs after 30s on live radio"
+            app:key="scrobble_spotify"
+            app:title="Spotify"
+            app:summary="Leave off if Spotify is already linked to ListenBrainz or Last.fm, or every play counts twice"
+            app:defaultValue="false" />
+
+        <SwitchPreferenceCompat
+            app:key="ignore_spotify_connect"
+            app:title="Ignore Spotify on other devices"
+            app:summary="Skips what Spotify plays on a computer, TV or speaker"
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat
             app:key="scrobble_tidal"
             app:title="Tidal"
-            app:summary="Scrobbles via Tidal playback notification"
+            app:summary="Records what you play in the Tidal app"
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat
-            app:key="scrobble_bandcamp"
-            app:title="Bandcamp"
-            app:summary="Scrobbles music played in the Bandcamp app via playback notification"
+            app:key="scrobble_tunein"
+            app:title="TuneIn Radio"
+            app:summary="Records songs the station names, after 30 seconds"
             app:defaultValue="true" />
-    </PreferenceCategory>
 
-    <PreferenceCategory app:title="Streaming Services">
+        <SwitchPreferenceCompat
+            app:key="scrobble_yt_music"
+            app:title="YouTube Music"
+            app:summary="Also music videos in YouTube. Talks, news and other videos are ignored"
+            app:defaultValue="true" />
+
         <Preference
             app:key="open_lb_music_services"
-            app:title="ListenBrainz Music Services"
-            app:summary="Link Spotify or Apple Music on ListenBrainz. Check each service below for whether linking records listens" />
-
-        <SwitchPreferenceCompat
-            app:key="scrobble_spotify"
-            app:title="Spotify"
-            app:summary="Leave OFF if you linked Spotify to record listens on ListenBrainz or Last.fm, to avoid duplicates"
-            app:defaultValue="false" />
-
-        <SwitchPreferenceCompat
-            app:key="ignore_spotify_connect"
-            app:title="Ignore remote Spotify Connect"
-            app:summary="Skip Spotify playback playing on PC, TV, or speakers"
-            app:defaultValue="true" />
-
-        <SwitchPreferenceCompat
-            app:key="scrobble_apple_music"
-            app:title="Apple Music"
-            app:summary="Turn ON to record listens from the Apple Music app. Linking Apple Music on ListenBrainz is for playback only"
-            app:defaultValue="false" />
+            app:title="Linked services on ListenBrainz"
+            app:summary="Opens the website, where Spotify and others can be linked to your account" />
     </PreferenceCategory>
 
-    <PreferenceCategory app:title="Default Playback Apps">
+    <PreferenceCategory app:title="Opening music">
         <Preference
             app:key="default_streaming_row"
             app:title="Default streaming app"
             app:summary="Always ask" />
-
-        <Preference
-            app:key="default_local_player_row"
-            app:title="Music players to record"
-            app:summary="Known players work without setup" />
     </PreferenceCategory>
 </PreferenceScreen>

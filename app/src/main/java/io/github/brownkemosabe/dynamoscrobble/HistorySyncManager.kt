@@ -15,6 +15,23 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
+/** Where the next page of a ListenBrainz history starts. Pages run newest to oldest and hold listens strictly older than max_ts. */
+internal object LbPaging {
+    /** The most listens ListenBrainz gives in one answer. */
+    const val PAGE = 1000
+
+    /** [skips] is true when the page could not hold all of one second, so some listens of that second cannot be read. */
+    data class Next(val maxTs: Long, val skips: Boolean)
+
+    /** [cursor] is the max_ts that gave this page, 0 when none was sent. The result is always below it, so a walk ends. */
+    fun next(raw: Int, lowest: Long, highest: Long, cursor: Long): Next {
+        val full = raw >= PAGE
+        // A full page may stop in the middle of a second: ask for that second again. A page of one second cannot be taken further.
+        val want = if (full && lowest < highest) lowest + 1 else lowest
+        return Next(if (cursor > 0L) minOf(want, cursor - 1) else want, skips = full && lowest >= highest)
+    }
+}
+
 /** One comma formatter for every play count in the UI. */
 internal fun formatPlayCount(n: Long): String = String.format(Locale.US, "%,d", n)
 
@@ -74,6 +91,8 @@ class HistorySyncManager(
         .writeTimeout(20, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
         .build(),
+    private val baseUrl: String = "https://api.listenbrainz.org",
+    private val store: (List<HistoryListenRow>) -> Int = { db.insertHistoryBatch(it, dedupWindowSec = 120L) },
 ) {
 
     /**
@@ -91,7 +110,7 @@ class HistorySyncManager(
         var npTrack = ""
         var npSource = ""
         val npReq = Request.Builder()
-            .url("https://api.listenbrainz.org/1/user/${encPath(user)}/playing-now")
+            .url("$baseUrl/1/user/${encPath(user)}/playing-now")
             .apply {
                 if (lbToken.isNotBlank()) header("Authorization", "Token $lbToken")
                 header("User-Agent", AppMeta.USER_AGENT)
@@ -114,7 +133,7 @@ class HistorySyncManager(
         }
 
         val req = Request.Builder()
-            .url("https://api.listenbrainz.org/1/user/${encPath(user)}/listens?count=$LIVE_COUNT")
+            .url("$baseUrl/1/user/${encPath(user)}/listens?count=$LIVE_COUNT")
             .apply {
                 if (lbToken.isNotBlank()) header("Authorization", "Token $lbToken")
                 header("User-Agent", AppMeta.USER_AGENT)
@@ -170,7 +189,7 @@ class HistorySyncManager(
     /** Whether the listener loves a recording on ListenBrainz. Null when that could not be read. */
     suspend fun isLoved(lbUsername: String, recordingMbid: String): Boolean? {
         if (lbUsername.isBlank() || recordingMbid.isBlank()) return null
-        val req = Request.Builder().url("https://api.listenbrainz.org/1/feedback/user/${encPath(lbUsername)}/get-feedback-for-recordings?recording_mbids=${encPath(recordingMbid)}")
+        val req = Request.Builder().url("$baseUrl/1/feedback/user/${encPath(lbUsername)}/get-feedback-for-recordings?recording_mbids=${encPath(recordingMbid)}")
             .header("User-Agent", AppMeta.USER_AGENT).get().build()
         val body = runCatching { executeCancellable(req) { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" } }.getOrDefault("")
         return parseLoved(body, recordingMbid)
@@ -198,6 +217,9 @@ class HistorySyncManager(
         val minTsStop = if (fullBackfill) 0L else prefs.getLong("lb_last_synced_ts", 0L)
         var newestSeenTs = minTsStop
         var newListens = 0
+        // Listens of the second where the last page stopped: that second is read again and must not be counted again.
+        var readAgainTs = 0L
+        var readAgain = 0
         var completedWindow = false
         var aborted = false
         var rateLimitWaitSec = 0L
@@ -205,7 +227,7 @@ class HistorySyncManager(
         for (page in 1..maxPages) {
             onProgress("Syncing ListenBrainz page $page ($fetchedTotal fetched)...")
             val url = buildString {
-                append("https://api.listenbrainz.org/1/user/").append(encPath(user)).append("/listens?count=1000")
+                append(baseUrl).append("/1/user/").append(encPath(user)).append("/listens?count=1000")
                 if (maxTsCursor != null && maxTsCursor!! > 0L) {
                     append("&max_ts=").append(maxTsCursor)
                 }
@@ -237,6 +259,8 @@ class HistorySyncManager(
 
             val rows = mutableListOf<HistoryListenRow>()
             var lowestTsInPage = Long.MAX_VALUE
+            var highestTsInPage = 0L
+            var atLowest = 0
             var reachedKnown = false
 
             for (i in 0 until arr.length()) {
@@ -244,12 +268,14 @@ class HistorySyncManager(
                 val ts = item.optLong("listened_at", 0L)
                 if (ts <= 0L) continue
                 if (ts > newestSeenTs) newestSeenTs = ts
-                if (ts < lowestTsInPage) lowestTsInPage = ts
+                if (ts > highestTsInPage) highestTsInPage = ts
+                if (ts < lowestTsInPage) { lowestTsInPage = ts; atLowest = 0 }
+                if (ts == lowestTsInPage) atLowest++
                 if (!fullBackfill && minTsStop > 0L && ts <= minTsStop) {
                     reachedKnown = true
                     continue
                 }
-                newListens += 1
+                if (ts == readAgainTs && readAgain > 0) readAgain-- else newListens += 1
 
                 val meta = item.optJSONObject("track_metadata") ?: continue
                 val artist = meta.optString("artist_name", "").trim()
@@ -291,13 +317,15 @@ class HistorySyncManager(
 
             fetchedTotal += arr.length()
             if (rows.isNotEmpty()) {
-                insertedTotal += db.insertHistoryBatch(rows, dedupWindowSec = 120L)
+                insertedTotal += store(rows)
             }
             if (reachedKnown || arr.length() < 1000 || lowestTsInPage == Long.MAX_VALUE) {
                 completedWindow = true
                 break
             }
-            maxTsCursor = lowestTsInPage
+            maxTsCursor = LbPaging.next(arr.length(), lowestTsInPage, highestTsInPage, maxTsCursor ?: 0L).maxTs
+            readAgainTs = lowestTsInPage
+            readAgain = atLowest
             delay(1_100L) // Respect ListenBrainz 1 req/sec rate limit
         }
 
@@ -317,7 +345,7 @@ class HistorySyncManager(
 
     /** ListenBrainz's own total for the user, or -1 when it cannot be read. */
     suspend fun remoteListenCount(user: String, token: String): Long {
-        val req = Request.Builder().url("https://api.listenbrainz.org/1/user/${encPath(user)}/listen-count").apply {
+        val req = Request.Builder().url("$baseUrl/1/user/${encPath(user)}/listen-count").apply {
             if (token.isNotBlank()) header("Authorization", "Token $token")
             header("User-Agent", AppMeta.USER_AGENT)
         }.get().build()
@@ -325,17 +353,19 @@ class HistorySyncManager(
         return runCatching { JSONObject(body).getJSONObject("payload").getLong("count") }.getOrDefault(-1L)
     }
 
-    private class Page(val rows: List<HistoryListenRow>, val raw: Int, val lowestTs: Long, val error: String) {
+    private class Page(val rows: List<HistoryListenRow>, val raw: Int, val lowestTs: Long, val highestTs: Long, val error: String) {
         /** Worth retrying soon: rate limit, network drop or server trouble. Anything else (401, 404) will not fix itself. */
         val retryable: Boolean get() = error == "busy" || error == "network" || error.startsWith("HTTP 5")
     }
 
-    /** One page of up to 1000 listens below [maxTs] (exclusive) and at or above [minTs]. Errors never look like an empty history. */
-    private suspend fun fetchPage(user: String, token: String, maxTs: Long, minTs: Long = 0L): Page {
+    /**
+     * One page of up to 1000 listens below [maxTs] (exclusive), newest first. Errors never look like an empty history.
+     * min_ts is never sent: with it ListenBrainz counts from the oldest end, so a busy month would return only its first days.
+     */
+    private suspend fun fetchPage(user: String, token: String, maxTs: Long): Page {
         val url = buildString {
-            append("https://api.listenbrainz.org/1/user/").append(encPath(user)).append("/listens?count=1000")
+            append(baseUrl).append("/1/user/").append(encPath(user)).append("/listens?count=1000")
             if (maxTs > 0L) append("&max_ts=").append(maxTs)
-            if (minTs > 0L) append("&min_ts=").append(minTs)
         }
         val req = Request.Builder().url(url).apply {
             if (token.isNotBlank()) header("Authorization", "Token $token")
@@ -347,19 +377,21 @@ class HistorySyncManager(
                 if (!r.isSuccessful) { err = if (r.code == 429) "busy" else "HTTP ${r.code}"; "" } else r.body?.string().orEmpty()
             }
         }.getOrElse { err = "network"; "" }
-        if (err.isNotBlank()) return Page(emptyList(), 0, 0L, err)
+        if (err.isNotBlank()) return Page(emptyList(), 0, 0L, 0L, err)
         val arr = runCatching { JSONObject(body).getJSONObject("payload").optJSONArray("listens") }.getOrNull()
-            ?: return Page(emptyList(), 0, 0L, "bad response")
+            ?: return Page(emptyList(), 0, 0L, 0L, "bad response")
         val rows = ArrayList<HistoryListenRow>(arr.length())
         var lowest = Long.MAX_VALUE
+        var highest = 0L
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
             val ts = item.optLong("listened_at", 0L)
             if (ts <= 0L) continue
             if (ts < lowest) lowest = ts
+            if (ts > highest) highest = ts
             parseListen(item, ts)?.let { rows.add(it) }
         }
-        return Page(rows, arr.length(), if (lowest == Long.MAX_VALUE) 0L else lowest, "")
+        return Page(rows, arr.length(), if (lowest == Long.MAX_VALUE) 0L else lowest, highest, "")
     }
 
     private fun parseListen(item: JSONObject, ts: Long): HistoryListenRow? {
@@ -404,12 +436,13 @@ class HistorySyncManager(
         var fetched = 0
         var inserted = 0
         for (page in 1..maxPages) {
-            val p = fetchPage(u, token, maxTs, minTs)
+            val p = fetchPage(u, token, maxTs)
             if (p.error.isNotBlank()) return HistorySyncResult(fetched, inserted, "ListenBrainz did not answer (${p.error})")
             fetched += p.raw
-            if (p.rows.isNotEmpty()) inserted += db.insertHistoryBatch(p.rows, dedupWindowSec = 120L)
-            if (p.raw == 0 || p.lowestTs <= 0L) break
-            maxTs = if (maxTs > 0L && p.lowestTs >= maxTs) maxTs - 1 else p.lowestTs
+            val recent = p.rows.filter { it.listenedAt >= minTs }
+            if (recent.isNotEmpty()) inserted += store(recent)
+            if (p.raw == 0 || p.lowestTs < minTs) break
+            maxTs = LbPaging.next(p.raw, p.lowestTs, p.highestTs, maxTs).maxTs
             delay(1_100L)
         }
         return HistorySyncResult(fetched, inserted, "Checked the last $days days: +$inserted")
@@ -454,9 +487,12 @@ class HistorySyncManager(
         var cursor = prefs.getLong(KEY_CURSOR, 0L)
         if (!LbReconcilePolicy.needsWalk(remote, expected, cursor)) {
             prefs.edit().putLong(KEY_EXPECTED, expected).apply()
-            return ReconcileProgress(true, 0, 0, "History matches ListenBrainz")
+            return ReconcileProgress(true, 0, 0, if (prefs.getBoolean(KEY_INCOMPLETE, false)) INCOMPLETE_TEXT else "History matches ListenBrainz")
         }
-        if (cursor <= 0L) cursor = System.currentTimeMillis() / 1000L + 60L
+        if (cursor <= 0L) {
+            cursor = System.currentTimeMillis() / 1000L + 60L
+            prefs.edit().putBoolean(KEY_INCOMPLETE, false).apply()
+        }
         var fetched = 0
         var inserted = 0
         var done = false
@@ -468,11 +504,11 @@ class HistorySyncManager(
             val p = fetchPage(u, token, cursor)
             if (p.error.isNotBlank()) { failedRetryable = p.retryable; failed = true; break }
             fetched += p.raw
-            if (p.rows.isNotEmpty()) inserted += db.insertHistoryBatch(p.rows, dedupWindowSec = 120L)
+            if (p.rows.isNotEmpty()) inserted += store(p.rows)
             if (p.raw == 0 || p.lowestTs <= 0L) { done = true; break }
-            // Same-timestamp bulk imports: max_ts is exclusive, so a page of identical stamps would repeat forever.
-            cursor = if (p.lowestTs >= cursor) cursor - 1 else p.lowestTs
-            prefs.edit().putLong(KEY_CURSOR, cursor).apply()
+            val next = LbPaging.next(p.raw, p.lowestTs, p.highestTs, cursor)
+            cursor = next.maxTs
+            prefs.edit().putLong(KEY_CURSOR, cursor).apply { if (next.skips) putBoolean(KEY_INCOMPLETE, true) }.apply()
             delay(1_100L)
         }
         if (done) {
@@ -482,7 +518,9 @@ class HistorySyncManager(
         }
         val totalAdded = prefs.getLong(KEY_ADDED, 0L) + inserted
         prefs.edit().putLong(KEY_ADDED, if (done) 0L else totalAdded).apply()
-        val msg = if (done) "History matches ListenBrainz (+$totalAdded listens added)" else "Matching ListenBrainz history: +$totalAdded so far, continuing in the background"
+        // The count is taken as met even then: walking again would skip the same listens every time.
+        val msg = if (done && prefs.getBoolean(KEY_INCOMPLETE, false)) "$INCOMPLETE_TEXT (+$totalAdded listens added)"
+        else if (done) "History matches ListenBrainz (+$totalAdded listens added)" else "Matching ListenBrainz history: +$totalAdded so far, continuing in the background"
         // A permanent error (revoked token, unknown user) must not be retried every minute: report "done" for scheduling
         // purposes and let the 6-hourly job try again.
         val stopRetrying = failed && !failedRetryable
@@ -538,6 +576,9 @@ class HistorySyncManager(
         const val KEY_EXPECTED = "lb_expected_remote_count"
         const val KEY_CURSOR = "lb_reconcile_cursor"
         const val KEY_ADDED = "lb_reconcile_added"
+        /** Set when the last full walk met more listens in one second than ListenBrainz can list. */
+        const val KEY_INCOMPLETE = "lb_reconcile_incomplete"
+        private const val INCOMPLETE_TEXT = "Some listens share one second and ListenBrainz cannot list them all; the rest of your history matches"
         private val RECONCILE_LOCK = kotlinx.coroutines.sync.Mutex()
     }
 }

@@ -40,15 +40,30 @@ object SimilarArtistConsensus {
     }
 }
 
-/** Sonic-distance vet on the app's own genre map: drops candidates that sit far from the seed (e.g. fusion vs. acoustic trio). */
-object RecommendationVet {
-    const val MAX_SONIC_DISTANCE = 0.25
+/** An artist ListenBrainz's listeners play alongside a seed. [closeness] is 1 for the seed's nearest. */
+data class SimilarHit(val name: String, val mbid: String, val closeness: Double)
 
-    /** True when the pair is plausible. Unknown coordinates are not evidence against a candidate. */
-    fun sonicOk(seed: EnaoCoord?, cand: EnaoCoord?, max: Double = MAX_SONIC_DISTANCE): Boolean {
-        if (seed == null || cand == null) return true
-        return kotlin.math.hypot(seed.x - cand.x, seed.y - cand.y) <= max
-    }
+/** Reads the similar-artists answer. One request may ask about several seeds; each row says which seed it belongs to. */
+object SimilarHits {
+    /** Further out than this, two artists share listeners by chance. */
+    const val MIN_CLOSENESS = 0.05
+
+    /** By seed id, closest first, each artist once. Null when the answer is not a list, so a failure is never kept as "nobody". */
+    fun parse(body: String, seeds: Collection<String>): Map<String, List<SimilarHit>>? = runCatching {
+        val a = org.json.JSONArray(body)
+        val rows = seeds.associateWith { ArrayList<Triple<String, String, Double>>() }
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val name = o.optString("name").trim(); val score = o.optDouble("score", 0.0)
+            if (name.isBlank() || !(score > 0.0)) continue
+            rows[o.optString("reference_mbid")]?.add(Triple(name, o.optString("artist_mbid"), score))
+        }
+        rows.mapValues { (_, l) ->
+            val top = l.maxOfOrNull { it.third } ?: 1.0
+            l.sortedByDescending { it.third }.distinctBy { ArtistNovelty.key(it.first) }
+                .map { SimilarHit(it.first, it.second, it.third / top) }.filter { it.closeness >= MIN_CLOSENESS }
+        }
+    }.getOrNull()
 }
 
 /** Parses a Music Map page (music-map.com/<artist>). The first anchor is the searched artist itself; the rest run closest-first. */

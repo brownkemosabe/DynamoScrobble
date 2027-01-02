@@ -19,9 +19,31 @@ object LocalPlayers {
 
     @Volatile private var added: Map<String, String> = emptyMap()
 
-    fun isLocal(pkg: String?): Boolean = pkg != null && (pkg in ScrobbleSource.LOCAL_AUDIO_PLAYERS || pkg in added)
+    /** Known players installed under another package name, as modified builds are. */
+    @Volatile private var renamed: Map<String, String> = emptyMap()
 
-    fun label(pkg: String?): String = ScrobbleSource.LOCAL_AUDIO_PLAYERS[pkg] ?: added[pkg] ?: UNKNOWN_LABEL
+    fun isLocal(pkg: String?): Boolean = pkg != null && (pkg in ScrobbleSource.LOCAL_AUDIO_PLAYERS || pkg in added || pkg in renamed)
+
+    fun label(pkg: String?): String = ScrobbleSource.LOCAL_AUDIO_PLAYERS[pkg] ?: added[pkg] ?: renamed[pkg] ?: UNKNOWN_LABEL
+
+    fun renamedApps(): Map<String, String> = renamed
+
+    /**
+     * A music app that carries the name of a known player is that player, whatever its package is called: "Poweramp" or "Poweramp Mod".
+     * [apps] are music apps by package with their own names.
+     */
+    internal fun renamedAmong(apps: Map<String, String>): Map<String, String> {
+        val known = ScrobbleSource.LOCAL_AUDIO_PLAYERS.values.distinct().sortedByDescending { it.length }
+        return apps.filterKeys { canAdd(it) }.mapNotNull { (pkg, name) ->
+            val n = name.trim().lowercase(java.util.Locale.US)
+            known.firstOrNull { k -> k.lowercase(java.util.Locale.US).let { n == it || n.startsWith("$it ") } }?.let { pkg to it }
+        }.toMap()
+    }
+
+    /** Looks for renamed players. Asks Android about every music app, so it belongs on a background thread. */
+    fun findRenamed(context: Context) {
+        renamed = renamedAmong(context.musicApps().mapNotNull { p -> appLabel(context, p)?.let { p to it } }.toMap())
+    }
 
     /** Names plays from local players are stored under. */
     fun labels(): List<String> = (knownLabels() + addedLabels()).distinct()

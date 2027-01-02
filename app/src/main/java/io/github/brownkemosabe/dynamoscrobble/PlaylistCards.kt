@@ -50,14 +50,14 @@ internal object ReadyMixes {
 
     /** Changes once a day, with every [NEW_PLAYS] plays, and when Discover has new suggestions. */
     private fun stamp(db: DynamoDbHelper, picks: List<DiscoveryPick>) =
-        "m3|${java.time.LocalDate.now()}|${(db.historyCount() - db.leftOutIds().size) / NEW_PLAYS}|${db.leftOutIds().hashCode()}|${picks.filter { it.recordingMbid.isNotBlank() }.map { it.recordingMbid }.hashCode()}"
+        "m4|${java.time.LocalDate.now()}|${(db.historyCount() - db.leftOutIds().size) / NEW_PLAYS}|${db.leftOutIds().hashCode()}|${picks.filter { it.recordingMbid.isNotBlank() }.map { it.recordingMbid }.hashCode()}"
 
     @Synchronized fun upToDate(db: DynamoDbHelper, picks: List<DiscoveryPick>): List<ReadyMix> {
         val want = stamp(db, picks)
         val (have, old) = decode(db.getAppState(KEY))
         if (have == want) return old
         val seed = System.nanoTime()
-        val made = Recipe.entries.map { ReadyMix(it, db.makePlaylist(it, seed, picks)) }.filter { it.tracks.size >= MIN_SONGS }
+        val made = Recipe.entries.map { ReadyMix(it, db.onUsualRecords(db.makePlaylist(it, seed, picks))) }.filter { it.tracks.size >= MIN_SONGS }
         db.putAppState(KEY, encode(want, made))
         return made
     }

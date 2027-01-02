@@ -87,7 +87,7 @@ class StressTestSuite {
         sm.onTrackChanged(track, 0, true, MetadataRequirements())
         for (step in 1..6) {
             nowMs += 10_000L
-            sm.onStateChanged(PlaybackState.PAUSED)
+            scrobbles += sm.onStateChanged(PlaybackState.PAUSED).count { it is EngineAction.SubmitScrobble }
             nowMs += 30_000L // paused time must NOT count
             sm.onStateChanged(PlaybackState.PLAYING)
         }

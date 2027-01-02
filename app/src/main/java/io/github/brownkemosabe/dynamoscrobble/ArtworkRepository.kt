@@ -39,7 +39,15 @@ data class ArtHints(val spotifyUri: String = "", val recordingMbid: String = "",
     val albumKnown: Boolean = false,
     /** The song, when the name asked for is its album. */
     val track: String = "",
-)
+    /** A picture already known to be of this record. Used when the quick sources have none. */
+    val sleeveUrl: String = "",
+    /** The name given is a single. Its own sleeve is looked for, and kept apart from an album of the same name. */
+    val single: Boolean = false,
+) {
+    internal val isAlbum: Boolean get() = albumKnown && !single
+    /** A song with no album named. When nothing else is found, the sleeve of its single will do. */
+    internal val isLoneSong: Boolean get() = single || (!albumKnown && track.isNotBlank())
+}
 
 data class ResolvedArtworkMeta(
     val imageUrl: String,
@@ -58,7 +66,7 @@ class ArtworkRepository private constructor(context: Context) {
     private val liveBitmaps = LruCache<String, Bitmap>(16)
     private val liveUris = LruCache<String, String>(16)
     private val keyCache = LruCache<String, String>(2000)
-    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Bitmap?>>()
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<ResolvedCover?>>()
     private val mediaStoreIndexLock = Any()
 
     @Volatile
@@ -75,6 +83,10 @@ class ArtworkRepository private constructor(context: Context) {
     private val itunesGate = Semaphore(1)
     /** Tracks the active cover load per ImageView so recycling cancels off-screen work immediately. */
     private val bindJobs = java.util.WeakHashMap<ImageView, Job>()
+    /** Views that show the artist's photo because the cover did not arrive. Main thread only, like [bindJobs]. */
+    /** Which artist's photo stands in for a cover, by key. */
+    private val standInOf = LruCache<String, String>(1_000)
+    private val standIns = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ImageView, Boolean>())
     /** Covers that failed for a passing reason, and when to try them again. */
     private val retryAfter = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -98,6 +110,8 @@ class ArtworkRepository private constructor(context: Context) {
     private val thumbDir = File(appContext.cacheDir, "art_thumbs").apply { mkdirs() }
     private val httpCacheDir = File(appContext.cacheDir, "art_http")
     private val sourceCache by lazy { SourceCache.get(appContext) }
+    /** Measuring the whole cache takes time, so it happens once after a run of new covers and never holds one up. */
+    private val tidySoon = WhenQuiet(CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO), TIDY_AFTER_MS) { enforceCacheCeiling() }
     private val httpClient: OkHttpClient = AppHttp.builder()
         // Fixed at 300 MB: the user ceiling is enforced by eviction, never by resizing a live disk cache.
         .cache(Cache(httpCacheDir, OKHTTP_CACHE_MAX_BYTES))
@@ -147,15 +161,17 @@ class ArtworkRepository private constructor(context: Context) {
         }
     }
 
-    private fun pruneThumbs(maxBytes: Long) {
-        val files = thumbDir.listFiles()?.filter { it.isFile } ?: return
+    /** The size that is left. */
+    private fun pruneThumbs(maxBytes: Long): Long {
+        val files = thumbDir.listFiles()?.filter { it.isFile } ?: return 0L
         var total = files.sumOf { it.length() }
-        if (total <= maxBytes) return
+        if (total <= maxBytes) return total
         for (f in files.sortedBy { it.lastModified() }) {
             if (total <= (maxBytes * 8L) / 10L) break
             total -= f.length()
             f.delete()
         }
+        return total
     }
 
     fun clearAllCache() {
@@ -169,17 +185,21 @@ class ArtworkRepository private constructor(context: Context) {
         runCatching { sourceCache.clearAll() }
     }
 
+    @Synchronized
     fun enforceCacheCeiling() {
         val maxBytes = getCacheCeilingMb().toLong() * 1024L * 1024L
         val sourceShare = maxBytes / 4L
-        runCatching { pruneThumbs(maxBytes / 2L) }
-        if (db.artworkCacheSizeBytes() > sourceShare) runCatching { db.pruneOldestArtworkCache(keepCount = 800) }
-        if (sourceCache.sizeBytes() > sourceShare) runCatching { sourceCache.pruneTo(sourceShare) }
+        // Each store is measured once, and again only when something was removed from it.
+        val thumbs = runCatching { pruneThumbs(maxBytes / 2L) }.getOrDefault(0L)
+        var rows = db.artworkCacheSizeBytes()
+        if (rows > sourceShare) runCatching { db.pruneOldestArtworkCache(keepCount = 800); rows = db.artworkCacheSizeBytes() }
+        var answers = sourceCache.sizeBytes()
+        if (answers > sourceShare) runCatching { sourceCache.pruneTo(sourceShare); answers = sourceCache.sizeBytes() }
         val cache = httpClient.cache
         if (cache != null) {
             runCatching {
                 var curSize = cache.size()
-                val otherBytes = thumbBytes() + db.artworkCacheSizeBytes() + sourceCache.sizeBytes()
+                val otherBytes = thumbs + rows + answers
                 val httpBudget = (maxBytes - otherBytes).coerceAtLeast(maxBytes / 4L)
                 if (curSize > httpBudget) {
                     val target = (httpBudget * 8L) / 10L
@@ -200,13 +220,19 @@ class ArtworkRepository private constructor(context: Context) {
             override fun sizeOf(key: String, value: Bitmap): Int =
                 (value.byteCount / 1024).coerceAtLeast(1)
         }
-        // One-time: earlier builds cached "no art" answers before Wikipedia redirect handling and newer fallbacks.
+        tidySoon.ask()
+        // One-time: earlier builds cached "no art" answers before singles and soundtracks could be found.
         Thread {
             runCatching {
                 val prefs = appContext.getSharedPreferences("artwork_meta", Context.MODE_PRIVATE)
-                if (!prefs.getBoolean("miss_cleared_v4", false)) {
+                if (!prefs.getBoolean("miss_cleared_v5", false)) {
                     db.clearNegativeArtworkMisses()
-                    prefs.edit().putBoolean("miss_cleared_v4", true).apply()
+                    prefs.edit().putBoolean("miss_cleared_v5", true).apply()
+                }
+                // One-time: a lookup by song could save the sleeve of another record the song is on. Only covers from that lookup are asked for again.
+                if (!prefs.getBoolean("song_sleeves_cleared_v1", false)) {
+                    for (key in db.takeSongLookupSleeves()) { thumbFile(key).delete(); memCache.remove(key) }
+                    prefs.edit().putBoolean("song_sleeves_cleared_v1", true).apply()
                 }
             }
         }.start()
@@ -267,6 +293,7 @@ class ArtworkRepository private constructor(context: Context) {
     /** [keep]: the picture is an album cover, not a frame of a video. */
     fun captureMediaMetadataArt(artist: String, album: String, metadata: MediaMetadata?, keep: Boolean = false) {
         if (metadata == null || artist.isBlank()) return
+        if (album.isBlank()) return // without a name for the record the picture could only be filed under another one
         val rawBmp = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val uriStr = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
@@ -287,9 +314,12 @@ class ArtworkRepository private constructor(context: Context) {
     fun retryMissing(root: android.view.ViewGroup) {
         for (i in 0 until root.childCount) when (val v = root.getChildAt(i)) {
             is android.view.ViewGroup -> retryMissing(v)
-            is ImageView -> if (v.imageTintList != null && !isLoading(v)) (v.getTag(R.id.cover_retry) as? Function0<*>)?.invoke()
+            is ImageView -> if (isMissingCover(v) && !isLoading(v)) (v.getTag(R.id.cover_retry) as? Function0<*>)?.invoke()
         }
     }
+
+    /** True when this view shows the placeholder, or the artist's photo standing in for the cover. */
+    fun isMissingCover(imageView: ImageView): Boolean = imageView.imageTintList != null || imageView in standIns
 
     /** True while a cover asked for by this view is still on its way. */
     fun isLoading(imageView: ImageView): Boolean = bindJobs[imageView]?.isActive == true
@@ -311,6 +341,7 @@ class ArtworkRepository private constructor(context: Context) {
         val placeholderTint = android.content.res.ColorStateList.valueOf(
             androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_text_secondary)
         )
+        val hadStandIn = standIns.remove(imageView)
         if (artist.isBlank() && directUrl.isBlank()) {
             imageView.tag = null
             imageView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_card_alt))
@@ -319,12 +350,14 @@ class ArtworkRepository private constructor(context: Context) {
             imageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
             return
         }
-        val key = buildCacheKey(entityType, artist, albumOrTitle)
+        val key = keyFor(buildCacheKey(entityType, artist, albumOrTitle), hints, directUrl)
+        // Asking again for the same cover: the artist's photo stays up meanwhile.
+        var keepStandIn = hadStandIn && imageView.tag == key
         imageView.tag = key
         imageView.setTag(R.id.cover_retry, { bindArtwork(imageView, scope, entityType, artist, albumOrTitle, directUrl, discogsToken, placeholderRes, hints) })
 
-        val instant = memCache.get(key) ?: liveBitmaps.get(key)
-        if (instant != null && !instant.isRecycled) {
+        val instant = inMemory(key, hints)
+        if (instant != null) {
             imageView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_card_alt))
             imageView.imageTintList = null
             imageView.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -332,23 +365,35 @@ class ArtworkRepository private constructor(context: Context) {
             return
         }
 
-        imageView.setBackgroundColor(DesignMotion.placeholderColor(
-            androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_card_alt), key))
-        imageView.imageTintList = placeholderTint
-        imageView.setImageResource(placeholderRes)
-        imageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        // Known to be standing in for this cover: drawn at once, while the search for the real one goes on.
+        if (!keepStandIn) standInOf.get(key)?.let { memCache.get(it) }?.takeIf { !it.isRecycled }?.let { photo ->
+            imageView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_card_alt))
+            imageView.imageTintList = null
+            imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+            imageView.setImageBitmap(photo)
+            keepStandIn = true
+        }
+        if (keepStandIn) standIns.add(imageView) else {
+            imageView.setBackgroundColor(DesignMotion.placeholderColor(
+                androidx.core.content.ContextCompat.getColor(imageView.context, R.color.app_card_alt), key))
+            imageView.imageTintList = placeholderTint
+            imageView.setImageResource(placeholderRes)
+            imageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
 
         val askedAt = android.os.SystemClock.uptimeMillis()
         bindJobs[imageView] = scope.launch {
-            val bmp = withContext(Dispatchers.IO) {
-                resolveBitmap(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken, hints)
+            val cover = withContext(Dispatchers.IO) {
+                resolveCover(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken, hints)
             }
-            if (imageView.tag == key && bmp != null && !bmp.isRecycled) {
+            val bmp = cover?.bitmap
+            if (imageView.tag == key && bmp != null && !bmp.isRecycled && !(keepStandIn && cover.isArtistFallback)) {
+                if (cover.isArtistFallback) standIns.add(imageView) else standIns.remove(imageView)
                 imageView.imageTintList = null
                 imageView.scaleType = ImageView.ScaleType.CENTER_CROP
                 imageView.setImageBitmap(bmp)
-                // Soft fade-in for covers that took a while. One already on the phone just appears: fading it would look like loading.
-                if (android.os.SystemClock.uptimeMillis() - askedAt > INSTANT_COVER_MS) {
+                // Soft fade-in for covers that took a while, respecting Android's "Remove animations" setting.
+                if (android.os.SystemClock.uptimeMillis() - askedAt > INSTANT_COVER_MS && DesignMotion.animationsEnabled(imageView.context)) {
                     imageView.alpha = 0f
                     imageView.animate().alpha(1f).setDuration(160L).start()
                 }
@@ -357,9 +402,9 @@ class ArtworkRepository private constructor(context: Context) {
     }
 
     /** Reads a cover already saved on the phone into memory ahead of scrolling. Never uses the network. */
-    fun prefetchSaved(scope: CoroutineScope, artist: String, albumOrTitle: String) {
+    fun prefetchSaved(scope: CoroutineScope, artist: String, albumOrTitle: String, hints: ArtHints = ArtHints()) {
         if (artist.isBlank()) return
-        val key = buildCacheKey("album", artist, albumOrTitle)
+        val key = keyFor(buildCacheKey("album", artist, albumOrTitle), hints)
         if (memCache.get(key) != null || liveBitmaps.get(key) != null) return
         scope.launch(Dispatchers.IO) { readThumb(key)?.let { memCache.put(key, it) } }
     }
@@ -375,12 +420,28 @@ class ArtworkRepository private constructor(context: Context) {
         hints: ArtHints = ArtHints(),
     ) {
         if (artist.isBlank() && directUrl.isBlank()) return
-        val key = buildCacheKey(entityType, artist, albumOrTitle)
-        if (memCache.get(key) != null || liveBitmaps.get(key) != null) return
+        val key = keyFor(buildCacheKey(entityType, artist, albumOrTitle), hints, directUrl)
+        if (inMemory(key, hints) != null) return
         scope.launch(Dispatchers.IO) {
-            resolveBitmap(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken, hints)
+            resolveCover(key, entityType, artist, albumOrTitle, directUrl.ifBlank { liveUris.get(key).orEmpty() }, discogsToken, hints)
         }
     }
+
+    /** A single's sleeve has a key of its own, so an album of the same name never shows it. */
+    private fun singleKey(key: String) = key.substringBefore("|http").removeSuffix(SONG_MARK).let { if (it.endsWith(SINGLE_MARK)) it else it + SINGLE_MARK }
+
+    /**
+     * One key for one picture. A song without an album is not the album of the same name, and a picture that came with its own address
+     * belongs to that card alone.
+     */
+    private fun keyFor(key: String, hints: ArtHints, directUrl: String = ""): String {
+        if ("|http" in key) return key // asked for under its full key already
+        val k = if (hints.single) singleKey(key) else if (hints.isLoneSong && !key.endsWith(SONG_MARK)) key + SONG_MARK else key
+        return if (directUrl.startsWith("http", ignoreCase = true)) "$k|$directUrl" else k
+    }
+
+    private fun inMemory(key: String, hints: ArtHints): Bitmap? =
+        (memCache.get(key) ?: liveBitmaps.get(key) ?: if (hints.isLoneSong) memCache.get(singleKey(key)) else null)?.takeIf { !it.isRecycled }
 
     suspend fun resolveBitmap(
         cacheKey: String,
@@ -390,14 +451,26 @@ class ArtworkRepository private constructor(context: Context) {
         directUrl: String = "",
         discogsToken: String = "",
         hints: ArtHints = ArtHints(),
-    ): Bitmap? {
-        val deferred = CompletableDeferred<Bitmap?>()
+    ): Bitmap? = resolveCover(keyFor(cacheKey, hints, directUrl), entityType, artist, albumOrTitle, directUrl, discogsToken, hints)?.bitmap
+
+    private suspend fun resolveCover(
+        cacheKey: String,
+        entityType: String,
+        artist: String,
+        albumOrTitle: String,
+        directUrl: String,
+        discogsToken: String,
+        hints: ArtHints,
+    ): ResolvedCover? {
+        val deferred = CompletableDeferred<ResolvedCover?>()
         while (true) {
-            memCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
-            liveBitmaps.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
+            inMemory(cacheKey, hints)?.let { return ResolvedCover(it) }
             val running = inFlight.putIfAbsent(cacheKey, deferred) ?: break
             try {
-                return running.await()
+                val theirs = running.await()
+                if (theirs?.isSingle != true || hints.isLoneSong) return theirs
+                // A song of the same name found its single; this caller wants the album, so it looks for itself.
+                kotlinx.coroutines.yield()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // The row that started this load scrolled away. This caller still wants the cover, so it takes over.
                 kotlin.coroutines.coroutineContext.ensureActive()
@@ -405,14 +478,21 @@ class ArtworkRepository private constructor(context: Context) {
         }
 
         return try {
-            val bmp = resolveUncached(cacheKey, entityType, artist, albumOrTitle, directUrl, discogsToken, hints)
+            val res = resolveUncached(cacheKey, entityType, artist, albumOrTitle, directUrl, discogsToken, hints)
+            val bmp = res?.bitmap
             if (bmp != null && !bmp.isRecycled) {
                 bmp.prepareToDraw() // hands it to the graphics chip now, not in the middle of a scroll
-                memCache.put(cacheKey, bmp)
-                writeThumb(if (directUrl.isBlank()) cacheKey else "$cacheKey|$directUrl", bmp)
+                // The artist's photo is kept under the artist only, in memory too: under the album's key it would hide the real cover.
+                if (res.isArtistFallback) standInOf.put(cacheKey, buildCacheKey("artist", TrackNormalizer.primaryArtist(artist), "")) else {
+                    standInOf.remove(cacheKey)
+                    val key = if (res.isSingle) singleKey(cacheKey) else cacheKey
+                    memCache.put(key, bmp)
+                    // An address the player gave for the moment is not proof of the album's cover, so it is not kept on disk.
+                    if (directUrl.isBlank() || "|http" in cacheKey || res.isSingle) writeThumb(key, bmp)
+                }
             }
-            deferred.complete(bmp)
-            bmp
+            deferred.complete(res)
+            res
         } catch (t: Throwable) {
             inFlight.remove(cacheKey, deferred)
             if (t is kotlinx.coroutines.CancellationException) {
@@ -426,6 +506,8 @@ class ArtworkRepository private constructor(context: Context) {
         }
     }
 
+    private class ResolvedCover(val bitmap: Bitmap, val isArtistFallback: Boolean = false, val isSingle: Boolean = false)
+
     private suspend fun resolveUncached(
         cacheKey: String,
         entityType: String,
@@ -434,19 +516,20 @@ class ArtworkRepository private constructor(context: Context) {
         directUrl: String,
         discogsToken: String,
         hints: ArtHints,
-    ): Bitmap? {
+    ): ResolvedCover? {
         // 0. On-disk decoded thumbnail (fastest path)
-        val thumbKey = if (directUrl.isBlank()) cacheKey else "$cacheKey|$directUrl"
-        readThumb(thumbKey)?.let { return it }
+        readThumb(cacheKey)?.let { return ResolvedCover(it) }
+        if (hints.isLoneSong) readThumb(singleKey(cacheKey))?.let { return ResolvedCover(it, isSingle = true) }
 
         // 1. Direct caller URL (e.g. Wikipedia thumbnail or pre-fetched card URL)
-        if (directUrl.startsWith("http", ignoreCase = true)) {
-            downloadGate.withPermit { downloadBitmap(directUrl) }?.let { return it }
+        if (directUrl.startsWith("http", ignoreCase = true) && (retryAfter[directUrl] ?: 0L) < System.currentTimeMillis()) {
+            downloadGate.withPermit { downloadBitmap(directUrl) }?.let { return ResolvedCover(it) }
+            retryAfter[directUrl] = System.currentTimeMillis() + RETRY_AFTER_MS // a dead address is not tried again on every redraw
         }
 
         // 2. Local Android MediaStore album art (zero-network, works offline)
         if (entityType != "artist" && albumOrTitle.isNotBlank()) {
-            loadMediaStoreAlbumArt(artist, albumOrTitle)?.let { return it }
+            loadMediaStoreAlbumArt(artist, albumOrTitle)?.let { return ResolvedCover(it) }
         }
 
         // 3. SQLite persistent cache (honors 30-day OK and 24-hour MISS negative cache)
@@ -454,10 +537,11 @@ class ArtworkRepository private constructor(context: Context) {
         val cached = db.getArtworkCache(cacheKey)
         if (cached != null) {
             if (cached.status == "OK" && cached.imageUrl.isNotBlank() && (nowSec - cached.updatedAt) < POSITIVE_TTL_SEC) {
-                downloadGate.withPermit { downloadBitmap(cached.imageUrl) }?.let { return it }
+                downloadGate.withPermit { downloadBitmap(cached.imageUrl) }?.let { return ResolvedCover(it) }
             }
             if (cached.status == "MISS" && (nowSec - cached.updatedAt) < NEGATIVE_TTL_SEC) {
-                return null
+                // "No cover" may have been the answer to a caller that knew less than this one.
+                return lateSingle(cacheKey, entityType, artist, albumOrTitle, hints, nowSec) ?: savedStandIn(entityType, artist, nowSec)
             }
         }
 
@@ -465,15 +549,16 @@ class ArtworkRepository private constructor(context: Context) {
         // Principle: open, identifier-based sources first (ListenBrainz / MusicBrainz / Cover Art Archive), then any
         // streamer catalogue that needs no account, then keyed services. Every candidate passes `candidateMatches`,
         // and a candidate whose image will not download does not end the search: the next source is tried.
-        retryAfter[cacheKey]?.let { if (System.currentTimeMillis() < it) return null }
+        retryAfter[cacheKey]?.let { if (System.currentTimeMillis() < it) return savedStandIn(entityType, artist, nowSec) }
         // Lookups hold a lookup slot and downloads a download slot, so a slow image never stops other covers being found.
         // The error flag is per thread, and each step may resume on another one, so it is collected after every step.
         val quick = quickCover(entityType, artist, albumOrTitle, hints)
         if (quick.cover != null) {
             val (url, bmp) = quick.cover
-            db.upsertArtworkCache(ArtworkCacheEntry(cacheKey = cacheKey, entityType = entityType, imageUrl = url, updatedAt = nowSec, status = "OK"))
-            enforceCacheCeiling()
-            return bmp
+            val key = if (quick.isSingle) singleKey(cacheKey) else cacheKey
+            db.upsertArtworkCache(ArtworkCacheEntry(cacheKey = key, entityType = entityType, imageUrl = url, updatedAt = nowSec, status = "OK"))
+            tidySoon.ask()
+            return ResolvedCover(bmp, isSingle = quick.isSingle)
         }
         var hadError = quick.failed
         val lookupStarted = android.os.SystemClock.elapsedRealtime()
@@ -487,20 +572,23 @@ class ArtworkRepository private constructor(context: Context) {
                 listOf(
                     "deezer" to { if (SourcePolicy.allowed("Deezer")) lookupDeezerArtistPic(primary) else null },
                     "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "artist") },
-                    "wikipedia" to { lookupWikipediaArtistThumb(primary) },
+                    PHOTO_SOURCE to { null },
+                    SLEEVE_SOURCE to { null },
                     ITUNES_SOURCE to { if (SourcePolicy.allowed("iTunes Search")) lookupItunesAlbumMeta(primary, "") else null },
                 )
             } else {
                 // Working out which album a lone track belongs to costs several slow, queued calls. A known album never needs it,
                 // and a track needs it only when its own name found nothing.
-                val trackAlbum by lazy { if (hints.albumKnown) "" else crossVerifyTrackAlbum(primary, albumOrTitle, discogsToken) }
+                val trackAlbum by lazy { if (hints.isAlbum) "" else crossVerifyTrackAlbum(primary, albumOrTitle, discogsToken) }
                 listOf(
+                    "sleeve" to { hints.sleeveUrl.takeIf { it.isNotBlank() }?.let { ResolvedArtworkMeta(imageUrl = it) } },
                     // A release id already on the scrobble names its Cover Art Archive image directly: no search, no queue.
                     "release-id" to { if (hints.releaseMbid.isNotBlank()) ResolvedArtworkMeta(imageUrl = "https://coverartarchive.org/release/${hints.releaseMbid}/front-250") else null },
-                    "listenbrainz" to { lookupListenBrainzCover(primary, albumOrTitle, hints.recordingMbid, entityType) },
+                    "listenbrainz" to { lookupListenBrainzCover(primary, albumOrTitle, hints.recordingMbid, entityType, hints.isAlbum) },
                     MB_SOURCE to { null },
                     "spotify" to { lookupSpotifyOEmbed(hints.spotifyUri, wantType = "track") },
                     MB_TRACK_SOURCE to { trackAlbum.takeIf { it.isNotBlank() }?.let { ResolvedArtworkMeta(imageUrl = "", albumName = it) } },
+                    ARCHIVE_CC_SOURCE to { lookupArchiveCreativeCommonsCover(primary, trackAlbum.ifBlank { albumOrTitle }) },
                     ITUNES_SOURCE to { if (SourcePolicy.allowed("iTunes Search")) lookupItunesAlbumMeta(primary, trackAlbum.ifBlank { albumOrTitle }) else null },
                     "deezer" to { if (SourcePolicy.allowed("Deezer")) lookupDeezerAlbumMeta(primary, trackAlbum.ifBlank { albumOrTitle }) else null },
                 )
@@ -520,6 +608,8 @@ class ArtworkRepository private constructor(context: Context) {
                 val t0 = android.os.SystemClock.elapsedRealtime()
                 val found: List<ResolvedArtworkMeta> = when (name) {
                     MB_SOURCE -> fromMusicBrainz(albumOrTitle)
+                    PHOTO_SOURCE -> photoOf(primary, hints.recordingMbid).let { if (it.failed) hadError = true; listOfNotNull(it.url) }.map { ResolvedArtworkMeta(imageUrl = it) }
+                    SLEEVE_SOURCE -> recordOf(primary).let { if (it.failed) hadError = true; listOfNotNull(it.url) }.map { ResolvedArtworkMeta(imageUrl = it) }
                     // iTunes calls are spaced seconds apart: they queue on their own, never in a slot another cover could use.
                     ITUNES_SOURCE -> listOfNotNull(itunesGate.withPermit { step { runCatching { lookup() }.getOrNull() } })
                     else -> {
@@ -554,10 +644,10 @@ class ArtworkRepository private constructor(context: Context) {
                         status = "OK",
                     )
                 )
-                enforceCacheCeiling()
-                bmp
+                tidySoon.ask()
+                ResolvedCover(bmp)
             } else {
-                android.util.Log.i("Covers", "nothing after ${android.os.SystemClock.elapsedRealtime() - lookupStarted} ms (${steps.joinToString()})")
+                lateSingle(cacheKey, entityType, artist, albumOrTitle, hints, nowSec)?.let { return@run it }
                 // A network error, rate limit or failed download is not proof that no cover exists: retry next time.
                 if (hadError) {
                     // Not proof there is no cover, but do not run the whole chain again on the very next redraw.
@@ -573,12 +663,108 @@ class ArtworkRepository private constructor(context: Context) {
                         )
                     )
                 }
+                // Absolute last priority: reuse or fetch the artist thumbnail when an album/track/history cover is unavailable.
+                // Never writes status="OK" under the album's cacheKey, so later retries can still upgrade to the real cover.
+                if (shouldTryArtistFallback(entityType, primary)) {
+                    resolveArtistThumbnailFallback(primary, nowSec, hints.recordingMbid)?.let { artistBmp ->
+                        android.util.Log.i("Covers", "$ARTIST_FALLBACK_SOURCE used after ${android.os.SystemClock.elapsedRealtime() - lookupStarted} ms (${steps.joinToString()})")
+                        return@run ResolvedCover(artistBmp, isArtistFallback = true)
+                    }
+                }
+                android.util.Log.i("Covers", "nothing after ${android.os.SystemClock.elapsedRealtime() - lookupStarted} ms (${steps.joinToString()})")
                 null
             }
         }
     }
 
-    private class Quick(val cover: Pair<String, Bitmap>?, val failed: Boolean)
+    /** A song with no album may have been released by itself. Asked last, once a day: anything that names its album is a better answer. */
+    private suspend fun lateSingle(cacheKey: String, entityType: String, artist: String, title: String, hints: ArtHints, nowSec: Long): ResolvedCover? {
+        if (entityType == "artist" || !hints.isLoneSong || hints.single) return null
+        val key = singleKey(cacheKey)
+        if ((retryAfter[key] ?: 0L) > System.currentTimeMillis()) return null
+        fun later(): ResolvedCover? { retryAfter[key] = System.currentTimeMillis() + RETRY_AFTER_MS; return null }
+        if (db.getArtworkCache(key)?.let { it.status == "MISS" && nowSec - it.updatedAt < NEGATIVE_TTL_SEC } == true) return null
+        val found = fast.single(TrackNormalizer.primaryArtist(artist), hints.track.ifBlank { title })
+        if (found.failed) return later()
+        val bmp = found.value?.let { url -> downloadGate.withPermit { downloadBitmap(url) } ?: return later() }
+        db.upsertArtworkCache(ArtworkCacheEntry(cacheKey = key, entityType = entityType, imageUrl = found.value.orEmpty(), updatedAt = nowSec, status = if (bmp == null) "MISS" else "OK"))
+        return bmp?.let { ResolvedCover(it, isSingle = true) }
+    }
+
+    /** The artist's photo, if it is on the phone already, while the cover itself is not to be asked for. */
+    private suspend fun savedStandIn(entityType: String, artist: String, nowSec: Long): ResolvedCover? {
+        val primary = TrackNormalizer.primaryArtist(artist)
+        if (!shouldTryArtistFallback(entityType, primary)) return null
+        return resolveCachedArtistThumbnail(primary, nowSec)?.let { ResolvedCover(it, isArtistFallback = true) }
+    }
+
+    /** Zero-search reuse of an already-cached artist thumbnail (memory, disk thumbnail, or cached URL). */
+    private suspend fun resolveCachedArtistThumbnail(primaryArtist: String, nowSec: Long): Bitmap? {
+        val artistKey = buildCacheKey("artist", primaryArtist, "")
+        val cached = db.getArtworkCache(artistKey)
+        // An artist's card may show one of their sleeves. That is not their photo, and on another record's card it would be a wrong cover.
+        if (cached == null || cached.status != "OK" || "coverartarchive.org" in cached.imageUrl) return null
+        memCache.get(artistKey)?.takeIf { !it.isRecycled }?.let { return it }
+        readThumb(artistKey)?.let { bmp ->
+            memCache.put(artistKey, bmp)
+            return bmp
+        }
+        if (cached.imageUrl.isNotBlank() && (nowSec - cached.updatedAt) < POSITIVE_TTL_SEC) {
+            downloadGate.withPermit { downloadBitmap(cached.imageUrl) }?.let { bmp ->
+                memCache.put(artistKey, bmp)
+                writeThumb(artistKey, bmp)
+                return bmp
+            }
+        }
+        return null
+    }
+
+    /** Reuses a cached artist thumbnail or fetches one from Wikipedia, caching it strictly under the artist key. */
+    private suspend fun resolveArtistThumbnailFallback(primaryArtist: String, nowSec: Long, recordingMbid: String): Bitmap? {
+        resolveCachedArtistThumbnail(primaryArtist, nowSec)?.let { return it }
+        val artistKey = buildCacheKey("artist", primaryArtist, "")
+        val fastUrl = runCatching { fast.page(primaryArtist, "").value }.getOrNull()
+        val url = fastUrl?.takeIf { it.startsWith("https://") }
+            ?: photoOf(primaryArtist, recordingMbid).url
+            ?: return null
+        val bmp = downloadGate.withPermit { downloadBitmap(url) } ?: return null
+        db.upsertArtworkCache(
+            ArtworkCacheEntry(
+                cacheKey = artistKey,
+                entityType = "artist",
+                imageUrl = url,
+                updatedAt = nowSec,
+                status = "OK",
+            )
+        )
+        memCache.put(artistKey, bmp)
+        thumbFile(artistKey).delete() // a sleeve that stood here gives way to the photo
+        writeThumb(artistKey, bmp)
+        tidySoon.ask()
+        return bmp
+    }
+
+    /** Where the photo on an artist's page comes from, when its licence asks for credit. */
+    fun photoCredit(artist: String): String? = db.getArtworkCache(buildCacheKey("artist", artist, ""))?.takeIf { it.status == "OK" }?.let { ArtistPhotos.creditPage(it.imageUrl) }
+
+    private val artistPhotos = ArtistPhotos(CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO), post = { url, json -> openData(url, json) }, get = { openData(it) })
+
+    private suspend fun photoOf(artist: String, recordingMbid: String = ""): ArtistPhotos.Found {
+        val id = ArtistIds.findOrNull(appContext, artist) ?: return ArtistPhotos.Found(null, true)
+        return artistPhotos.photo(id.ifBlank { artistPhotos.leadOf(recordingMbid) })
+    }
+
+    /** For a card about the artist only: on an album's card another record's sleeve would be a wrong cover. */
+    private suspend fun recordOf(artist: String): ArtistPhotos.Found =
+        ArtistIds.findOrNull(appContext, artist)?.let { artistPhotos.sleeve(it) } ?: ArtistPhotos.Found(null, true)
+
+    private fun openData(url: String, json: String? = null): String? = runCatching {
+        if (url.startsWith("https://api.listenbrainz.org/")) ServiceGates.LISTENBRAINZ.awaitBlocking()
+        val req = Request.Builder().url(url).header("User-Agent", AppMeta.USER_AGENT).apply { if (json != null) post(json.toRequestBody("application/json".toMediaType())) }.apply { if (url.startsWith("https://api.listenbrainz.org/")) knownToListenBrainz(appContext) }.build()
+        patientClient.newCall(req).execute().use { r -> if (r.code == 404) "[]" else HttpLimits.textOrEmpty(r, 6_000_000L).ifBlank { null } }
+    }.getOrNull()
+
+    private class Quick(val cover: Pair<String, Bitmap>?, val failed: Boolean, val isSingle: Boolean = false)
 
     private val fast = FastCovers(CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)) { url, body, json ->
         val req = Request.Builder().url(url).header("User-Agent", AppMeta.USER_AGENT)
@@ -615,25 +801,32 @@ class ArtworkRepository private constructor(context: Context) {
         val started = android.os.SystemClock.elapsedRealtime()
         var failed = false
         var named = 0L
-        suspend fun image(url: String, from: String): Quick? {
+        suspend fun image(url: String, from: String, isSingle: Boolean = false): Quick? {
             named = android.os.SystemClock.elapsedRealtime() - started
             val b = downloadGate.withPermit { kotlinx.coroutines.runInterruptible(Dispatchers.IO) { lookupHadError.set(false); downloadBitmap(url).also { if (lookupHadError.get() == true) failed = true } } } ?: return null
             android.util.Log.i("Covers", "$from found after ${android.os.SystemClock.elapsedRealtime() - started} ms (named after $named)")
-            return Quick(url to b, false)
+            return Quick(url to b, false, isSingle)
         }
-        val album = if (entityType == "artist") "" else if (hints.albumKnown) name else ""
-        val track = if (entityType == "artist") "" else hints.track.ifBlank { if (hints.albumKnown) "" else name }
+        val album = if (entityType == "artist") "" else if (hints.isAlbum) name else ""
+        val track = if (entityType == "artist") "" else hints.track.ifBlank { if (hints.isAlbum) "" else name }
         val song = FastCovers.Song(artist, album, track, hints.recordingMbid)
+        suspend fun ownSleeve(): Quick? {
+            val a = fast.single(primary, track)
+            if (a.failed) failed = true
+            return a.value?.let { image(it, "wikipedia single", isSingle = true) }
+        }
         // Both routes start together and the first cover wins, so one slow or silent service holds nothing up.
         val routes = listOf<suspend () -> Quick?>(
             suspend {
+                val own = if (hints.single) ownSleeve() else null
                 val a = when {
+                    own != null -> null
                     entityType == "artist" || album.isNotBlank() -> fast.page(primary, album)
                     track.isNotBlank() -> fast.pageOfSong(song)
                     else -> null
                 }
                 if (a?.failed == true) failed = true
-                a?.value?.let { image(it, "wikipedia") }
+                own ?: a?.value?.let { image(it, "wikipedia") }
             },
             suspend {
                 val ids = when {
@@ -789,7 +982,7 @@ class ArtworkRepository private constructor(context: Context) {
      * names the exact release and its Cover Art Archive image id. Without one, the authenticated lookup uses the
      * user's own token (entered once in Settings, stored encrypted on this device only).
      */
-    private fun lookupListenBrainzCover(artist: String, album: String, recordingMbid: String, entityType: String = "track"): ResolvedArtworkMeta? {
+    private fun lookupListenBrainzCover(artist: String, album: String, recordingMbid: String, entityType: String = "track", isAlbum: Boolean = false): ResolvedArtworkMeta? {
         if (recordingMbid.isNotBlank()) {
             val json = JSONObject().put("recording_mbids", org.json.JSONArray().put(recordingMbid)).put("inc", "release").toString()
             val req = Request.Builder().url("https://api.listenbrainz.org/1/metadata/recording/")
@@ -801,7 +994,7 @@ class ArtworkRepository private constructor(context: Context) {
                 }
             }.onFailure { lookupHadError.set(true) }.getOrNull() ?: return null
             val rel = runCatching { JSONObject(body).optJSONObject(recordingMbid)?.optJSONObject("release") }.getOrNull() ?: return null
-            coverFromLbRelease(rel, artist, album)?.let { return it }
+            coverFromLbRelease(rel, artist, album, isAlbum)?.let { return it }
         }
         // Never feed an album title into the recording lookup: it can match a single or greatest-hits track instead of the album.
         if (entityType == "album") return null
@@ -835,7 +1028,7 @@ class ArtworkRepository private constructor(context: Context) {
         return null
     }
 
-    private fun coverFromLbRelease(rel: JSONObject, wantArtist: String, wantAlbum: String): ResolvedArtworkMeta? {
+    private fun coverFromLbRelease(rel: JSONObject, wantArtist: String, wantAlbum: String, isAlbum: Boolean): ResolvedArtworkMeta? {
         val caaRelease = rel.optString("caa_release_mbid", "")
         val caaId = rel.optLong("caa_id", 0L)
         val relName = rel.optString("name", "")
@@ -844,6 +1037,8 @@ class ArtworkRepository private constructor(context: Context) {
         if (wantAlbum.isNotBlank() && relName.isNotBlank() &&
             listOf("greatest hits", "very best", "best of", "anthology").any { it in gotLow && it !in wantLow }
         ) return null
+        // A song is on many records. When one is asked for by name, another one's sleeve is a wrong cover.
+        if (isAlbum && TrackNormalizer.albumKey(relName) != TrackNormalizer.albumKey(wantAlbum)) return null
         // The release named by ListenBrainz belongs to the recording, so vet it against the artist (and reject compilations for specific albums).
         if (!candidateMatches(wantArtist, "", rel.optString("album_artist_name", wantArtist), "")) return null
         val yr = rel.optInt("year", 0)
@@ -863,19 +1058,19 @@ class ArtworkRepository private constructor(context: Context) {
         return thumb.takeIf { it.startsWith("https://") }?.let { ResolvedArtworkMeta(imageUrl = it) }
     }
 
-    /** Wikipedia page thumbnail for an artist (freely licensed in most cases). Accepted only if the page description names a musician/act. */
-    private fun lookupWikipediaArtistThumb(artist: String): ResolvedArtworkMeta? {
-        if (artist.isBlank()) return null
-        val candidates = listOf(artist.trim(), "${artist.trim()} (musician)", "${artist.trim()} (band)")
-        for (cand in candidates) {
-            val title = URLEncoder.encode(cand.replace(" ", "_"), "UTF-8")
-            val body = executeGetText("https://en.wikipedia.org/api/rest_v1/page/summary/$title") ?: continue
-            val o = runCatching { JSONObject(body) }.getOrNull() ?: continue
-            if (!FastCovers.isMusicianDescription(o.optString("description", ""))) continue
-            val src = o.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-            if (src.startsWith("https://")) return ResolvedArtworkMeta(imageUrl = src)
-        }
-        return null
+    /**
+     * Last-resort free-use contingency: queries Archive.org's public Search API strictly for audio items
+     * carrying a Creative Commons licenseurl matching artist + album, using Archive.org's image endpoint.
+     */
+    private fun lookupArchiveCreativeCommonsCover(artist: String, album: String): ResolvedArtworkMeta? {
+        if (artist.isBlank() || album.isBlank()) return null
+        val a = artist.replace("\\", "").replace("\"", "").trim()
+        val alb = album.replace("\\", "").replace("\"", "").trim()
+        if (a.isBlank() || alb.isBlank()) return null
+        val q = URLEncoder.encode("mediatype:audio AND licenseurl:*creativecommons* AND creator:\"$a\" AND title:\"$alb\"", "UTF-8")
+        val url = "https://archive.org/advancedsearch.php?q=$q&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&rows=3&output=json"
+        val body = executeGetText(url) ?: return null
+        return parseArchiveCcCoverJson(body, artist, album)
     }
 
     private fun lookupItunesAlbumMeta(artist: String, album: String): ResolvedArtworkMeta? {
@@ -957,6 +1152,7 @@ class ArtworkRepository private constructor(context: Context) {
                 if (resp.code == 403 || resp.code == 429 || resp.code >= 500) lookupHadError.set(true)
                 return@use null
             }
+            if (isNoPictureNotice(resp.request.url)) return@use null
             val bytes = resp.body?.bytes() ?: return@use null
             decodeDownsampled(bytes, 280)
         }
@@ -1037,8 +1233,33 @@ class ArtworkRepository private constructor(context: Context) {
 
     companion object {
         private const val MB_SOURCE = "musicbrainz"
+        private const val PHOTO_SOURCE = "photo-by-id"
+        private const val SLEEVE_SOURCE = "own-record"
         private const val MB_TRACK_SOURCE = "musicbrainz-track"
+        private const val ARCHIVE_CC_SOURCE = "archive-cc"
+        private const val ARTIST_FALLBACK_SOURCE = "artist-fallback"
         private const val ITUNES_SOURCE = "itunes"
+
+        /** Last-priority artist thumbnail fallback applies only to non-artist entries with a specific artist name. */
+        internal fun shouldTryArtistFallback(entityType: String, primaryArtist: String): Boolean {
+            if (entityType == "artist") return false
+            val clean = primaryArtist.trim()
+            if (clean.isBlank()) return false
+            return !clean.equals("Various", true) && !clean.equals("Various Artists", true)
+        }
+
+        /**
+         * The Internet Archive answers "no picture" with a picture of its own: it sends the request on to /images/notfound2x.png
+         * with an ordinary 200. [finalUrl] is the address after every redirect.
+         */
+        internal fun isNoPictureNotice(finalUrl: okhttp3.HttpUrl): Boolean {
+            val onArchive = finalUrl.host == "archive.org" || finalUrl.host.endsWith(".archive.org")
+            val path = finalUrl.encodedPath.lowercase(Locale.US)
+            return onArchive && (path.startsWith("/images/") || path.substringAfterLast('/').startsWith("notfound"))
+        }
+        private const val SINGLE_MARK = "|single"
+        private const val SONG_MARK = "|song"
+        private const val TIDY_AFTER_MS = 5_000L
         /** A cover that arrives sooner than this came from the phone, not the network. */
         private const val INSTANT_COVER_MS = 120L
         private const val PLAYER_COVER_SETTLE_MS = 4_000L
@@ -1111,6 +1332,28 @@ class ArtworkRepository private constructor(context: Context) {
                 if (pic.isBlank() || pic.contains("default", ignoreCase = true)) continue
                 if (i == 0 || TrackNormalizer.normalizeArtist(name) == normTarget) {
                     return ResolvedArtworkMeta(imageUrl = pic.replace("\\/", "/"))
+                }
+            }
+            null
+        }.getOrNull()
+
+        private val SAFE_ARCHIVE_ID = Regex("^[A-Za-z0-9._-]{3,120}$")
+
+        /** Parses Archive.org Search API JSON and returns an image URL only for matching Creative Commons audio items. */
+        internal fun parseArchiveCcCoverJson(json: String, targetArtist: String, targetAlbum: String): ResolvedArtworkMeta? = runCatching {
+            val docs = JSONObject(json).optJSONObject("response")?.optJSONArray("docs") ?: return null
+            for (i in 0 until docs.length()) {
+                val o = docs.optJSONObject(i) ?: continue
+                val id = o.optString("identifier", "").trim()
+                val license = o.optString("licenseurl", "").lowercase(Locale.US)
+                if (!SAFE_ARCHIVE_ID.matches(id) || "creativecommons.org" !in license) continue
+                val creator = when (val raw = o.opt("creator")) {
+                    is org.json.JSONArray -> (0 until raw.length()).joinToString(", ") { raw.optString(it) }
+                    else -> raw?.toString().orEmpty()
+                }
+                val title = o.optString("title", "")
+                if (candidateMatches(targetArtist, targetAlbum, creator, title)) {
+                    return ResolvedArtworkMeta(imageUrl = "https://archive.org/services/img/$id")
                 }
             }
             null

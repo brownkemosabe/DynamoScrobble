@@ -34,6 +34,15 @@ object BandcampRecs {
         return "https://bandcamp.com/discover/$slug"
     }
 
+    /** The genres to offer on Bandcamp: the listener's [own], most played first, and at least two even when they play only one. */
+    fun topGenres(own: List<String>, nearby: List<String>, max: Int = 4, min: Int = 2): List<String> {
+        val out = LinkedHashMap<String, String>()
+        fun add(g: String) { if (discoverGenreUrl(g) != null) out.putIfAbsent(tagSlug(g), g) }
+        own.forEach { if (out.size < max) add(it) }
+        nearby.forEach { if (out.size < min) add(it) }
+        return out.values.toList()
+    }
+
     /** User-initiated Bandcamp search URL for the Bandcamp app or browser. Never fetched automatically. */
     fun searchUrl(query: String): String =
         "https://bandcamp.com/search?q=" + URLEncoder.encode(query.trim(), "UTF-8")

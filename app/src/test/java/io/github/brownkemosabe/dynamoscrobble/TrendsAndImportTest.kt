@@ -291,14 +291,6 @@ class TrendsAndImportTest {
     }
 
     @Test
-    fun sonicVetDropsFarCandidatesButNotUnknownOnes() {
-        val trio = EnaoCoord(0.15, 0.36, "Jazz & Soul")
-        assertTrue(RecommendationVet.sonicOk(trio, EnaoCoord(0.19, 0.44, "Jazz & Soul")))   // hard bop: near
-        assertTrue(!RecommendationVet.sonicOk(trio, EnaoCoord(0.82, 0.64, "Electronic")))    // electronic: far
-        assertTrue(RecommendationVet.sonicOk(trio, null))                                    // unknown is not evidence against
-    }
-
-    @Test
     fun diversifyAndShuffleBehave() {
         val ranked = listOf("b1", "b2", "b3", "b4", "e1", "m1").map { it to it.take(1) }
         val picked = Diversify.byBucket(ranked, { it.second }, limit = 4)

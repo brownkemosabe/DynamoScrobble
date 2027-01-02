@@ -14,7 +14,7 @@
         <Preference
             app:key="sub_players"
             app:title="Players &amp; Playback"
-            app:summary="Local players, radio, streaming services, and default apps" />
+            app:summary="Players of your own files, streaming services and radio" />
 
         <Preference
             app:key="sub_appearance"
@@ -29,7 +29,7 @@
         <Preference
             app:key="sub_system"
             app:title="Permissions, Battery &amp; Cache"
-            app:summary="Notification access, auto-sleep, and cache size" />
+            app:summary="Notification access, battery and cache size" />
 
         <Preference
             app:key="sub_filters"
@@ -56,13 +56,13 @@
 
         <Preference
             app:key="replay_walkthrough_row"
-            app:title="Replay guided walkthrough"
-            app:summary="Launch the interactive first-run tour and ListenBrainz setup guide" />
+            app:title="Replay the tour"
+            app:summary="Arrows to every part of the app, step by step" />
 
         <Preference
             app:key="how_to_use_row"
             app:title="How to use"
-            app:summary="Quick setup, scrobbling rules, exports and where your data lives" />
+            app:summary="Setup in five short parts, each with its own button" />
 
         <Preference
             app:key="activity_log_row"

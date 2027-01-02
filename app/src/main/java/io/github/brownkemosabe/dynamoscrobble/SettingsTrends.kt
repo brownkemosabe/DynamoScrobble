@@ -58,7 +58,7 @@ import io.github.brownkemosabe.dynamoscrobble.SettingsActivity.SettingsFragment
 private fun SettingsActivity.trendsStamp(rangeDays: Int): String {
     val now = System.currentTimeMillis() / 1000L
     val localNow = now + java.util.TimeZone.getDefault().getOffset(now * 1000L) / 1000L
-    return "$rangeDays|${db.historyStamp()}|${java.util.TimeZone.getDefault().id}|${TrendsCacheKey.hourBucketFor(rangeDays, localNow)}"
+    return "$rangeDays|${db.historyStamp()}|${db.tagsVersion.get()}|${java.util.TimeZone.getDefault().id}|${TrendsCacheKey.hourBucketFor(rangeDays, localNow)}"
 }
 
 /** While Trends is on screen, redraws it as soon as a play has been added since the last draw. Cheap when nothing changed. */
@@ -135,10 +135,11 @@ internal fun SettingsActivity.renderTrends() {
             version = db.historyVersion.value
             val now = System.currentTimeMillis() / 1000L
             tagEngine.purgeLegacyTags() // before reading, so old tags are never drawn and then taken away
+            stamp = trendsStamp(rangeDays) // read first: a play or a genre that lands during the work triggers another draw
+            val tagsAt = db.tagsVersion.get()
             val tagsMap = db.getAllArtistTagsMap()
             val pillars = db.getUserPillars()
             genreGroups = pillars.map { it.name }.toSet()
-            stamp = trendsStamp(rangeDays) // read first: a play that lands during the work triggers another draw
             val histCount = db.historyCount()
             // Buckets and reuse follow the phone's clock, so yesterday's window is not kept past local midnight.
             val localNow = now + java.util.TimeZone.getDefault().getOffset(now * 1000L) / 1000L
@@ -147,7 +148,7 @@ internal fun SettingsActivity.renderTrends() {
                 rangeDays = rangeDays,
                 historyCount = histCount,
                 newestListenedAt = db.latestHistoryTs(),
-                tagCount = tagsMap.hashCode(),
+                tagCount = tagsAt.toInt(),
                 pillarsHash = pillars.hashCode(),
                 hourBucket = TrendsCacheKey.hourBucketFor(rangeDays, localNow),
                 state = "${db.historyVersion.value}|${java.util.TimeZone.getDefault().id}",
@@ -196,6 +197,7 @@ internal fun SettingsActivity.renderTrends() {
                 val top = comp.topArtists.take(5).map { it.name to it.count }
                 if (firstDay != null) comp.evolution = ArtistEvolution.build(top, comp.topTimes, firstDay, lastDay, zone)
                 comp.lastPlayAt = db.latestHistoryTs()
+                comp.topTracks = comp.topTracks.map { t -> if (t.album.isBlank()) t else db.usualRecord(t.artist, t.title)?.let { u -> t.copy(spotifyUri = u.spotifyUri, recordingMbid = u.recordingMbid.ifBlank { t.recordingMbid }, album = TextFix.line(u.album)) } ?: t }
                 Triple(comp, histCount, evo).also { trendsCache.put(key, it) }
             }
             ensureActive()
@@ -249,6 +251,7 @@ internal fun SettingsActivity.renderTrends() {
             tvKpiPeak.text = "-"
             trendsClockBars.removeAllViews()
             renderActivityStrip(emptyList(), rangeDays)
+            findViewById<TextView>(R.id.tv_clock_caption)?.text = ""
             trendsPillarsContainer.removeAllViews()
             tvTrendsPillars.visibility = View.GONE
             val exploreGenres = StarterTaste.GENRES.take(8).map { it to it.lowercase(Locale.US) }
@@ -272,10 +275,10 @@ internal fun SettingsActivity.renderTrends() {
             findViewById<LinearLayout>(R.id.trends_albums_container).removeAllViews()
             trendsTopArtistsContainer.removeAllViews()
             trendsTopTracksContainer.removeAllViews()
-            trendsThrowbacksContainer.removeAllViews()
             lastTrendsRender = TrendsRenderSnapshot(report, cacheCount, evolution)
             lastTrendsRenderRange = rangeDays
             renderListenBrainzStatsCard(findViewById<LinearLayout>(R.id.lb_stats_container))
+            if (saved == null) drawThrowbacks(throwbacksD.await()) // old favourites do not depend on the range
             return@launch
         }
         if (isFinishing || isDestroyed) return@launch
@@ -558,6 +561,7 @@ internal fun SettingsActivity.showTrendsLoadingPlaceholders() {
     findViewById<LinearLayout>(R.id.trends_albums_container)?.removeAllViews()
     findViewById<LinearLayout>(R.id.trends_evolution_container)?.apply { removeAllViews(); visibility = View.GONE }
     findViewById<TextView>(R.id.trends_activity_caption)?.text = ""
+    findViewById<TextView>(R.id.tv_clock_caption)?.text = ""
     findViewById<LinearLayout>(R.id.lb_stats_container)?.removeAllViews()
     trendsPillarsContainer.removeAllViews()
     tvTrendsPillars.visibility = View.GONE

@@ -29,7 +29,7 @@ internal object PlayerChoice {
 
     /** What to do with a picked app. [isMusicApp]: it calls itself a music player. */
     fun kind(pkg: String, isMusicApp: Boolean): Kind = when {
-        pkg in ScrobbleSource.LOCAL_AUDIO_PLAYERS || LocalPlayers.isLocal(pkg) -> Kind.KNOWN
+        pkg in ScrobbleSource.LOCAL_AUDIO_PLAYERS || LocalPlayers.isLocal(pkg) -> Kind.KNOWN // also a renamed build
         !LocalPlayers.canAdd(pkg) -> Kind.STREAMER
         isMusicApp -> Kind.MUSIC_APP
         else -> Kind.OTHER_APP
@@ -47,7 +47,7 @@ private fun Context.appName(pkg: String): String? = runCatching { packageManager
  * Apps that are music players: those that say so, and those that open audio files and also run in the background as a player does.
  * Opening audio files alone is not enough: file managers and office apps do that too.
  */
-private fun Context.musicApps(): Set<String> = runCatching {
+internal fun Context.musicApps(): Set<String> = runCatching {
     fun activities(i: Intent) = packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }
     val opens = activities(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://media/external/audio/media/1"), "audio/*")).toSet()
     val plays = listOf("android.media.browse.MediaBrowserService", "androidx.media3.session.MediaSessionService")
@@ -66,7 +66,7 @@ private fun Context.playingUnknown(): List<String> = runCatching {
 }.getOrDefault(emptyList())
 
 /** The row's second line in Settings and in the first-run tour. */
-internal fun Context.musicPlayersSummary(): String = LocalPlayers.addedApps().values.joinToString(", ").ifBlank { getString(R.string.players_known_work) }
+internal fun Context.musicPlayersSummary(): String = (LocalPlayers.addedApps() + LocalPlayers.renamedApps()).values.distinct().joinToString(", ").ifBlank { getString(R.string.players_known_work) }
 
 /** One list of the music players on this phone. Ticked ones are recorded, and any number can be ticked. */
 internal fun SettingsActivity.showMusicPlayers(onChanged: () -> Unit = {}) {
@@ -74,6 +74,7 @@ internal fun SettingsActivity.showMusicPlayers(onChanged: () -> Unit = {}) {
     lifecycleScope.launch {
         // Names, icons and past plays are looked up first, away from the screen, so the tap never freezes it.
         val seen = withContext(Dispatchers.IO) {
+            runCatching { LocalPlayers.findRenamed(this@showMusicPlayers) }
             val added = LocalPlayers.addedApps(); val playing = playingUnknown()
             val pkgs = (musicApps() + playing + added.keys).distinct()
             val names = pkgs.mapNotNull { p -> appName(p)?.let { p to it } }.toMap()
@@ -121,8 +122,8 @@ private fun SettingsActivity.drawMusicPlayers(seen: SeenPlayers, onChanged: () -
     val playing = seen.playing
     val found = seen.names.keys
     fun recorded(label: String) = getString(if (label in seen.heard) R.string.players_recorded else R.string.players_waiting)
-    for (pkg in found.filter { it in ScrobbleSource.LOCAL_AUDIO_PLAYERS }.sortedBy { seen.names[it] }) row(pkg, seen.names.getValue(pkg), getString(R.string.players_always), null)
-    val choices = (added.keys + found.filter { it !in ScrobbleSource.LOCAL_AUDIO_PLAYERS && LocalPlayers.canAdd(it) }).distinct()
+    for (pkg in found.filter { it in ScrobbleSource.LOCAL_AUDIO_PLAYERS || it in LocalPlayers.renamedApps() }.sortedBy { seen.names[it] }) row(pkg, seen.names.getValue(pkg), getString(R.string.players_always), null)
+    val choices = (added.keys + found.filter { it !in ScrobbleSource.LOCAL_AUDIO_PLAYERS && it !in LocalPlayers.renamedApps() && LocalPlayers.canAdd(it) }).distinct()
     val names = choices.associateWith { added[it] ?: seen.names[it] ?: it }
     for (pkg in choices.sortedWith(compareByDescending<String> { it in added }.thenBy { names.getValue(it).lowercase() })) {
         val label = names.getValue(pkg)
@@ -154,7 +155,8 @@ private fun SettingsActivity.drawMusicPlayers(seen: SeenPlayers, onChanged: () -
         .show()
 }
 
-private fun SettingsActivity.pickPlayer(onChanged: () -> Unit) {
+/** Android's own list of apps that open music files, as when choosing a default app. Whatever is picked is recorded from then on. */
+internal fun SettingsActivity.pickPlayer(onChanged: () -> Unit) {
     onPlayerPicked = { pkg -> takePlayer(pkg, onChanged) }
     runCatching { playerPicker.launch(PlayerChoice.systemPicker(getString(R.string.players_choose))) }.onFailure {
         // No system list on this phone: our own, of the music apps found.

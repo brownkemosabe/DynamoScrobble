@@ -94,6 +94,19 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 - **A setting that could silently disable the core job.** The Now tab said it was watching only "YT Music, Tidal": the "Local Music Player" switch was off, so Poweramp, the main source, was ignored with no warning. A switch that can turn the core job off is a bug, not a feature. The switch is removed; local players always scrobble. Rule: never gate the app's primary function behind a preference that can be flipped by accident.
 - **Pause spam.** Players repeat "not playing" callbacks. Each one woke the service and wrote a log line. A stop is now reported once per play.
 
+### 1.33 The first beta: find the rule, not the example (v0.453)
+- **A map of sound is not a family tree.** Genre Drift said "Qawwali sits between Folk and Jazz" because a small hand-made chart put the three close together. Every such sentence now comes from the origins each genre's own Wikipedia page states (`GenreRoots`), checked link by link. Lesson: a figure that is fine for sorting can be false as a sentence.
+- **Exclude first, then cut.** Recommended Artists kept the twelve closest names and then removed everyone already heard. On a long history one card was left. Turning the two steps round gave 24.
+- **Ask by ID, in bulk.** Genres were searched one artist a second by name, so only a quarter of all plays had one. The recordings a listener played already name the exact artist: one request answers for fifty. It also tells apart artists who share a name ("America" found no neighbours, then sixteen).
+- **Settle the cover before showing the card.** Tracks were chosen first and their covers hunted for afterwards, which also let bootlegs through. A radio track now arrives with the sleeve and genre of its own recording, and recordings on releases without a sleeve go last.
+- **One cache key, one meaning.** A song without an album, a single, an artist photo standing in, and a picture with its own address all shared the album's key and overwrote each other. Each has its own now. A wrong sleeve saved by an old rule is cleared once, not for thirty days.
+- **A song paused after it was recorded was recorded again**, because the service sleeps after 15 seconds and forgot. The pause is now remembered. A play is earned by time listened, so the place it resumes from proves nothing.
+- **The tour never mentioned the one permission the app needs**, nor that Android 13 and later greys it out for apps from outside a store. Walk through the first run as a stranger before every release.
+- **Read only what is needed.** The listener kept every notification a music app posted. It now reads the player alone, three lines of it, and conversations are refused at system level.
+- **Equal slots do not look equal.** The tabs are spaced by the room between icon and name together.
+- **One call a second means the whole app.** ListenBrainz look-ups share one gate. Sending plays never waits for it.
+- **Do not edit files while lint reads them.** It reported four errors that did not exist.
+
 ### 1.32 Bandcamp compliance, Android deep-link check and broken login link (v0.452)
 - **What happened.** Step 1 of ListenBrainz onboarding opened `listenbrainz.org/login`, which returns 404 after MetaBrainz moved authentication to the main site flow, and did not state why the User Token is needed. On Bandcamp (`com.bandcamp.android` 3.3.6), `ACTION_VIEW` for `bandcamp.com/search` returned no matching activity, and querying broad MusicBrainz genre tags without a date filter returned pre-2008 acts with no Bandcamp links (0 cards on device).
 - **Fix.** Step 1 now opens `listenbrainz.org`, explains that the User Token lets DynamoScrobble scrobble listens, build Trends, and recommend new music, and guides users to **Settings > User Settings**. Play routing targets `com.bandcamp.android` via `MEDIA_PLAY_FROM_SEARCH` (with `ACTION_SEARCH` fallback). Bandcamp recommendations stay strictly on open CC0 MusicBrainz/ListenBrainz data (never scraping Bandcamp), prioritise specific styles and post-2008 artists (`begin:[2008 TO *]`, falling back if empty), preserve `On Bandcamp` cards through `DynamoQaGate` per-lane dedupe, and map compound genre labels (`Soul & R&B`, `Film & Stage`) to real Bandcamp slugs and MusicBrainz tags.
@@ -247,6 +260,7 @@ Newest first inside each section. Version numbers match `CHANGELOG.md`. The rele
 
 | Version | Feature | Why |
 |---|---|---|
+| 0.453 | Documented genre roots, broad radios, covers and genres by ID, Android's own list to add a player, a tour with arrows | Say only what is true, work for any library and any player, and never leave a new listener stuck. |
 | 0.452 | Bandcamp scrobbling, open-data Bandcamp recommendations, ListenBrainz setup URL fix | Support Bandcamp listeners without scraping Bandcamp, and fix the 404 onboarding link. |
 | 0.451 | Love, On my shelf, records you return to, artist evolution | Let the listener teach the app, and show devotion as well as volume. |
 | 0.451 | One rule for copies and for what is music, one Sync, last known page first | A figure is only useful when it is right, current and there when you look. |

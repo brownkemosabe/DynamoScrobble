@@ -85,11 +85,16 @@ internal fun DynamoDbHelper.findSongs(query: String, limit: Int = 40): List<Play
         .let { found -> SameSong.groups(found) { it }.map { g -> g.firstOrNull { it.recordingMbid.isNotBlank() } ?: g[0] } }
 }
 
-private var totalsMemo: Pair<Long, java.lang.ref.SoftReference<List<SongTotals>>>? = null
+private var totalsMemo: Pair<Pair<Long, Long>, java.lang.ref.SoftReference<List<SongTotals>>>? = null
+
+/** The same songs, each on the record it is usually played from, so a list shows the sleeves the listener knows. */
+internal fun DynamoDbHelper.onUsualRecords(tracks: List<PlaylistTrack>): List<PlaylistTrack> = tracks.map { t ->
+    if (t.album.isBlank()) t else usualRecord(t.artist, t.title)?.let { t.copy(album = TextFix.line(it.album), recordingMbid = it.recordingMbid.ifBlank { t.recordingMbid }, spotifyUri = it.spotifyUri) } ?: t
+}
 
 /** Whole-history totals, kept while the history does not change and memory allows. */
 internal fun DynamoDbHelper.allSongTotals(): List<SongTotals> {
-    val stamp = historyVersion.value
+    val stamp = historyVersion.value to idsVersion.get() // an id can show that two entries are one song
     totalsMemo?.takeIf { it.first == stamp }?.second?.get()?.let { return it }
     return songTotals().also { totalsMemo = stamp to java.lang.ref.SoftReference(it) }
 }
@@ -169,19 +174,26 @@ internal fun DynamoDbHelper.songTotals(since: Long = 0L, until: Long = Long.MAX_
     leftOutIds()
     val out = ArrayList<SongTotals>()
     val inMonth = if (month in 1..12) " AND strftime('%m', listened_at, 'unixepoch', 'localtime') = '%02d'".replace("%02d", String.format(Locale.US, "%02d", month)) else ""
+    // Over a long stretch every page would read the whole stretch again. The plus keeps SQLite on the index that is already in the order of the songs.
+    val long = minOf(until, System.currentTimeMillis() / 1000L) - since > 180L * 86_400L
+    val at = if (long) "+listened_at" else "listened_at"
     // MAX(listened_at) makes the plain columns come from the latest play. One play seen by two services counts once.
-    readableDatabase.rawQuery(
+    eachPage<Pair<String, String>>(3_000) { after -> readableDatabase.rawQuery(
         "SELECT artist, title, album, MAX(listened_at), norm_artist, norm_title, COUNT(DISTINCT listened_at / 600), source, recording_mbid, spotify_uri " +
-            "FROM scrobble_history WHERE listened_at >= $since AND listened_at < $until$inMonth AND ${LeftOutPlays.COUNTS} GROUP BY norm_artist, norm_title", null,
+            "FROM scrobble_history WHERE $at >= $since AND $at < $until$inMonth AND ${LeftOutPlays.COUNTS}${if (after == null) "" else " AND (norm_artist, norm_title) > (?, ?)"} " +
+            "GROUP BY norm_artist, norm_title ORDER BY norm_artist, norm_title LIMIT 3000", after?.let { arrayOf(it.first, it.second) },
     ).use { c ->
+        var last = after
         while (c.moveToNext()) {
+            last = c.getString(4) to c.getString(5)
             if (!TrendsQa.realNormalized(c.getString(4)) || !TrendsQa.realNormalized(c.getString(5))) continue
             out.add(SongTotals(
                 PlaylistTrack(TextFix.line(c.getString(0)), TextFix.line(c.getString(1)), TextFix.line(c.getString(2)), c.getString(8), c.getString(9)),
                 c.getString(4), c.getInt(6), 0L, c.getLong(3),
             ))
         }
-    }
+        c.count to last
+    } }
     val first = HashMap<String, Long>(out.size * 2)
     readableDatabase.rawQuery("SELECT norm_artist, MIN(listened_at) FROM scrobble_history WHERE ${LeftOutPlays.COUNTS} GROUP BY norm_artist", null)
         .use { c -> while (c.moveToNext()) first[c.getString(0)] = c.getLong(1) }

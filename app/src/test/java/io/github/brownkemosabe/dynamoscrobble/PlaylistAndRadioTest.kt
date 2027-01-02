@@ -110,22 +110,20 @@ class PlaylistAndRadioTest {
         assertEquals("Marcus Garvey is the third album by reggae artist Burning Spear.", DailyPicker.cardBlurb("Marcus Garvey is the third album by reggae artist Burning Spear, released in 1975 on Fox Records in Jamaica and then internationally on Island Records later in the year. The album is named after a man."))
     }
 
-    private val coords = mapOf("post-rock" to (0.5 to 0.5), "progressive rock" to (0.45 to 0.5), "neoclassical" to (0.55 to 0.5), "jazz" to (0.1 to 0.1), "soul jazz" to (0.12 to 0.12), "r&b" to (0.9 to 0.9))
-
     @Test fun radioNamesKeepTheSpellingListenBrainzKnows() {
-        for (t in coords.keys) assertEquals(t, DriftSuggestion.tagOf(DriftSuggestion.display(t), coords.keys))
-        assertEquals("R&B", DriftSuggestion.display("r&b"))
+        for (t in GenreRoots.names.values) assertEquals(t, DriftSuggestion.tagOf(DriftSuggestion.display(t)))
+        assertEquals("R&B", DriftSuggestion.display("r&b")); assertEquals("hip hop", DriftSuggestion.tagOf("Hip-Hop"))
     }
 
     @Test fun radiosFollowTheLatestListening() {
-        val tags = mapOf("p" to listOf("Progressive Rock"), "n" to listOf("neoclassical"), "j" to listOf("jazz"))
-        fun pick(plays: List<Pair<String, Long>>) = RadioChoices.pick(plays, { tags[it].orEmpty() }, coords, setOf("jazz", "neoclassical", "progressive rock"))
+        val tags = mapOf("p" to listOf("Progressive Rock"), "n" to listOf("ambient"), "j" to listOf("jazz"))
+        fun pick(plays: List<Pair<String, Long>>) = RadioChoices.pick(plays, { tags[it].orEmpty() }, setOf("jazz", "ambient", "progressive rock"))
         val old = List(60) { "p" to 25 * day } + List(50) { "n" to 25 * day }
-        assertEquals(listOf("progressive rock", "neoclassical"), pick(old).filter { !it.near }.map { it.tag })
+        assertEquals(listOf("progressive rock", "ambient"), pick(old).filter { !it.near }.map { it.tag })
         assertTrue(pick(old).any { it.near && it.tag == "post-rock" })
         // A dozen jazz plays today outweigh a hundred from last month.
         val today = pick(old + List(12) { "j" to 3_600L })
-        assertEquals("jazz", today.first().tag); assertTrue(today.any { it.near && it.tag == "soul jazz" })
+        assertEquals("jazz", today.first().tag); assertTrue(today.filter { it.near }.any { "jazz" in GenreRoots.of(it.tag) })
         assertTrue(pick(emptyList()).isEmpty())
     }
 }

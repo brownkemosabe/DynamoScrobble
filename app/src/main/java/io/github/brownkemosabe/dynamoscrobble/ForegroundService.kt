@@ -39,6 +39,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeListener {
 
@@ -50,6 +51,10 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         private const val AUTH_ERROR_NOTIFICATION_ID = 2
         private const val SCROBBLE_ALARM_REQ_CODE = 1001
         private const val IDLE_SHUTDOWN_DELAY_MS = 15_000L
+        private const val KEY_RECORDED_PAUSE = "recorded_pause_"
+        private const val KEY_TOKEN_TAG = "lb_token_check_tag"
+        private const val KEY_TOKEN_STATUS = "lb_token_check_status"
+        private const val KEY_TOKEN_CHECKED = "lb_token_checked_ms"
 
         const val ACTION_FLUSH_AND_VALIDATE = "io.github.brownkemosabe.dynamoscrobble.ACTION_FLUSH_AND_VALIDATE"
         const val ACTION_WAKE_FROM_POWERAMP = "io.github.brownkemosabe.dynamoscrobble.ACTION_WAKE_FROM_POWERAMP"
@@ -100,6 +105,10 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     private var scheduledScrobbleJob: Job? = null
     private var scheduledGeneration: Long = -1L
     private var idleShutdownJob: Job? = null
+    /** The newest start Android has delivered. Stopping names it, so a start that is still on its way keeps the service. */
+    @Volatile private var lastStartId = 0
+    /** Player events received and not handled yet: the service does not go to sleep on them. */
+    private val eventsWaiting = AtomicInteger(0)
     private val unprovenMutex = kotlinx.coroutines.sync.Mutex()
 
     private lateinit var lbClient: ListenBrainzClient
@@ -122,13 +131,15 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     @Volatile
     private var lfmAuthErrorNotified = false
     @Volatile
+    private var clockNotified = false
+    @Volatile
     private var powerampLastExplicitPlaying: Boolean? = null
 
     private val trackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val isSticky = isInitialStickyBroadcast
             val pendingResult = goAsync()
-            serviceScope.launch {
+            launchEvent {
                 try {
                     handleTrackChangedIntent(intent, isSticky)
                 } finally {
@@ -142,7 +153,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         override fun onReceive(context: Context, intent: Intent) {
             val isSticky = isInitialStickyBroadcast
             val pendingResult = goAsync()
-            serviceScope.launch {
+            launchEvent {
                 try {
                     handleStatusChangedIntent(intent, isSticky)
                 } finally {
@@ -152,13 +163,24 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         }
     }
 
+    private fun launchEvent(handle: suspend () -> Unit) {
+        eventsWaiting.incrementAndGet()
+        serviceScope.launch {
+            try { handle() } finally { eventsWaiting.decrementAndGet() }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         isRunningNow = true
         runGeneration++
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
         prefs.registerOnSharedPreferenceChangeListener(this)
-        lbClient = ListenBrainzClient(File(filesDir, "scrobble_queue"))
+        lbClient = ListenBrainzClient(File(filesDir, "scrobble_queue"), onTimeCorrected = { artist, title, from, to ->
+            runCatching { db.correctPlayTime(artist, title, from, to) }
+            ServiceStatusStore.log("The phone's clock is ahead; the time of $artist - $title was put right")
+            notifyClockOnce()
+        })
         networkScope.launch {
             delay(90_000L) // after start-up work, never during it
             runCatching { MbidAudit.runIfDue(prefs, db, mbidMatcher, getToken()) }
@@ -188,16 +210,16 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         networkScope.launch {
             val token = getToken()
             if (token.isNotBlank()) {
-                val validation = lbClient.validateToken(token)
-                ServiceStatusStore.update { it.copy(tokenStatus = validation.message) }
-                ServiceStatusStore.log("Token check: ${validation.message}")
-                if (validation.valid) {
+                // The service starts many times a day. What waits is sent at once; the token itself is checked once a day.
+                if (lbClient.hasWaiting()) {
                     val flushed = lbClient.flushQueue(token)
                     if (flushed > 0) {
                         ServiceStatusStore.log("Flushed $flushed queued plays")
                     }
-                    ServiceStatusStore.update { it.copy(queuedCount = lbClient.queuedCount()) }
+                    ServiceStatusStore.update { it.copy(queuedCount = totalQueuedCount()) }
                 }
+                if (tokenCheckDue(token)) checkToken(token)
+                else ServiceStatusStore.update { it.copy(tokenStatus = prefs.getString(KEY_TOKEN_STATUS, "").orEmpty()) }
             } else {
                 ServiceStatusStore.update { it.copy(tokenStatus = "No token set") }
             }
@@ -205,6 +227,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         when (intent?.action) {
             ACTION_FLUSH_AND_VALIDATE -> networkScope.launch {
                 validateAndFlushNow()
@@ -213,7 +236,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             ACTION_SCROBBLE_ALARM -> {
                 val alarmGen = intent.getLongExtra(EXTRA_ALARM_GEN, -1L)
                 if (alarmGen > 0L) {
-                    serviceScope.launch {
+                    launchEvent {
                         val followUps = engineMutex.withLock {
                             val all = mutableListOf<EngineAction>()
                             for (sm in stateMachines.values) {
@@ -226,13 +249,13 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                     }
                 }
             }
-            ACTION_SAVE_CURRENT -> serviceScope.launch { saveCurrentTrack() }
+            ACTION_SAVE_CURRENT -> launchEvent { saveCurrentTrack() }
             ACTION_WAKE_FROM_POWERAMP -> {
                 ServiceStatusStore.log("Woken by Poweramp playback")
                 idleShutdownJob?.cancel()
             }
             ACTION_EXTERNAL_MEDIA_EVENT -> {
-                serviceScope.launch {
+                launchEvent {
                     handleExternalMediaEvent(intent)
                 }
             }
@@ -265,13 +288,32 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         // changes. Token updates go through ACTION_FLUSH_AND_VALIDATE from the connect flow.
     }
 
-    private suspend fun validateAndFlushNow() {
-        val token = getToken()
-        if (token.isBlank()) return
+    private fun tokenCheckDue(token: String): Boolean = TokenCheck.due(
+        token, prefs.getInt(KEY_TOKEN_TAG, 0), prefs.getString(KEY_TOKEN_STATUS, "").orEmpty(), prefs.getLong(KEY_TOKEN_CHECKED, 0L), System.currentTimeMillis(),
+    )
+
+    private suspend fun checkToken(token: String): Boolean {
         val validation = lbClient.validateToken(token)
         ServiceStatusStore.update { it.copy(tokenStatus = validation.message) }
         ServiceStatusStore.log("Token check: ${validation.message}")
-        if (validation.valid) {
+        // Only an answer is kept. No connection or a busy server says nothing about the token.
+        if (validation.valid || lbTokenRejected(validation.message)) {
+            prefs.edit().putInt(KEY_TOKEN_TAG, TokenCheck.tag(token)).putString(KEY_TOKEN_STATUS, validation.message)
+                .putLong(KEY_TOKEN_CHECKED, System.currentTimeMillis()).apply()
+        }
+        return validation.valid
+    }
+
+    /** ListenBrainz refused the token while it was in use: ask once, so the account line tells the truth before the daily check. */
+    private suspend fun onLbAuthError(token: String, message: String) {
+        notifyLbErrorOnce("Invalid ListenBrainz token: $message")
+        if (token.isNotBlank() && !tokenCheckDue(token)) checkToken(token)
+    }
+
+    private suspend fun validateAndFlushNow() {
+        val token = getToken()
+        if (token.isBlank()) return
+        if (checkToken(token)) {
             lbAuthErrorNotified = false
             val flushed = lbClient.flushQueue(token)
             if (flushed > 0) {
@@ -307,10 +349,12 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         val isPlaying = intent.getBooleanExtra(EXTRA_EXT_PLAYING, false)
 
         if (!isPlaying) {
-            val (actions, _) = engineMutex.withLock {
+            val actions = engineMutex.withLock {
                 val sm = machineFor(source)
-                val acts = sm.onStateChanged(PlaybackState.PAUSED)
-                acts to sm.snapshot()
+                val wasPlaying = sm.snapshot().playbackState == PlaybackState.PLAYING
+                sm.onStateChanged(PlaybackState.PAUSED).also {
+                    if (wasPlaying) rememberPause(source, sm.snapshot(), intent.getIntExtra(EXTRA_EXT_POS_SEC, 0) * 1000L)
+                }
             }
             val player = playerNames[source] ?: source.displayName
             val label = if (source in localPreviewSources) "$player (Live)" else player
@@ -321,6 +365,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                 executeActions(actions)
                 updateForegroundNotification(activeSnapshot())
             } else {
+                submitOnly(actions)
                 val curPlaying = engineMutex.withLock { activeSnapshot().playbackState == PlaybackState.PLAYING }
                 if (!curPlaying) scheduleIdleShutdownIfAutoWakeEnabled()
             }
@@ -359,14 +404,16 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             requireAlbum = prefs.getBoolean("album_req", false),
         )
 
+        val goesOn = goesOnAt(source, trackInfo, posSec)
         val (actions, snap) = engineMutex.withLock {
             activeSource = source
             val sm = machineFor(source)
             val acts = sm.onTrackChanged(
                 track = trackInfo,
-                initialPosSec = posSec,
+                initialPosSec = goesOn ?: posSec,
                 isPlayingNow = true,
                 reqs = reqs,
+                alreadyRecorded = goesOn != null,
             )
             acts to sm.snapshot()
         }
@@ -416,7 +463,9 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                 activeSource = ScrobbleSource.POWERAMP
             }
             val sm = machineFor(ScrobbleSource.POWERAMP)
+            val wasPlaying = sm.snapshot().playbackState == PlaybackState.PLAYING
             val acts = sm.onStateChanged(newState)
+            if (wasPlaying && newState != PlaybackState.PLAYING) rememberPause(ScrobbleSource.POWERAMP, sm.snapshot())
             Triple(otherActivePlaying, acts, sm.snapshot())
         }
         Log.i(TAG, "STATUS_CHANGED state=$stateInt paused=$pausedExtra -> $newState (sticky=$isSticky)")
@@ -436,6 +485,8 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
 
         if (activeSource == ScrobbleSource.POWERAMP || newState == PlaybackState.PLAYING) {
             executeActions(actions)
+        } else {
+            submitOnly(actions)
         }
         updateForegroundNotification(if (activeSource == ScrobbleSource.POWERAMP) snap else activeSnapshot())
     }
@@ -536,14 +587,16 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             "Track (Poweramp): ${trackInfo.artist} - ${trackInfo.title} | dur=${durationMs}ms pos=${posSec}s | $mbidSummary"
         )
 
+        val goesOn = goesOnAt(ScrobbleSource.POWERAMP, trackInfo, posSec, positionKnown = !isSticky || posSec > 0)
         val (actions, snap) = engineMutex.withLock {
             activeSource = ScrobbleSource.POWERAMP
             val sm = machineFor(ScrobbleSource.POWERAMP)
             val acts = sm.onTrackChanged(
                 track = trackInfo,
-                initialPosSec = posSec,
+                initialPosSec = goesOn ?: posSec,
                 isPlayingNow = isPlayingNow,
                 reqs = reqs,
+                alreadyRecorded = goesOn != null,
             )
             acts to sm.snapshot()
         }
@@ -589,16 +642,37 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
      * key lives in SharedPreferences so it survives auto-sleep / process death.
      */
     private fun isRecentDuplicateScrobble(p: ListenPayload): Boolean {
-        val key = "${p.mediaPlayer}|${TrackNormalizer.normalizeArtist(p.artistName)}|${TrackNormalizer.normalizeTitle(p.trackName)}"
+        val key = playKey(p.mediaPlayer, p.artistName, p.trackName)
+        val nowSec = System.currentTimeMillis() / 1000L
         // When it was played, not when it is recorded: plays that waited for an answer are settled together.
-        val nowSec = p.listenedAt ?: (System.currentTimeMillis() / 1000L)
-        val lastKey = prefs.getString("last_scrobble_key", "").orEmpty()
-        val lastAt = prefs.getLong("last_scrobble_wall_sec", 0L)
-        // Without a length, ten minutes: long enough that pausing and resuming one song is not a second play.
-        val minGapSec = if (p.durationMs > 0L) p.durationMs / 1000L * 9L / 10L else 600L
-        val dup = key == lastKey && (nowSec - lastAt) in 0 until minGapSec
-        if (!dup && nowSec >= lastAt) prefs.edit().putString("last_scrobble_key", key).putLong("last_scrobble_wall_sec", nowSec).apply()
-        return dup
+        val at = p.listenedAt ?: nowSec
+        val verdict = RepeatGuard.check(prefs.getString("last_scrobble_key", "").orEmpty(), prefs.getLong("last_scrobble_wall_sec", 0L), key, at, p.durationMs, nowSec)
+        if (verdict.remember) prefs.edit().putString("last_scrobble_key", key).putLong("last_scrobble_wall_sec", at).apply()
+        return verdict.repeat
+    }
+
+    private fun playKey(player: String, artist: String, title: String) =
+        "$player|${TrackNormalizer.normalizeArtist(artist)}|${TrackNormalizer.normalizeTitle(title)}"
+
+    /** A recorded song was paused. The service sleeps soon and forgets; this note lets the same play go on without being counted twice. */
+    private fun rememberPause(source: ScrobbleSource, snap: EngineSnapshot, reportedMs: Long = 0L) {
+        val t = snap.track ?: return
+        if (!snap.scrobbled) return
+        val pause = RecordedPause(playKey(t.mediaPlayer, t.artist, t.title), t.durationMs, if (reportedMs > 0L) reportedMs else snap.positionMs, System.currentTimeMillis() / 1000L)
+        prefs.edit().putString(KEY_RECORDED_PAUSE + source.name, pause.encode()).apply()
+    }
+
+    /** Where the recorded play of before the pause goes on, in seconds, or null when this is a new play. The same song played anew drops the note. */
+    private fun goesOnAt(source: ScrobbleSource, t: TrackInfo, posSec: Int, positionKnown: Boolean = true): Int? {
+        val pause = RecordedPause.decode(prefs.getString(KEY_RECORDED_PAUSE + source.name, null)) ?: return null
+        val key = playKey(t.mediaPlayer, t.artist, t.title)
+        val nowSec = System.currentTimeMillis() / 1000L
+        // Poweramp does not say where a song is. Once another one has played, the old one starts from the beginning.
+        if (source == ScrobbleSource.POWERAMP && pause.key != key) prefs.edit().remove(KEY_RECORDED_PAUSE + source.name).apply()
+        if (!positionKnown) return if (pause.goesOnUnseen(key, t.durationMs, nowSec)) (pause.positionMs / 1000L).toInt() else null
+        if (pause.goesOn(key, t.durationMs, posSec * 1000L, nowSec)) return posSec
+        if (pause.key == key) prefs.edit().remove(KEY_RECORDED_PAUSE + source.name).apply()
+        return null
     }
 
     /** Songs seen in videos: recorded once MusicBrainz knows them, dropped when it does not, kept for later when nobody answers. */
@@ -668,7 +742,10 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                         theme = "",
                         loved = false,
                     )
-                )
+                ),
+                // Every full listen counts, so a short song on repeat is kept each time. Just inside the repeat guard above, which has
+                // already turned away the same play.
+                dedupWindowSec = if (p.durationMs > 0L) minOf(120L, (p.durationMs / 1000L * 9L / 10L - 1L).coerceAtLeast(5L)) else 120L,
             )
         }
         val isLocalPreview = p.mediaPlayer.endsWith(" (Live)")
@@ -712,7 +789,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                                 is SubmitResult.AuthError -> {
                                     summarySuffix = "LB Auth error - queued"
                                     ServiceStatusStore.log("LB queued (Auth ${res.code}): $trackLabel")
-                                    notifyLbErrorOnce("Invalid ListenBrainz token: ${res.message}")
+                                    onLbAuthError(token, res.message)
                                 }
                                 is SubmitResult.ClientRejected -> {
                                     summarySuffix = "LB Rejected ${res.code}"
@@ -721,6 +798,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                                 is SubmitResult.RetryableError -> {
                                     summarySuffix = "Queued offline"
                                     ServiceStatusStore.log("LB queued offline (${res.message}): $trackLabel")
+                                    if (res.clockAheadSec != null) notifyClockOnce()
                                 }
                             }
                         }
@@ -788,7 +866,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                                             ServiceStatusStore.log("playing_now OK (LB / ${action.payload.mediaPlayer}): ${action.payload.artistName} - ${action.payload.trackName}")
                                         is SubmitResult.AuthError -> {
                                             ServiceStatusStore.log("playing_now LB AUTH ERROR (${res.code}): ${res.message}")
-                                            notifyLbErrorOnce("Invalid ListenBrainz token: ${res.message}")
+                                            onLbAuthError(token, res.message)
                                         }
                                         is SubmitResult.ClientRejected ->
                                             ServiceStatusStore.log("playing_now LB rejected (${res.code}): ${res.message}")
@@ -814,15 +892,23 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
                 }
                 is EngineAction.SubmitScrobble -> {
                     cancelAlarm()
-                    val p = action.payload
-                    if (p.needsProof) {
-                        // Kept on disk until the question is answered, so neither a silent server nor a stopped app loses a song.
-                        db.enqueuePending(UNPROVEN, p.toJsonObject().toString(), p.listenedAt ?: (System.currentTimeMillis() / 1000L))
-                        networkScope.launch { settleUnproven() }
-                    } else recordScrobble(p)
+                    submitPlay(action.payload)
                 }
             }
         }
+    }
+
+    private suspend fun submitPlay(p: ListenPayload) {
+        if (p.needsProof) {
+            // Kept on disk until the question is answered, so neither a silent server nor a stopped app loses a song.
+            db.enqueuePending(UNPROVEN, p.toJsonObject().toString(), p.listenedAt ?: (System.currentTimeMillis() / 1000L))
+            networkScope.launch { settleUnproven() }
+        } else recordScrobble(p)
+    }
+
+    /** A source that stopped while another one plays: its earned play is recorded, and the timer of the one playing is left alone. */
+    private suspend fun submitOnly(actions: List<EngineAction>) {
+        for (action in actions) if (action is EngineAction.SubmitScrobble) submitPlay(action.payload)
     }
 
     private fun scheduleIdleShutdownIfAutoWakeEnabled(graceRetries: Int = 0) {
@@ -830,6 +916,7 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         idleShutdownJob?.cancel()
         idleShutdownJob = serviceScope.launch {
             delay(IDLE_SHUTDOWN_DELAY_MS)
+            val startId = lastStartId // read before the checks: an event that arrives after this line has a newer one
             val anyPlaying = engineMutex.withLock {
                 stateMachines.values.any { it.snapshot().playbackState == PlaybackState.PLAYING }
             }
@@ -839,9 +926,9 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
             if (!anyPlaying && audioBusy && graceRetries < 2) {
                 scheduleIdleShutdownIfAutoWakeEnabled(graceRetries + 1)
             } else if (!anyPlaying) {
-                ServiceStatusStore.log("Players idle 15s -> going silent/off")
-                ServiceCompat.stopForeground(this@ForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                // Still foreground until Android destroys it, which also removes the notification. Refused when something new came in.
+                if (eventsWaiting.get() == 0 && stopSelfResult(startId)) ServiceStatusStore.log("Players idle 15s -> going silent/off")
+                else scheduleIdleShutdownIfAutoWakeEnabled()
             }
         }
     }
@@ -980,6 +1067,12 @@ class ForegroundService : Service(), SharedPreferences.OnSharedPreferenceChangeL
         if (lbAuthErrorNotified) return
         lbAuthErrorNotified = true
         notifyErrorNotification(AUTH_ERROR_NOTIFICATION_ID, "DynamoScrobble (ListenBrainz)", message)
+    }
+
+    private fun notifyClockOnce() {
+        if (clockNotified) return
+        clockNotified = true
+        notifyErrorNotification(AUTH_ERROR_NOTIFICATION_ID + 2, getString(R.string.capture_clock_title), getString(R.string.capture_clock_body))
     }
 
     private fun notifyLfmErrorOnce(message: String) {
